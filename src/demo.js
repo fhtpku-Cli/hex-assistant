@@ -14,8 +14,9 @@ export const cards = {
 
 export function start(scene = "first", picks) {
   const shop = scene === "shop"
-  const later = shop || scene === "second" || scene === "dual"
-  const selected = picks ?? (shop ? ["soul", "armor"] : later ? ["soul"] : [])
+  const battle = scene === "battle"
+  const later = shop || battle || scene === "second" || scene === "dual"
+  const selected = picks ?? (shop ? ["soul", "armor"] : battle ? [] : later ? ["soul"] : [])
   const pool = scene === "dual" ? ["bolt", "armor", "shield", "tear"]
     : later ? ["shield", "armor", "tear", "cycle", "bolt"] : ["soul", "fire", "cycle"]
   const state = { scene, later, picks: selected,
@@ -66,10 +67,28 @@ export function advice({ options, picks, left, changed }) {
   })) }
 }
 
-export function nextItem([first, second]) {
+// 只有一张已选时：按这一张给出下一件合适成装（不引用任何未确认的已选）。
+const onePickAdvice = {
+  soul: ["armor", "千变者贾修", "吞噬灵魂叠出的生命，配双抗更能扛住集火。"],
+  fire: ["fire", "日炎圣盾", "贴身持续灼烧，补足两次普攻之间的伤害。"],
+  cycle: ["tear", "冰霜之心", "再补技能急速，同时降低附近敌人的攻速。"],
+  heart: ["shield", "狂徒铠甲", "星界躯体提供额外生命，更容易触发脱战回血。"],
+  shield: ["shield", "振奋盔甲", "补魔抗，放大黎明使者的回血和 W 护盾。"],
+  bolt: ["armor", "千变者贾修", "补双抗，减少阵亡掉层的风险。"],
+  armor: ["armor", "无终恨意", "余震扛第一波，贴身久战靠无终恨意回血。"],
+  tear: ["armor", "千变者贾修", "补双抗扛住集火，争取再打一次 Q。"],
+}
+
+export function nextItem(picks = []) {
+  const [first, second] = Array.isArray(picks) ? picks : []
+  if (!second) {
+    if (!first) return ["heart", "心之钢", "贴身开团，蓄力后普攻叠永久生命。"]
+    if (onePickAdvice[first]) return [...onePickAdvice[first]]
+    return ["heart", "心之钢", "贴身开团，蓄力后普攻叠永久生命。"]
+  }
   if (second === "shield") return ["shield", "振奋盔甲", "补魔抗，放大黎明使者的回血和 W 护盾。"]
-  if (second === "armor") return ["armor", "无终恨意", "锁子甲合成。余震扛第一波，贴身久战再回血。"]
-  if (second === "bolt") return ["armor", "千变者贾修", "锁子甲合成，补双抗，少阵亡才能保住坦克引擎层数。"]
-  if (second === "tear" && first === "soul") return ["armor", "千变者贾修", "Q 能反复叠血，锁子甲合成贾修补双抗。"]
+  if (second === "armor") return ["armor", "无终恨意", "余震扛第一波，贴身久战靠无终恨意回血。"]
+  if (second === "bolt") return ["armor", "千变者贾修", "补双抗，减少阵亡掉层的风险。"]
+  if (second === "tear" && first === "soul") return ["armor", "千变者贾修", "Q 眩晕叠生命，贾修补双抗。"]
   return ["armor", "无终恨意", `锁子甲合成，贴身回血，撑到下一轮${second === "tear" ? "Q" : "控制"}。`]
 }

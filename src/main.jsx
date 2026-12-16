@@ -1,11 +1,13 @@
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { RefreshCw, RotateCcw, Gem, PanelRight, PanelsTopLeft, MonitorPlay, CircleDashed, ChevronsUp, Shield, Sparkles } from "lucide-react"
+import { RefreshCw, RotateCcw, Gem, ShoppingBag, MonitorPlay, ChevronsUp, Shield, Sparkles } from "lucide-react"
 import { cva } from "class-variance-authority"
 import { twMerge } from "tailwind-merge"
 import scene from "../art/bridge.svg"
 import { Sigil } from "../art/Sigil.jsx"
-import { scenes, cards, start, advice, refresh, nextItem } from "./demo"
+import { scenes, cards, start, advice, refresh } from "./demo"
+import { Shop } from "./Shop.jsx"
+import { openShop, closeShop, chooseCard } from "./shop.js"
 import "./style.css"
 
 const button = cva("inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 transition-colors disabled:cursor-default", {
@@ -17,7 +19,7 @@ function Button({ variant, className, ...props }) {
 }
 
 function Loadout({ state }) {
-  return <header className="flex items-center justify-between gap-3">
+  return <header className="loadout flex items-center justify-between gap-3">
     <div className="champion flex items-center gap-3">
       <div className="portrait"><Sigil name="rell" size={54}/></div>
       <div><strong>芮尔</strong><span className="level">{state.later ? 9 : 3} 级</span>
@@ -29,23 +31,22 @@ function Loadout({ state }) {
 }
 
 const symbols = { 推荐: Gem, 上限: ChevronsUp, 稳健: Shield, 可刷新: RefreshCw, 备选: Sparkles }
-function Hint({ row, side }) {
+function Hint({ row }) {
   const Icon = symbols[row.label] ?? Gem
   return <div className="hint" data-label={row.label}>
     <b><Icon size={17}/>{row.label}</b>
-    {side && <strong>{cards[row.id][0]}</strong>}
     <p>{row.reason}</p>
   </div>
 }
 
-function Choices({ state, setState, side }) {
+function Choices({ state, setState }) {
   const { rows, tip } = advice(state)
-  const choose = id => setState(start(state.later ? "shop" : "second", [...state.picks, id]))
-  return <section className={side ? "choices side" : "choices"}>
+  const choose = id => setState(current => chooseCard(current, id))
+  return <section className="choices">
     <div className="deck">
       {rows.map((row, i) => {
         const [title, effect] = cards[row.id]
-        const active = !side && ["推荐", "上限", "稳健"].includes(row.label)
+        const active = ["推荐", "上限", "稳健"].includes(row.label)
         const used = state.changed.includes(i)
         return <article key={row.id} className={active ? "active" : ""}>
           <div className="metal"><div className="face">
@@ -53,49 +54,79 @@ function Choices({ state, setState, side }) {
               <span className="medallion"><Sigil name={row.id} size={108}/></span>
               <span className="copy"><strong>{title}</strong><span>{effect}</span></span>
             </Button>
-            <Button variant="reroll" disabled={!state.left || used} aria-label={`刷新${title}`} onClick={() => setState(refresh(state, i))}>
+            <Button variant="reroll" disabled={!state.left || used} aria-label={`刷新${title}`} onClick={() => setState(current => refresh(current, i))}>
               <RefreshCw size={16}/>{used ? "已刷新" : "刷新"}
             </Button>
           </div></div>
-          {!side && <Hint row={row}/>}
+          <Hint row={row}/>
         </article>
       })}
     </div>
-    {side && <aside><h2><Gem size={17}/>强化建议</h2>{rows.map(row => <Hint key={row.id} row={row} side/>)}</aside>}
     <div className="summary"><span><RefreshCw size={15}/>剩余 {state.left} 次</span>{tip}</div>
   </section>
 }
 
-function Shop({ picks }) {
-  const [icon, name, reason] = nextItem(picks)
-  return <section className="notice"><Sigil name={icon} size={94}/><div><small>下一件成装</small><h2>{name}</h2><p>{reason}</p></div></section>
+const demoScenes = { first: scenes.first, refresh: scenes.refresh, second: scenes.second, dual: scenes.dual, battle: "对局" }
+
+function initialState() {
+  const requested = new URLSearchParams(location.search).get("scene")
+  if (requested === "battle") return { ...start(), scene: "battle", shopOpen: false }
+  const state = start(Object.hasOwn(scenes, requested) ? requested : "first")
+  return state.scene === "shop" ? openShop(state) : { ...state, shopOpen: false }
 }
 
-const query = new URLSearchParams(location.search)
+function toggleShop(state) {
+  return state.shopOpen ? closeShop(state) : openShop(state)
+}
+
 function App() {
-  const [side, setSide] = useState(query.get("mode") === "B")
-  const [state, setState] = useState(() => start(Object.hasOwn(scenes, query.get("scene")) ? query.get("scene") : "first"))
-  const error = state.scene === "error"
-  const shop = state.scene === "shop"
+  const [state, setState] = useState(initialState)
+  const battle = state.scene === "battle" || state.scene === "shop"
+  const picking = !battle && state.scene !== "error" && !state.shopOpen
+
+  useEffect(() => {
+    function handleKey(event) {
+      if (event.repeat || event.isComposing || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+      if (event.target.isContentEditable || event.target.closest?.("input, textarea, select")) return
+      if (event.key.toLowerCase() === "p") setState(toggleShop)
+      else if (event.key === "Escape") setState(closeShop)
+    }
+    window.addEventListener("keydown", handleKey)
+    return () => window.removeEventListener("keydown", handleKey)
+  }, [])
+
+  function showScene(key) {
+    setState(current => key === "battle"
+      ? { ...current, scene: "battle", shopOpen: false }
+      : { ...start(key), shopOpen: false })
+  }
+
   return <div className="world" style={{ "--scene": `url("${scene}")` }}>
     <Loadout state={state}/>
     <main aria-live="polite">
-      <div className="heading"><div>{shop ? "装备商店" : error ? "强化助手" : state.later ? "第二轮 · 金色" : "第一轮 · 金色"}</div>
-        <h1>{shop ? "出装建议" : error ? "等待识别" : "选择强化符文"}</h1>
-      </div>
-      {error ? <section className="notice"><CircleDashed size={42}/><div><h2>未能确认已选强化</h2><p>确认后自动恢复建议。</p></div></section>
-        : shop ? <Shop picks={state.picks}/> : <Choices state={state} setState={setState} side={side}/>}
+      {state.shopOpen && <Shop state={state} onClose={() => setState(closeShop)}/>}
+      {picking && <>
+        <div className="heading">
+          <div>{state.later ? "第二轮" : "第一轮"} · 金色</div>
+          <h1>选择强化符文</h1>
+        </div>
+        <Choices state={state} setState={setState}/>
+      </>}
     </main>
-    <footer>
-      <p>{shop || error ? "模拟对局 · 切换场景继续预览" : "点击卡牌模拟选择 · 查看下一轮搭配"}</p>
+    <footer className="demo">
+      {picking && <p>点击卡牌选择强化，{state.later ? "返回对局" : "快进到第二轮"}</p>}
+      {battle && !state.shopOpen && <p>对局中 · 打开商店查看出装建议</p>}
       <nav aria-label="原型演示">
         <b className="flex items-center gap-2"><MonitorPlay size={18}/>原型演示</b>
-        <div className="modes flex">
-          <Button aria-pressed={!side} onClick={() => setSide(false)}><PanelsTopLeft size={16}/>A 贴条</Button>
-          <Button aria-pressed={side} onClick={() => setSide(true)}><PanelRight size={16}/>B 侧栏</Button>
+        <div className="scenes flex">
+          {Object.entries(demoScenes).map(([key, name]) => <Button key={key} aria-pressed={key === "battle" ? battle : state.scene === key}
+            onClick={() => showScene(key)}>{name}</Button>)}
         </div>
-        <div className="scenes flex">{Object.entries(scenes).map(([key, name]) => <Button key={key} aria-pressed={state.scene === key} onClick={() => setState(start(key))}>{name}</Button>)}</div>
-        <Button aria-label="重置" title="重置" onClick={() => {setSide(false); setState(start())}}><RotateCcw size={17}/></Button>
+        <Button className="shop-toggle" aria-label={state.shopOpen ? "关闭商店（演示栏）" : "打开商店"}
+          aria-expanded={state.shopOpen} aria-keyshortcuts="P" onClick={() => setState(toggleShop)}>
+          <ShoppingBag size={17}/>{state.shopOpen ? "关闭商店" : "打开商店"}<kbd aria-hidden="true">P</kbd>
+        </Button>
+        <Button aria-label="重置" title="重置" onClick={() => showScene("first")}><RotateCcw size={17}/></Button>
       </nav>
     </footer>
   </div>

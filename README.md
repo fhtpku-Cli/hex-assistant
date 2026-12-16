@@ -17,15 +17,15 @@ pnpm build
 pnpm test
 ```
 
-双击 `dist/index.html` 即可离线体验。页面不读取游戏，也不需要登录。按钮只用于模拟游戏事件。点一次「火上浇油」下的刷新，再依次选「吞噬灵魂」和「面包和黄油」。重置后换选「循环往复」，比较同样的第二轮为何得到不同建议。随时切换 A 贴条、B 侧栏或底部场景。
+双击 `dist/index.html` 即可离线体验。页面不读取游戏，也不需要登录。按钮只用于模拟游戏事件。点一次「火上浇油」下的刷新，再依次选「吞噬灵魂」和「面包和黄油」。重置后换选「循环往复」，比较同样的第二轮为何得到不同建议。二轮选完即回到对局，出装建议不会自己弹出。点「打开商店」或按 P 模拟开店，关店用 ×、P 或 Esc。按键只控制原型，正式方案依据商店是否可见，不要求额外按键。
 
-### A · 贴条
+### 强化候选 · 卡下贴条
 
 ![首轮卡下贴条](docs/design-ref/inline.png)
 
-### B · 侧栏
+### 商店打开 · 仅附一条成装建议
 
-![明显分歧时并列呈现](docs/design-ref/side.png)
+![装备商店旁的贴条](docs/design-ref/shop.png)
 
 [阶段验证报告](docs/VALIDATION.md) · [验收用例](docs/CASES.md) · [机制参考](https://wiki.leagueoflegends.com/en-us/ARAM%3A_Mayhem/Augments) · [16.24 模式清单](https://raw.communitydragon.org/16.24/plugins/rcp-be-lol-game-data/global/zh_cn/v1/augment-lists.json)
 

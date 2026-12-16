@@ -6,10 +6,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { scenes, cards, start, advice, refresh, nextItem } from '../src/demo.js'
 
-const isTerminal = state => state.scene === 'shop' || state.scene === 'error'
+import { chooseCard, openShop, closeShop } from '../src/shop.js'
+
+const isTerminal = state => ['battle', 'shop', 'error'].includes(state.scene)
 const snapshot = state => JSON.stringify(state)
 
-// 从所有内置场景入口出发，穷举可达状态：刷新（逐槽）或选牌（进入第二轮 / 商店）两条边。
+// 从所有内置场景入口出发，穷举可达状态：刷新（逐槽）或选牌（进入第二轮 / 对局）两条边。
 function explore() {
   const visited = new Map()
   const queue = Object.keys(scenes).map(key => start(key))
@@ -21,7 +23,7 @@ function explore() {
     if (isTerminal(state)) continue
     for (let i = 0; i < state.options.length; i++) {
       queue.push(refresh(state, i))
-      queue.push(start(state.later ? 'shop' : 'second', [...state.picks, state.options[i]]))
+      queue.push(chooseCard(state, state.options[i]))
     }
   }
   return [...visited.values()]
@@ -98,15 +100,16 @@ test('刷新边界：机会用完、已刷新槽、越界下标都不改变状�
   }
 })
 
-test('选牌推进：选任意候选进入下一轮或商店，已选记录追加且不丢历史', () => {
+test('选牌推进：选任意候选进入下一轮或对局，不自动开店，已选记录追加且不丢历史', () => {
   for (const state of playable) {
     for (const pick of state.options) {
-      const next = start(state.later ? 'shop' : 'second', [...state.picks, pick])
+      const next = chooseCard(state, pick)
       assert.equal(next.picks.length, state.picks.length + 1)
       assert.equal(next.picks[next.picks.length - 1], pick, '新选的应追加在末尾')
       assert.deepEqual(next.picks.slice(0, -1), state.picks, '旧已选不应丢失且顺序不变')
       assert.equal(new Set(next.picks).size, next.picks.length, '已选不应重复')
-      assert.ok(['shop', 'second'].includes(next.scene), `选牌后场景应为下一轮或商店，实际 ${next.scene}`)
+      assert.equal(next.scene, state.later ? 'battle' : 'second')
+      assert.ok(!next.shopOpen, '选牌不能触发商店')
     }
   }
 })
@@ -170,7 +173,7 @@ test('advice：机会用完时不再出现「可刷新」引导', () => {
 })
 
 test('nextItem：商店态（两次已选）能返回完整且稳定的下一件成装', () => {
-  const shops = reachable.filter(state => state.scene === 'shop')
+  const shops = reachable.filter(state => state.scene === 'battle').map(openShop)
   assert.ok(shops.length > 0, '应能到达商店态')
   for (const state of shops) {
     const result = nextItem(state.picks)
@@ -203,13 +206,18 @@ test('跨轮：首轮选牌后进入第二轮，第二轮仍可刷新与完成�
     if (state.later) continue
     assert.equal(state.picks.length, 0, '首轮不应已有已选')
     for (const pick of state.options) {
-      const secondRound = start('second', [...state.picks, pick])
+      const secondRound = chooseCard(state, pick)
       assert.equal(secondRound.later, true)
       assert.ok(secondRound.options.length > 0)
       const fresh = refresh(secondRound, 0)
       assert.equal(fresh.left, secondRound.left - 1)
       assert.equal(advice(fresh).rows.length, fresh.options.length)
-      const shop = start('shop', [...fresh.picks, fresh.options[0]])
+      const battle = chooseCard(fresh, fresh.options[0])
+      assert.equal(battle.scene, 'battle')
+      assert.ok(!battle.shopOpen)
+      const shop = openShop(battle)
+      assert.ok(shop.shopOpen)
+      assert.deepEqual(closeShop(shop).picks, battle.picks)
       assert.ok(nextItem(shop.picks)[1])
       rounds++
     }
@@ -218,11 +226,12 @@ test('跨轮：首轮选牌后进入第二轮，第二轮仍可刷新与完成�
 })
 
 test('全流程：从任意入口走到商店，状态机字段始终合法', () => {
-  const terminal = reachable.filter(state => state.scene === 'shop')
+  const terminal = reachable.filter(state => state.scene === 'battle').map(openShop)
+  assert.ok(terminal.length > 1)
   for (const state of terminal) {
     assert.equal(state.picks.length, 2, '商店态应有两次已选')
     assert.equal(new Set(state.picks).size, 2, '两次已选不应重复')
-    assert.ok(state.options.length > 0)
+    assert.equal(state.shopOpen, true)
   }
   const errorStates = reachable.filter(state => state.scene === 'error')
   for (const state of errorStates) {
