@@ -27,7 +27,7 @@ pnpm test
 
 ![明显分歧时并列呈现](docs/design-ref/side.png)
 
-[验收用例](docs/CASES.md) · [机制参考](https://wiki.leagueoflegends.com/en-us/ARAM%3A_Mayhem/Augments) · [16.24 模式清单](https://raw.communitydragon.org/16.24/plugins/rcp-be-lol-game-data/global/zh_cn/v1/augment-lists.json)
+[阶段验证报告](docs/VALIDATION.md) · [验收用例](docs/CASES.md) · [机制参考](https://wiki.leagueoflegends.com/en-us/ARAM%3A_Mayhem/Augments) · [16.24 模式清单](https://raw.communitydragon.org/16.24/plugins/rcp-be-lol-game-data/global/zh_cn/v1/augment-lists.json)
 
 界面用固定的原创模拟场景、有限分支和演示次数，不能推断实际可选池、刷新限制与出装强度。推荐原因和动线是评审对象。
 

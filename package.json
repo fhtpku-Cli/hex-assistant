@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test lab/state/*.test.mjs tests/*.test.mjs"
   },
   "dependencies": {
     "class-variance-authority": "0.7.1",
