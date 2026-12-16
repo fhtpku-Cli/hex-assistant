@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.grill/
+.env*
+*.bin
+*.log
+*.sqlite*
+*.mp4
+*.rofl
+*.webm
+captures/
+private/
+__pycache__/
+.cache/
+*.local
+*.tsbuildinfo
