@@ -7,6 +7,30 @@
 - [首版产品假设](HYPOTHESIS.md)
 - [阶段任务及验收](docs/PLAN.md)
 
+## 快速评审
+
+安装 Node.js 24 和 pnpm 11 后，在仓库根目录执行：
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm build
+pnpm test
+```
+
+双击 `dist/index.html` 即可离线体验。页面不读取游戏，也不需要登录。按钮只用于模拟游戏事件。点一次「火上浇油」下的刷新，再依次选「吞噬灵魂」和「面包和黄油」。重置后换选「循环往复」，比较同样的第二轮为何得到不同建议。随时切换 A 贴条、B 侧栏或底部场景。
+
+### A · 贴条
+
+![首轮卡下贴条](docs/design-ref/inline.png)
+
+### B · 侧栏
+
+![明显分歧时并列呈现](docs/design-ref/side.png)
+
+[验收用例](docs/CASES.md) · [机制参考](https://wiki.leagueoflegends.com/en-us/ARAM%3A_Mayhem/Augments) · [16.24 模式清单](https://raw.communitydragon.org/16.24/plugins/rcp-be-lol-game-data/global/zh_cn/v1/augment-lists.json)
+
+界面用固定的原创模拟场景、有限分支和演示次数，不能推断实际可选池、刷新限制与出装强度。推荐原因和动线是评审对象。
+
 ## 数据及使用边界
 
 只提交原创演示和合成验证材料。不包含玩家数据、游戏画面、可执行的游戏接入、自动操作或逆向工程。不得把演示效果当作已获平台批准的产品或真实概率。
