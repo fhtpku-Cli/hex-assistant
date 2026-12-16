@@ -1,0 +1,111 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using System.Collections.Generic;
+
+namespace HexAssistant {
+    internal static class Verify {
+        static int failures;
+        static readonly List<double> latencies = new List<double>();
+        static void Expect(bool ok, string label) {
+            if (!ok) { failures++; Console.WriteLine("FAIL: " + label); }
+        }
+        static void RunSequence(int width, int height, float dpi, string dest) {
+            var size = new Size(width,height);
+            var bounds = new Rectangle(Point.Empty, size);
+            var reader = new TitleReader();
+            var evidence = new Evidence();
+            var scenes = Simulator.Scenes();
+            int strips = 0, names = 0, correct = 0, pass = 0;
+            string receipt = "";
+            for (int i=0; i<scenes.Length; i++) {
+                var root = width + "x" + height + "/" + dpi + ":" + i;
+                var scene = scenes[i];
+                var watch = Stopwatch.StartNew();
+                using (var pixels = Simulator.Draw(scene,size,dpi)) {
+                    Snapshot state = null;
+                    for (int j=0; j<2; j++) {
+                        // 识别只收到位图；同一静态场景采两次。标签只用于后验对照。
+                        Frame f = Detector.Detect(pixels,reader);
+                        state = evidence.Step(f,scene.Player);
+                        Expect(f.Phase == scene.Phase,root+" phase="+f.Phase+" expected="+scene.Phase);
+                        if (scene.Phase == Phase.Cards || scene.Phase == Phase.Chosen) {
+                            if (j==0) {
+                                names+=scene.Labels.Length;
+                                correct+=f.Names.Zip(scene.Labels,(a,b)=>a==b).Count(eq=>eq);
+                            }
+                            Expect(f.Names.SequenceEqual(scene.Labels), root+" got="+string.Join("/",f.Names)+" expected="+string.Join("/",scene.Labels));
+                        }
+                        if (scene.Phase == Phase.Cards) Expect(f.Remaining==scene.Remaining,root+" refresh="+f.Remaining);
+                        if (j==0) Expect(!state.Ready,root+" stale");
+                    }
+                    if (scene.Phase==Phase.Chosen) Expect(state.Chosen.SequenceEqual(scene.Labels),root+" chosen");
+                    var advice = Advisor.Evaluate(state);
+                    var layout = state.Ready ? Layout.Place(bounds,state.Phase,state.Current.Anchors,dpi) : new Placement();
+                    int n = scene.Phase==Phase.Cards ? 3 : scene.Phase==Phase.Shop ? 1 : 0;
+                    Expect(advice.Tips.Length==n && layout.Strips.Length==n,root+" tips="+advice.Tips.Length+" strips="+layout.Strips.Length);
+                    if (layout.Strips.Length==n && advice.Tips.Length==n) pass++;
+                    if (n>0 && n==advice.Tips.Length && n==layout.Strips.Length) {
+                        foreach(var t in layout.Strips) Expect(bounds.Contains(t) && !state.Current.Anchors.Any(a=>a.IntersectsWith(t)),root+" collision");
+                        if (n==3) {
+                            Expect(layout.Summary.Width>0 && !string.IsNullOrWhiteSpace(advice.Refresh),root+" refresh summary");
+                            Expect(advice.Tips.Select(t=>t.Title).SequenceEqual(scene.Labels),root+" card order");
+                        } else {
+                            var title = advice.Tips[0].Title;
+                            Expect(!string.IsNullOrEmpty(title) && title!=receipt,root+" unchanged item "+title);
+                            if (receipt=="") Expect(title=="千变者贾修",root+" shop item "+title);
+                            receipt=title;
+                        }
+                        using(var g=Graphics.FromImage(pixels)) {
+                            StripOverlay.PaintHistory(g,size,state.Chosen,dpi);
+                            StripOverlay.Paint(g,layout,advice,dpi);
+                        }
+                        strips+=n;
+                        if (scene.Phase==Phase.Cards) latencies.Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                    if (dest!=null && (width==1440 || width==1024 || width==1920) && (i==0 || i==4 || i==5 || i==7 || i==9))
+                        pixels.Save(Path.Combine(dest,"scene-"+width+"x"+height+"-"+i+".png"),ImageFormat.Png);
+                }
+            }
+            Console.WriteLine("{0}x{1} scale={2} cards={3}/{4} scenes={5}/{6} strips={7}",width,height,dpi,correct,names,pass,scenes.Length,strips);
+        }
+        public static int Run(string[] args) {
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            if(args.Length==1 && args[0]=="--stream") {
+                Console.InputEncoding=new System.Text.UTF8Encoding(false);
+                return PlayerChecks.CheckStream()>0 ? 0 : 1;
+            }
+            Console.WriteLine("player={0}",PlayerChecks.Run());
+            var dir=args.Length>0?Path.GetFullPath(args[0]):null;
+            if (dir!=null) Directory.CreateDirectory(dir);
+            Console.WriteLine("layout={0} evidence={1} advice={2}",LayoutChecks.Run(),EvidenceChecks.Run(),AdviceChecks.Run());
+            Console.WriteLine("pixels={0}",PixelChecks.Run());
+            RunSequence(1440,810,1f,dir);
+            RunSequence(1024,576,1f,dir);
+            RunSequence(1280,720,1.25f,dir);
+            RunSequence(1366,768,1f,dir);
+            RunSequence(1920,1080,1.5f,dir);
+            RunSequence(2560,1080,1.25f,dir);
+            RunSequence(3840,2160,2f,dir);
+            RunSequence(960,540,1f,dir);
+            RunSequence(1080,607,1f,dir);
+            RunSequence(1187,631,1f,dir);
+            RunSequence(1280,633,1.25f,dir);
+            RunSequence(1449,803,1.25f,dir);
+            RunSequence(1600,830,1.5f,dir);
+            RunSequence(1921,960,1.75f,dir);
+            RunSequence(1024,768,1f,dir);
+            RunSequence(3440,1440,1.5f,dir);
+            latencies.Sort();
+            if(latencies.Count>0) Console.WriteLine("cards_static_2passes count={0} P95={1:F1} ms",latencies.Count,latencies[(int)Math.Ceiling(0.95*latencies.Count)-1]);
+            HostChecks.Run();
+            TestOwner.Run();
+            Console.WriteLine("failures={0}",failures);
+            return failures==0?0:1;
+        }
+    }
+}

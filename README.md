@@ -7,7 +7,13 @@
 - [首版产品假设](HYPOTHESIS.md)
 - [阶段任务及验收](docs/PLAN.md)
 
-## 快速评审
+## Windows 离线联调版 0.2
+
+在独立 Windows 程序中自动回放 11 幕。识别来自自绘位图，贴条按窗口重新排版；仅限芮尔的八个强化示例。
+
+[运行与构建](windows/使用说明.md) · [验证报告](windows/验收报告.md) · [模块说明](windows/README.md)
+
+## Web 原型快速评审
 
 安装 Node.js 24 和 pnpm 11 后，在仓库根目录执行：
 

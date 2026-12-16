@@ -1,0 +1,60 @@
+using System;
+using System.Linq;
+using System.Web.Script.Serialization;
+using Map = System.Collections.Generic.Dictionary<string, object>;
+
+namespace HexAssistant {
+    public static class PlayerParser {
+        private const int Limit = 1024 * 1024;
+
+        private static object Get(object source, string key) {
+            var map = source as Map;
+            object value;
+            return map != null && map.TryGetValue(key, out value) ? value : null;
+        }
+
+        public static Player Parse(string json, string session) {
+            if (String.IsNullOrEmpty(json) || json.Length > Limit || String.IsNullOrWhiteSpace(session)) return null;
+            object root;
+            try {
+                root = new JavaScriptSerializer { MaxJsonLength = Limit, RecursionLimit = 32 }.DeserializeObject(json);
+            } catch (ArgumentException) { return null; }
+              catch (InvalidOperationException) { return null; }
+              catch (FormatException) { return null; }
+              catch (OverflowException) { return null; }
+
+            if (Get(Get(root, "gameData"), "gameMode") as string != "KIWI") return null;
+            var active = Get(root, "activePlayer");
+            var id = Get(active, "riotId") as string;
+            var players = Get(root, "allPlayers") as object[];
+            if (String.IsNullOrWhiteSpace(id) || players == null) return null;
+            int separator = id.IndexOf('#');
+            if (separator < 1 || String.IsNullOrWhiteSpace(id.Substring(separator + 1)) ||
+                String.IsNullOrWhiteSpace(id.Substring(0, separator)) || separator != id.LastIndexOf('#')) return null;
+
+            object self = null;
+            foreach (var candidate in players) {
+                if (Get(candidate, "riotId") as string != id) continue;
+                if (self != null) return null;
+                self = candidate;
+            }
+            var champion = Get(self, "championName") as string;
+            var level = Get(self, "level") as int?;
+            var items = Get(self, "items") as object[];
+            var gold = Get(active, "currentGold");
+            if (String.IsNullOrWhiteSpace(champion) || level.GetValueOrDefault() <= 0 || items == null ||
+                !(gold is int || gold is decimal || gold is double)) return null;
+            double amount = Convert.ToDouble(gold);
+            if (!(amount >= 0 && amount <= Int32.MaxValue)) return null;
+
+            // 缺槽位的条目保留输入顺序，排在已知槽位之后。
+            var inventory = items.OfType<Map>()
+                .Select(i => new { Id = Get(i, "itemID") as int?,
+                                   Slot = i.ContainsKey("slot") ? i["slot"] as int? ?? -1 : (int?)null })
+                .Where(i => i.Id > 0 && (!i.Slot.HasValue || i.Slot >= 0 && i.Slot < 6))
+                .OrderBy(i => i.Slot ?? 6).Select(i => i.Id.Value).ToArray();
+            return new Player { Session = session, Champion = champion, Level = level.Value,
+                                Gold = (int)amount, Items = inventory, ExpectedPicks = -1 };
+        }
+    }
+}

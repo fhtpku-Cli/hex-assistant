@@ -1,0 +1,96 @@
+using System;
+using System.Drawing;
+
+namespace HexAssistant {
+    public static class Layout {
+        public static Placement Place(Rectangle bounds, Phase phase, Rectangle[] anchors, float scale) {
+            int count = phase == Phase.Cards ? 3 : phase == Phase.Shop ? 1 : 0;
+            if (count == 0 || anchors == null || anchors.Length != count || !Valid(bounds) ||
+                !(scale > 0 && scale <= Int32.MaxValue / 1024)) return new Placement();
+
+            foreach (Rectangle a in anchors)
+                if (!Valid(a) || !bounds.Contains(a)) return new Placement();
+
+            return count == 1 ? Shop(bounds, anchors[0], scale) : Cards(bounds, anchors, scale);
+        }
+
+        static bool Valid(Rectangle r) {
+            return r.Width > 0 && r.Height > 0 && (long)r.X + r.Width <= Int32.MaxValue &&
+                   (long)r.Y + r.Height <= Int32.MaxValue;
+        }
+
+        static int Px(int value, float scale) {
+            return (int)Math.Ceiling(value * (double)scale);
+        }
+
+        static int Centered(int center, int length, int start, int end) {
+            return (int)Math.Max(start, Math.Min((long)center - length / 2, end - length));
+        }
+
+        static Placement Cards(Rectangle b, Rectangle[] a, float scale) {
+            int top = a[0].Top, bottom = a[0].Bottom, commonTop = top, commonBottom = bottom;
+            int gap = Px(6, scale), width = Px(300, scale);
+            int[] centers = new int[3];
+            // 按相邻卡片中心的中点分栏，贴近窗口边缘时只在本栏内调整。
+            int[] edges = { b.Left, 0, 0, b.Right };
+            for (int i = 0; i < 3; ++i) {
+                top = Math.Min(top, a[i].Top);
+                bottom = Math.Max(bottom, a[i].Bottom);
+                commonTop = Math.Max(commonTop, a[i].Top);
+                commonBottom = Math.Min(commonBottom, a[i].Bottom);
+                centers[i] = a[i].Left + a[i].Width / 2;
+                if (i == 0) continue;
+                if (a[i-1].Right > a[i].Left) return new Placement();
+                int distance = centers[i] - centers[i-1];
+                edges[i] = centers[i-1] + distance / 2;
+                width = Math.Min(width, distance - gap);
+            }
+            for (int i = 0; i < 3; ++i)
+                width = Math.Min(width, edges[i+1] - edges[i] - gap);
+            if (commonTop >= commonBottom || width < Px(112, scale)) return new Placement();
+
+            int above = top - b.Top, below = b.Bottom - bottom;
+            int summaryHeight = Px(34, scale), summarySpace = summaryHeight + gap;
+            int summaryWidth = Math.Min(b.Width, Px(520, scale));
+            // 优先同侧放在卡下。若只容得下三条，刷新提示可独立放在另一侧。
+            for (int side = 0; side < 2; ++side) {
+                bool down = side == 0;
+                int room = down ? below : above, other = down ? above : below;
+                int height = width < Px(216, scale) ? Px(54, scale) : Px(76, scale);
+                bool together = room >= gap + height + summarySpace || other < summarySpace;
+                height = Math.Min(height, room - gap - (together ? summarySpace : 0));
+                if (height < Px(54, scale)) continue;
+                int y = down ? bottom + gap : top - gap - height;
+                int sy = together ? (down ? y + height + gap : y - summarySpace)
+                                  : (down ? top - summarySpace : bottom + gap);
+                int sx = Centered(centers[1], summaryWidth, b.Left, b.Right);
+                Placement p = new Placement { Strips = new Rectangle[3],
+                    Summary = new Rectangle(sx, sy, summaryWidth, summaryHeight),
+                    Compact = width < Px(216, scale) || height < Px(70, scale) };
+                for (int i = 0; i < 3; ++i) {
+                    int x = Centered(centers[i], width, edges[i] + gap / 2, edges[i+1] - (gap - gap / 2));
+                    p.Strips[i] = new Rectangle(x, y, width, height);
+                }
+                return p;
+            }
+            return new Placement();
+        }
+
+        static Placement Shop(Rectangle b, Rectangle a, float scale) {
+            int gap = Px(6, scale), height = Px(82, scale), maxWidth = Px(340, scale);
+            if (b.Height < height) return new Placement();
+            int[] space = { b.Right - a.Right, a.Top - b.Top, a.Left - b.Left, b.Bottom - a.Bottom };
+            for (int side = 0; side < 4; ++side) {
+                bool horizontal = side == 0 || side == 2;
+                int width = Math.Min(maxWidth, horizontal ? space[side] - gap : b.Width);
+                if (width < Px(124, scale) || (!horizontal && space[side] < height + gap)) continue;
+                int x = horizontal ? (side == 0 ? a.Right + gap : a.Left - gap - width)
+                                   : Centered(a.Left + a.Width / 2, width, b.Left, b.Right);
+                int y = horizontal ? Math.Min(a.Top, b.Bottom - height)
+                                   : (side == 1 ? a.Top - gap - height : a.Bottom + gap);
+                return new Placement { Compact = true, Strips = new[] { new Rectangle(x, y, width, height) } };
+            }
+            return new Placement();
+        }
+    }
+}

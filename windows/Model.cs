@@ -1,0 +1,52 @@
+using System;
+using System.Drawing;
+
+namespace HexAssistant {
+    public enum Phase { Quiet, Cards, Chosen, Shop }
+    // 所有坐标均为当前客户区的物理像素，非屏幕绝对坐标。
+    public sealed class Frame {
+        public Phase Phase;
+        public Rectangle[] Anchors = new Rectangle[0];
+        public string[] Names = new string[0];
+        public int Remaining = -1;
+        public string Tier = "金色";
+    }
+    public sealed class Player {
+        public string Session = "";
+        public string Champion = "";
+        public int Level;
+        public int Gold;
+        public int[] Items = new int[0];
+        public int ExpectedPicks; // 模拟赛程提供，实战不能仅凭等级推断已选。
+    }
+    public sealed class Snapshot {
+        public Phase Phase;
+        public string[] Chosen = new string[0];
+        public bool Ready;
+        public Frame Current = new Frame();
+        public Player Player = new Player();
+    }
+    public sealed class Tip {
+        public string Label = "";
+        public string Title = "";
+        public string Reason = "";
+        public bool Highlight;
+    }
+    public sealed class Advice {
+        public Tip[] Tips = new Tip[0];
+        public string Refresh = "";
+    }
+    public sealed class Placement {
+        public Rectangle[] Strips = new Rectangle[0];
+        public Rectangle Summary = Rectangle.Empty;
+        public bool Compact;
+    }
+    // 演示源，禁止将 Labels、Phase 或窗口区域从 Scene 直接传给识别/决策层。
+    public sealed class Scene {
+        public string Caption;
+        public Phase Phase;
+        public string[] Labels = new string[0];
+        public int Remaining = -1;
+        public Player Player;
+    }
+}
