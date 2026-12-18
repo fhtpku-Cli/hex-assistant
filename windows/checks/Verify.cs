@@ -131,6 +131,7 @@ namespace HexAssistant {
             LoadingChecks.Run();
             OpeningStream.CheckTransitions();
             PendingSlotChecks.Run();
+            CornerChecks.Run();
             RefreshBusyChecks.Run();
             HistoryBusyChecks.Run();
             SelectionBusyChecks.Run();

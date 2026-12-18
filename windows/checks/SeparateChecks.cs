@@ -8,7 +8,39 @@ namespace HexAssistant {
             if (!pass) throw new InvalidOperationException("分栏验证失败 " + label);
         }
 
+        // 1600×1200 的默认、换边及上移背景坐标。候选间距和就绪图案仍来自自绘场景。
+        static void SideChanges() {
+            var grid=OpeningStream.References();
+            var json=AnalysisChecks.Sample("芮尔");
+            int shown=0, hidden=0;
+            foreach (int n in new[]{3,4}) foreach (int y in new[]{1041,734}) {
+                var app=new Analysis(grid);
+                long time=0;
+                foreach (int x in new[]{124,1213,124})
+                using (var canvas=Draw(1600,1200,n,1,"缺名单"))
+                using (var icons=GridChecks.Panel(60,OpeningStream.AvailableTile)) {
+                    using (var g=Graphics.FromImage(canvas)) g.DrawImageUnscaled(icons,x,y);
+                    var box=new Rectangle(x,y,228,159);
+                    // 三栏左侧按钮从 x=369 开始，左上移背景到 x=352。其余上移组合均遮住按钮。
+                    bool clear=y==1041 || (n==3 && x==124);
+                    for (int k=0;k<2;k++) {
+                        var input=app.Scan(json,"side",canvas);
+                        Check(clear ? input!=null && input.Owned==box : input==null,"换边识别 "+n+"/"+box);
+                        Placement layout;
+                        var tips=app.Commit(input,time+=100,1,out layout);
+                        int want=clear && k==1 ? n : 0;
+                        Check(tips.Tips.Length==want && layout.Strips.Length==want,"换边确认 "+n+"/"+box);
+                        if (want>0) Check(layout.Strips.All(r=>!r.IntersectsWith(box) &&
+                            !input.Panel.Anchors.Any(r.IntersectsWith) && (y==1041 ? r.Top>=779 : r.Bottom<=120)),"换边遮挡");
+                    }
+                    if (clear) shown++; else hidden++;
+                }
+            }
+            Console.WriteLine("已选栏换边：可见={0} 实际遮挡={1}",shown,hidden);
+        }
+
         internal static void Run() {
+            SideChanges();
             var json = AnalysisChecks.Sample("芮尔");
             long t = 0;
             var app = new Analysis();

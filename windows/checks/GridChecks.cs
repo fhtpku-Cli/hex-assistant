@@ -4,37 +4,9 @@ using System.Linq;
 using System.Collections.Generic;
 
 namespace HexAssistant {
-    internal static class GridChecks {
+    internal static partial class GridChecks {
         static void Check(bool pass, string message) {
             if (!pass) throw new InvalidOperationException("图标确认失败 " + message);
-        }
-
-        // 每个资源组一个原创几何图案。空槽也有独立样式，未知图案不能降级为空槽。
-        internal static Bitmap Tile(int id, int side, bool dim) {
-            var image = new Bitmap(side,side);
-            using (var g = Graphics.FromImage(image)) {
-                g.Clear(Color.MidnightBlue);
-                var pattern = new Random(157+id*17);
-                for (int i=0;i<36;i++) if (pattern.Next(2)==1) {
-                    int x=i%6, y=i/6;
-                    g.FillRectangle(dim ? Brushes.Gray : Brushes.White, x*side/6,y*side/6,side/6,side/6);
-                }
-            }
-            return image;
-        }
-
-        internal static Bitmap Panel(int side, params int[] ids) {
-            var panel = new Bitmap(228*side/60,159*side/60);
-            using (var g=Graphics.FromImage(panel)) {
-                g.Clear(Color.Ivory);
-                for (int i=0;i<5;i++) {
-                    int id = i<ids.Length ? ids[i] : 0;
-                    if (id < 0) continue;
-                    using (var tile=Tile(id,side,true)) g.DrawImageUnscaled(tile,
-                        ((15+69*(i%3))*side+30)/60, ((12+69*(i/3))*side+30)/60);
-                }
-            }
-            return panel;
         }
 
         static int Combined(OwnedGrid grid, Dictionary<string,int> ids) {
@@ -176,6 +148,29 @@ namespace HexAssistant {
             Console.WriteLine("图文连续 {0} 帧，验证冲突、缺证、关店和三四栏切换",time/100);
         }
 
+        static int CornerSweep() {
+            var grid=OpeningStream.References();
+            int good=0, rejected=0, wrong=0;
+            using (var scene=new Bitmap(1440,600))
+            foreach (int id in new[]{0,1,OpeningStream.AvailableTile,999})
+            using (var panel=Panel(60,OpeningStream.AvailableTile,0,0,0,0,id)) {
+                for (int w=114;w<=684;w++) {
+                    var rect=new Rectangle(721,83,w,(int)Math.Round(w*159.0/228));
+                    using (var g=Graphics.FromImage(scene)) g.DrawImage(panel,rect);
+                    bool valid = grid.ClearCorner(scene,rect);
+                    using (var local=scene.Clone(rect,System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+                        string[] keys; bool pending;
+                        var history=grid.Decode(local,null,out keys,out pending);
+                        if (id==0 && valid && history!=null && history.Names.Length==0 && keys!=null && keys.Length==0 && pending) good++;
+                        else if (id!=0 && !valid && history==null && keys==null) rejected++;
+                        else wrong++;
+                    }
+                }
+            }
+            Console.WriteLine("右下留白检查：空槽={0} 冲突撤回={1} 错误={2}",good,rejected,wrong);
+            return wrong;
+        }
+
         internal static int Scaled() {
             var ids = GameData.Augments.Values.Select(v=>v.SmallIcon).Distinct().Select((k,i)=>new { k, id=i+1 }).ToDictionary(r=>r.k,r=>r.id);
             var grid = new OwnedGrid(k=>Tile(k==""?0:ids[k],60,false));
@@ -194,7 +189,7 @@ namespace HexAssistant {
                 }
             }
             Console.WriteLine("图标缩放 571 档 漏读={0} 错认={1} 歧义误报={2}",miss,wrong,invalid);
-            return miss+wrong+invalid+Combined(grid,ids)+WithText(grid,ids)==0?0:1;
+            return miss+wrong+invalid+Combined(grid,ids)+WithText(grid,ids)+CornerSweep()==0?0:1;
         }
 
         internal static void Run() {

@@ -22,6 +22,7 @@ namespace HexAssistant {
         Rectangle[] regions, buttons;
         CardChanges cards, records, markers;
         readonly OwnedGrid grid;
+        Rectangle iconPanel;
         Frame row;
         string session;
         float scale;
@@ -62,6 +63,7 @@ namespace HexAssistant {
         internal void Interrupt() {
             regions = buttons = null;
             cards = records = markers = null;
+            iconPanel = Rectangle.Empty;
             row = null;
             Discard();
         }
@@ -124,7 +126,8 @@ namespace HexAssistant {
             if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             bool missing = (regions != null && PanelPresence.Missing(canvas,regions)) ||
-                (buttons != null && PanelPresence.Missing(canvas,buttons));
+                (buttons != null && PanelPresence.Missing(canvas,buttons)) ||
+                (!iconPanel.IsEmpty && !grid.ClearCorner(canvas,iconPanel));
             var next = missing || cards == null ? null : cards.Resample(canvas);
             var history = missing || records == null ? null : records.Resample(canvas);
             var status = missing || markers == null ? null : markers.Resample(canvas);
@@ -143,7 +146,7 @@ namespace HexAssistant {
                     }
                 } else {
                     Clear();
-                    if (missing) regions = buttons = null;
+                    if (missing) { regions = buttons = null; iconPanel = Rectangle.Empty; }
                     cards = next;
                     records = history;
                     markers = status;
@@ -204,6 +207,7 @@ namespace HexAssistant {
                 buttons = input.Buttons;
                 cards = input.Changes;
                 records = input.Records;
+                iconPanel = input.IconKeys == null ? Rectangle.Empty : input.Owned;
                 markers = input.Markers;
                 row = markers == null ? null : input.Panel;
                 var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);

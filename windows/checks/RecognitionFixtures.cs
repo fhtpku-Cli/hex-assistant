@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Text;
+using System.Linq;
 
 namespace HexAssistant {
     public static partial class RegionReaderChecks {
@@ -51,6 +52,59 @@ namespace HexAssistant {
                     if (fault!="缺次数" || i!=0) g.DrawString(Counts[i].ToString(),number,Brushes.White,x+px(200),by+px(12),fmt);
                 }
             }
+            return canvas;
+        }
+    }
+
+    internal static partial class GridChecks {
+        // 每个资源组一个原创几何图案。空槽也有独立样式，未知图案不能降级为空槽。
+        internal static Bitmap Tile(int id, int side, bool dim) {
+            var image = new Bitmap(side,side);
+            using (var g = Graphics.FromImage(image)) {
+                g.Clear(Color.MidnightBlue);
+                var pattern = new Random(157+id*17);
+                for (int i=0;i<36;i++) if (pattern.Next(2)==1) {
+                    int x=i%6, y=i/6;
+                    g.FillRectangle(dim ? Brushes.Gray : Brushes.White, x*side/6,y*side/6,side/6,side/6);
+                }
+            }
+            return image;
+        }
+
+        internal static Bitmap Panel(int side, params int[] ids) {
+            // 默认画五格。额外给出的右下图案专用于检测溢出，不能在造样时被截掉。
+            if (ids.Length>6) throw new ArgumentOutOfRangeException("ids");
+            var panel = new Bitmap(228*side/60,159*side/60);
+            using (var g=Graphics.FromImage(panel)) {
+                g.Clear(Color.Ivory);
+                for (int i=0;i<Math.Max(5,ids.Length);i++) {
+                    int id = i<ids.Length ? ids[i] : 0;
+                    if (id < 0) continue;
+                    using (var tile=Tile(id,side,true)) g.DrawImageUnscaled(tile,
+                        ((15+69*(i%3))*side+30)/60, ((12+69*(i/3))*side+30)/60);
+                }
+            }
+            return panel;
+        }
+    }
+
+    internal static partial class OpeningStream {
+        internal const int AvailableTile=778;
+        internal static OwnedGrid References() {
+            var ids=GameData.Augments.Values.Select(a=>a.SmallIcon).Distinct()
+                .Select((k,i)=>new { k,i }).ToDictionary(x=>x.k,x=>x.i+1);
+            return new OwnedGrid(k=>GridChecks.Tile(k=="" ? 0 : ids[k],60,false),
+                (tier,picked)=>GridChecks.Tile(picked ? 601 : 602,60,false),
+                ()=>GridChecks.Tile(AvailableTile,60,false));
+        }
+
+        internal static Bitmap Pending(Size size,int n,int tile=AvailableTile) {
+            double scale=size.Width/1920.0;
+            var canvas=SeparateChecks.Draw(size.Width,size.Height,n,scale,"缺名单");
+            int h=(int)Math.Round(159*scale);
+            using (var slots=GridChecks.Panel(60,tile))
+            using (var g=Graphics.FromImage(canvas))
+                g.DrawImage(slots,new Rectangle(10,size.Height-h-10,(int)Math.Round(228*scale),h));
             return canvas;
         }
     }

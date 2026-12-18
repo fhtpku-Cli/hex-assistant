@@ -5,28 +5,9 @@ using System.Windows.Forms;
 
 namespace HexAssistant {
     // 标准输入仅含历史接口。上一局和首次可见的三张候选均由测试注入，时间差沿用历史采样。
-    internal static class OpeningStream {
+    internal static partial class OpeningStream {
         static void Expect(bool condition, string reason) {
             if (!condition) throw new InvalidOperationException("加载回放："+reason);
-        }
-
-        internal const int AvailableTile=778;
-        internal static OwnedGrid References() {
-            var ids=GameData.Augments.Values.Select(a=>a.SmallIcon).Distinct()
-                .Select((k,i)=>new { k,i }).ToDictionary(x=>x.k,x=>x.i+1);
-            return new OwnedGrid(k=>GridChecks.Tile(k=="" ? 0 : ids[k],60,false),
-                (tier,picked)=>GridChecks.Tile(picked ? 601 : 602,60,false),
-                ()=>GridChecks.Tile(AvailableTile,60,false));
-        }
-
-        internal static Bitmap Pending(Size size,int n,int tile=AvailableTile) {
-            double scale=size.Width/1920.0;
-            var canvas=SeparateChecks.Draw(size.Width,size.Height,n,scale,"缺名单");
-            int h=(int)Math.Round(159*scale);
-            using (var slots=GridChecks.Panel(60,tile))
-            using (var g=Graphics.FromImage(canvas))
-                g.DrawImage(slots,new Rectangle(10,size.Height-h-10,(int)Math.Round(228*scale),h));
-            return canvas;
         }
 
         internal static void CheckTransitions() {

@@ -77,8 +77,9 @@ namespace HexAssistant {
                 accounted += exact.Length;
                 var button = exact.Length==1 ? exact[0] : ControlEdges(pixels,canvas,control);
                 if (button.IsEmpty) return false;
-                var area = Rectangle.Union(c,button);
-                if (area.IntersectsWith(history) || (!proof.IsEmpty && area.IntersectsWith(proof))) return false;
+                // 按钮两侧可以容纳上移的已选栏。卡片或按钮本体被挡住仍拒绝。
+                if (c.IntersectsWith(history) || button.IntersectsWith(history) ||
+                    (!proof.IsEmpty && (c.IntersectsWith(proof) || button.IntersectsWith(proof)))) return false;
                 buttons[i]=button;
             }
             if (accounted!=shapes.Count) return false;

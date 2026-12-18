@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Linq;
 
 namespace HexAssistant {
@@ -104,6 +106,34 @@ namespace HexAssistant {
             return index>=0 && matches==cards.Length ? index : -2;
         }
 
+        // 五格模型没有覆盖右下角。该处只允许与外围一致的纯底，或独立匹配的空槽。
+        // 其它图形可能表示漏掉一项，不能靠前五格推断数量，也不能把它擅自算作第六项。
+        internal bool ClearCorner(Bitmap image, Rectangle panel) {
+            if (!Possible(panel) || !new Rectangle(Point.Empty,image.Size).Contains(panel)) return false;
+            float sx=panel.Width/228f, sy=panel.Height/159f;
+            var area = Rectangle.FromLTRB(panel.X+(int)(150*sx), panel.Y+(int)(78*sy),
+                                          panel.X+(int)(216*sx), panel.Y+(int)(144*sy));
+            if (Uniform(image,area)) return true;
+            var tile = new RectangleF(panel.X+153*sx,panel.Y+81*sy,60*sx,60*sy);
+            var symbol=Match(Read(image,tile),symbols);
+            return symbol!=null && symbol.Key=="";
+        }
+
+        // 亮度变化小或透明时，图案采样也会失败。须单独核对每个像素和周围的留白。
+        static bool Uniform(Bitmap image, Rectangle area) {
+            var bits=image.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+            try {
+                int bg=Marshal.ReadInt32(bits.Scan0);
+                if ((bg >> 24)!=-1) return false;
+                var row=new int[area.Width];
+                for (int y=0;y<area.Height;y++) {
+                    Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),row,0,row.Length);
+                    for (int i=0;i<row.Length;i++) if (row[i]!=bg) return false;
+                }
+                return true;
+            } finally { image.UnlockBits(bits); }
+        }
+
         // 228×159 面板、60×60 图标、9 像素间隔来自 KIWI。五格起点和空槽外观仍为实验假设。
         internal Frame Decode(Bitmap panel, Frame text = null) {
             string[] ignored;
@@ -123,6 +153,7 @@ namespace HexAssistant {
             var groups=new List<string>();
             bool ended=false;
             float sx=panel.Width/228f, sy=panel.Height/159f;
+            if (!ClearCorner(panel,new Rectangle(Point.Empty,panel.Size))) return null;
             for (int i=0; i<5; ++i) {
                 var cell=new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy);
                 var symbol=Match(Read(panel,cell),symbols);

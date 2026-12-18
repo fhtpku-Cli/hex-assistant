@@ -85,9 +85,11 @@ namespace HexAssistant {
             var layout = Layout.Place(new Rectangle(Point.Empty, client), f.Phase, f.Anchors, scale,
                 !String.IsNullOrWhiteSpace(advice.Refresh), input.Owned, input.Proof);
             // 已选区挤占下方时优先压紧贴条，空间仍不足再由布局器尝试上方。
-            if (whole && f.Phase == Phase.Cards && input.Owned.Top >= f.Anchors.Max(a => a.Bottom) &&
+            if (whole && f.Phase == Phase.Cards && input.Owned.Top >= f.Anchors.Max(a => a.Top) &&
                 (layout.Strips.Any(r => r.IntersectsWith(input.Owned)) || layout.Summary.IntersectsWith(input.Owned))) {
-                var free = new Rectangle(0,0,client.Width,input.Owned.Top);
+                // 已选栏可能紧邻按钮侧面。保留完整锚点高度，让布局器改放卡片上方。
+                int limit = Math.Max(input.Owned.Top,f.Anchors.Max(a => a.Bottom));
+                var free = new Rectangle(0,0,client.Width,limit);
                 layout = Layout.Place(free,f.Phase,f.Anchors,scale,!String.IsNullOrWhiteSpace(advice.Refresh));
             }
             if (layout.Strips.Length != advice.Tips.Length || (whole &&

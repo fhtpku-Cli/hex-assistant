@@ -45,6 +45,8 @@ namespace HexAssistant {
                 using (var cards = SeparateChecks.Draw(1920,1080,3,1,"缺名单"))
                 using (var icons = GridChecks.Panel(60,one))
                 using (var more = GridChecks.Panel(60,one,other))
+                using (var extra = GridChecks.Panel(60,one,0,0,0,0,other))
+                using (var faint = GridChecks.Panel(60,one))
                 using (var swap = GridChecks.Panel(60,other))
                 using (var same = GridChecks.Panel(60,shared))
                 using (var proof = RegionReaderChecks.Draw(640,134,24,false,"已选强化1","吵闹鬼"))
@@ -59,7 +61,11 @@ namespace HexAssistant {
                         g.Clear(Color.SlateGray);
                         g.DrawImageUnscaled(store,600,100);
                     }
+                    // 与象牙底色的亮度差很小，不会触发通用文字边缘比较。
+                    using (var g=Graphics.FromImage(faint)) g.FillRectangle(Brushes.Beige,153,81,60,60);
                     foreach (bool busy in new[]{true,false}) {
+                        Scenario(owner,busy,"商店右下额外图案",shop,grid,icons,extra,recovery:icons);
+                        Scenario(owner,busy,"商店右下浅色遮挡",shop,grid,icons,faint,recovery:icons);
                         Scenario(owner,busy,"商店新增图标",shop,grid,icons,more);
                         Scenario(owner,busy,"商店等量换图",shop,grid,icons,swap,recovery:more);
                         Scenario(owner,busy,"分栏同图换名",cards,grid,same,same,proof,conflict);
@@ -70,7 +76,7 @@ namespace HexAssistant {
                 }
                 owner.Close();
             }
-            Console.WriteLine("已选变化：忙时与空闲各 6 组，检查即时撤回、冲突拒绝和追加恢复");
+            Console.WriteLine("已选变化：忙时与空闲各 8 组，检查即时撤回、冲突拒绝和追加恢复");
         }
 
         static Bitmap Draw(Bitmap basis, Bitmap owned, Bitmap proof) {
