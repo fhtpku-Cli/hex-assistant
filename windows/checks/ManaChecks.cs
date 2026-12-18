@@ -65,8 +65,8 @@ namespace HexAssistant {
             Check(advice.Refresh == "暂不刷新", context + " 已主推时不必追刷（" + advice.Refresh + "）");
         }
 
-        static void ExpectNoManaChase(Advice advice, string context) {
-            Check(advice.Refresh == "暂不刷新", context + " 应暂不刷新，实际：" + advice.Refresh);
+        static void ExpectNoManaChase(Advice advice, string context, bool conflict = false) {
+            Check(advice.Refresh == (conflict ? "" : "暂不刷新"), context + " 刷新判断异常：" + advice.Refresh);
             Check(!advice.Tips.Any(t => t.Label == "可刷新"), context + " 不应出现可刷新项");
             Check(TipFor(advice, "物理转魔法").Highlight, context + " 应继续推荐现有候选");
             Check(TipFor(advice, "属性！").Label == "备选", context + " 属性！ 仍应只是备选");
@@ -94,7 +94,11 @@ namespace HexAssistant {
                 Check(a.Tips.Length==4 && a.Tips.Single(t=>t.Highlight).Title=="尤里卡",context+" 错误首选");
                 var three=Offer(p,new[]{"大力","灵巧","强力护盾"},new[]{2,2,2});
                 a=OfferPlan.BySlot(three,new[]{pool,pool,pool});
-                Check(a.Tips.Length==3 && a.Refresh=="暂不刷新",context+" 不应刷新找法力强化");
+                Check(a.Tips.Length==3 && a.Refresh=="" && !a.Tips.Any(t=>t.Label=="可刷新"),
+                    context+" 由心及物与英雄排除项冲突，不给刷新结论");
+                var neutral = new[]{"蓝色屏障"};
+                Check(OfferPlan.BySlot(three,new[]{neutral,neutral,neutral}).Refresh=="暂不刷新",
+                    context+" 对照池无标签冲突且无收益时明确暂不刷新");
                 count++;
             }
             Console.WriteLine("无明确法力条英雄={0} 固定法力物品={1} 组合={2}",heroes.Length,items.Length,count);
@@ -125,8 +129,8 @@ namespace HexAssistant {
             // 混合品质四选一。各栏的模拟刷新池都与原栏同品质。
             string[] main = { "蓝色屏障", "溢流", "由心及物", "尤里卡" };
             string[][] mainPools = {
-                new[] { "大力", "冰寒" }, new[] { "超强大脑", "神圣干预" },
-                new[] { "大力", "冰寒" }, new[] { "大法师", "终极刷新" }
+                new[] { "万用瞄准镜", "冰寒" }, new[] { "超强大脑", "神圣干预" },
+                new[] { "万用瞄准镜", "冰寒" }, new[] { "大法师", "终极刷新" }
             };
             int[] mainLeft = { 2, 2, 2, 2 };
             ExpectControl(OfferPlan.BySlot(Offer(Hero("Kennen", ResourceKind.Unknown, false, lostChapter), main, mainLeft), mainPools), "凯南/主推");
@@ -138,11 +142,11 @@ namespace HexAssistant {
             // 不耗蓝或资源为 Other 的英雄则不应被引导追刷。
             string[] refresh = { "物理转魔法", "属性！", "家园卫士" };
             string[][] pools = {
-                new[] { "大力", "冰寒" }, new[] { "由心及物", "蓝色屏障" }, new[] { "大力", "冰寒" }
+                new[] { "万用瞄准镜", "冰寒" }, new[] { "由心及物", "蓝色屏障" }, new[] { "万用瞄准镜", "冰寒" }
             };
             int[] left = { 3, 3, 3 };
-            ExpectNoManaChase(OfferPlan.BySlot(Offer(Hero("Kennen", ResourceKind.Unknown, false, lostChapter), refresh, left), pools), "凯南/追刷");
-            ExpectNoManaChase(OfferPlan.BySlot(Offer(Hero("Kennen", ResourceKind.Other, true, lostChapter), refresh, left), pools), "凯南/Other/追刷");
+            ExpectNoManaChase(OfferPlan.BySlot(Offer(Hero("Kennen", ResourceKind.Unknown, false, lostChapter), refresh, left), pools), "凯南/追刷", true);
+            ExpectNoManaChase(OfferPlan.BySlot(Offer(Hero("Kennen", ResourceKind.Other, true, lostChapter), refresh, left), pools), "凯南/Other/追刷", true);
             ExpectLuxChase(OfferPlan.BySlot(Offer(Hero("Lux", ResourceKind.Unknown, false, lostChapter), refresh, left), pools), "拉克丝/追刷");
             ExpectNoManaChase(OfferPlan.BySlot(Offer(Hero("Lux", ResourceKind.Other, true, lostChapter), refresh, left), pools), "拉克丝/Other/追刷");
         }

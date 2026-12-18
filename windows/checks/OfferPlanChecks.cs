@@ -132,7 +132,7 @@ namespace HexAssistant {
             NoTrigger();
             Snowball();
             // 只使用字典中的真实名字、品质，其余为可控的反事实输入。
-            var n = GameData.Augments.Keys.Where(k => GameData.Augments[k].Tier == "金色")
+            var n = GameData.Augments.Keys.Where(k => GameData.Augments[k].Tier == "金色" && GameData.Augments[k].Tags == 0)
                 .OrderBy(k => k, StringComparer.Ordinal).Take(6).ToArray();
             string silver = GameData.Augments.Keys.First(k => GameData.Augments[k].Tier == "银色");
             var f = new Frame { Phase = Phase.Cards, Names = n.Take(3).ToArray(), Tier = "金色",
@@ -204,7 +204,7 @@ namespace HexAssistant {
 
         // 同一上限和机会成本，另一种结果也能改善构筑的栏位更值得考虑。
         static void PoolDepth() {
-            var n=GameData.Augments.Keys.Where(k=>GameData.Augments[k].Tier=="金色")
+            var n=GameData.Augments.Keys.Where(k=>GameData.Augments[k].Tier=="金色" && GameData.Augments[k].Tags==0)
                 .OrderBy(k=>k,StringComparer.Ordinal).Take(9).ToArray();
             foreach (int count in new[]{3,4}) {
                 var f=new Frame { Phase=Phase.Cards, Names=n.Take(count).ToArray(),

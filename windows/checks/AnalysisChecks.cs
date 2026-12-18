@@ -80,7 +80,7 @@ namespace HexAssistant {
                 string controls=equal ? "刷新0次|刷新1次|刷新0次" : "刷新0次|刷新1次|刷新1次";
                 using (var panel=RegionReaderChecks.Draw(960,380,32,false,"选择强化",names,controls,"")) {
                     var pools=equal ? new string[][]{null,new[]{"不动如山"},null} :
-                        new string[][]{null,new[]{"不动如山","高压锅"},new[]{"不动如山","超强大脑"}};
+                        new string[][]{null,new[]{"不动如山","钢化你心"},new[]{"不动如山","超强大脑"}};
                     long t=0;
                     Placement layout=null;
                     Func<Advice> next=()=>engine.Read(Sample("芮尔"),"逐栏取舍",t+=100,new Size(1920,1080),1,
@@ -89,10 +89,17 @@ namespace HexAssistant {
                     var a=next();
                     Check(a.Tips.Length==3 && a.Tips[0].Highlight && a.Tips[1].Label=="可刷新" &&
                         a.Refresh=="中栏刷新找不动如山，余1次" && !layout.Summary.IsEmpty,
-                        equal ? "保留同上限更高保底的循环往复" : "中栏还能找到高压锅");
+                        equal ? "保留同上限更高保底的循环往复" : "中栏还能找到钢化你心");
                     if (!equal) {
                         Array.Reverse(pools,1,2);
                         Check(next().Refresh=="右栏刷新找不动如山，余1次","重新读取候选池，不沿用中栏");
+                        pools[1] = new[]{"高压锅"};
+                        pools[2] = new[]{"高压锅","超强大脑"};
+                        var unsure = next();
+                        Check(unsure.Tips.Length==3 && unsure.Refresh=="" && layout.Summary.IsEmpty,
+                            "高压锅有英雄排除冲突，不能沿用旧建议或断言不刷");
+                        pools[1] = new[]{"高压锅","钢化你心"};
+                        Check(next().Refresh=="中栏刷新找钢化你心，余1次","同栏仍可追无冲突目标");
                     }
                 }
             }

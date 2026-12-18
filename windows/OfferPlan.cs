@@ -83,7 +83,8 @@ namespace HexAssistant {
             if (separate ? pools == null || pools.Length != count
                 : pool == null || !KnownTier(frame.Tier) || names.Any(n => GameData.Augments[n].Tier != frame.Tier))
                 return advice;
-            if (frame.Seen == null) return advice;
+            HeroInfo hero;
+            if (frame.Seen == null || !GameData.Heroes.TryGetValue(s.Player.Champion, out hero)) return advice;
             foreach (var seen in frame.Seen) {
                 if (String.IsNullOrWhiteSpace(seen) || !GameData.Augments.ContainsKey(seen)) return advice;
                 excluded.Add(seen);
@@ -135,6 +136,12 @@ namespace HexAssistant {
                     }
                     AugInfo info;
                     if (String.IsNullOrWhiteSpace(name) || !GameData.Augments.TryGetValue(name, out info) || info.Tier != tier) {
+                        known = complete = false;
+                        continue;
+                    }
+                    // 已经出现的牌按实际内容评估。未来目标若与英雄排除标签相交，
+                    // 不用它建议追刷，也不按删去它后的结果断言不刷或整栏都有收益。
+                    if ((hero.ExcludedTags & info.Tags) != 0) {
                         known = complete = false;
                         continue;
                     }

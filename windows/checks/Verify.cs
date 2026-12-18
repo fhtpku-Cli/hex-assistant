@@ -100,6 +100,7 @@ namespace HexAssistant {
             if(args.Length==1 && args[0]=="--pick-stress") return PickChecks.SharedNames();
             if(args.Length==1 && args[0]=="--catalog-stress") {
                 CardChangeChecks.Run();
+                RefreshTagChecks.Sweep();
                 return CatalogChecks.Run();
             }
             if(args.Length==1 && args[0]=="--texture-stress") {
@@ -117,6 +118,7 @@ namespace HexAssistant {
             RoundTrackerChecks.Run();
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
+            RefreshTagChecks.Run();
             ManaChecks.Run();
             ItemPlanChecks.Run();
             SynergyChecks.Run();

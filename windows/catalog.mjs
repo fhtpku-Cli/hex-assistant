@@ -38,6 +38,11 @@ function text(key, name, desc) {
 // 以模式记录显式引用为准。共享文案可用，其他模式同名文案不能替代明确引用。
 const kiwi = load("kiwi");
 const definitions = new Map(Object.values(kiwi).filter(v=>v?.__type === "AugmentData").map(v=>[v.AugmentNameId,v]));
+// 标签冲突只用于审查刷新目标。缺省的强化标签不等于入池许可。
+function mask(value) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 0x7fffffff) throw Error("强化标签值不符");
+  return value;
+}
 const Augments = [];
 const remaining = new Set(keys);
 let disabled = 0;
@@ -68,9 +73,25 @@ for (const x of load("cherry-augments")) {
     if (!description.includes(key === "ARAM_TransmuteGold" ? "黄金阶强化符文" : "棱彩阶强化符文") || !description.includes("1个随机"))
       throw Error("质变品质说明不符：" + key);
   }
-  Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,desc)});
+  Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,desc),
+    Tags:def.mAugmentTags === undefined ? 0 : mask(def.mAugmentTags)});
 }
 if (remaining.size) throw Error("缺失模式强化："+[...remaining].join("、"));
+// 同一地图上的 ARAM、KIWI、KIWI_JADE 共享部分配置，只跟随 KIWI 自身的引用。
+const map = load("map12");
+const mode = map["Maps/Shipping/Map12/Modes/KIWI"];
+if (mode?.mModeName !== "Kiwi" || !mode.itemLists?.length) throw Error("缺失 KIWI 物品表");
+const restrictionKey = "Globals/ChampionAugmentTags";
+const restrictions = map[restrictionKey];
+if (!mode.Configs.includes(restrictionKey) || restrictions?.__type !== "ChampionAugmentTagList")
+  throw Error("缺少 KIWI 英雄排除标签");
+const excludedByHero = new Map();
+for (const row of restrictions.ChampionTags) {
+  const alias = row.championName.split("/").pop().toLowerCase();
+  if (row.__type !== "ChampionAugmentTags" || !row.championName.startsWith("Characters/") ||
+      !alias || excludedByHero.has(alias)) throw Error("英雄排除标签冲突：" + alias);
+  excludedByHero.set(alias, mask(row.mExcludedTags));
+}
 // Riot 英文资源类型有固定枚举名称。仅匹配同版编号和别名，不按中文名猜英雄。
 const resources = load("resources");
 if (resources.version !== version+".1") throw Error("英雄资源信息版本不符");
@@ -79,12 +100,10 @@ const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles
   const hero = byId.get(x.id);
   if (!hero || hero.id.toLowerCase() !== x.alias.toLowerCase() || typeof hero.partype !== "string")
     throw Error("英雄资源信息不符："+x.alias);
-  return { Alias:x.alias, Name:x.description, Title:x.name, Roles:x.roles, UsesMana:hero.partype === "Mana" };
+  const ExcludedTags = excludedByHero.get(x.alias.toLowerCase());
+  if (ExcludedTags === undefined) throw Error("缺少英雄标签："+x.alias);
+  return { Alias:x.alias, Name:x.description, Title:x.name, Roles:x.roles, ExcludedTags, UsesMana:hero.partype === "Mana" };
 });
-// 同一地图上的 ARAM、KIWI、KIWI_JADE 分别引用不同的表。按模式解析，不按编号前缀推断。
-const map = load("map12");
-const mode = map["Maps/Shipping/Map12/Modes/KIWI"];
-if (mode?.mModeName !== "Kiwi" || !mode.itemLists?.length) throw Error("缺失 KIWI 物品表");
 const records = load("item-groups");
 const byGroup = new Map();
 const conflicts = new Map();

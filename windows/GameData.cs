@@ -7,6 +7,7 @@ namespace HexAssistant {
     public sealed class HeroInfo {
         public string Alias, Name, Title;
         public string[] Roles;
+        public int ExcludedTags;
         public bool UsesMana;
         public bool CanUseMana(Player player) {
             return UsesMana && player.Resource != ResourceKind.Other;
@@ -14,7 +15,7 @@ namespace HexAssistant {
     }
     public sealed class AugInfo {
         public string Name, Key, Tier, Text, SmallIcon;
-        public int Id;
+        public int Id, Tags;
     }
     public sealed class ItemInfo {
         public string Name;
