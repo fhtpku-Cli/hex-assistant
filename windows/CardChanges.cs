@@ -14,7 +14,7 @@ namespace HexAssistant {
             counts = new int[regions.Length][];
             for (int i = 0; i < areas.Length; i++) {
                 // 整块自绘面板也有刷新文字。分立卡只比较标题，不把下方装饰数字当次数。
-                areas[i] = exactAreas || regions.Length == 1 ? regions[i] : PanelLocator.Relative(regions[i],38,261,288,33);
+                areas[i] = exactAreas || regions.Length == 1 ? regions[i] : PanelLocator.TitleBand(regions[i]);
                 counts[i] = Project(canvas, areas[i]);
             }
         }

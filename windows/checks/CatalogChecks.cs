@@ -8,7 +8,7 @@ using System.Linq;
 namespace HexAssistant {
     internal static class CatalogChecks {
         // 逐项隔离标题读数。用一张卡定位问题，不提交单张候选给决策层。
-        static string ReadOne(RegionReader reader, string word, int px) {
+        static string ReadOne(RegionReader reader, string word, int px, bool gradient=false) {
             Func<int,int> unit = x => (int)Math.Round(x * px/24.0);
             using (var image = new Bitmap(unit(364),unit(586))) {
                 using (var g = Graphics.FromImage(image))
@@ -16,6 +16,9 @@ namespace HexAssistant {
                 using (var align = new StringFormat { Alignment = StringAlignment.Center }) {
                     g.Clear(Color.MidnightBlue);
                     g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    if (gradient) using (var fill=new System.Drawing.Drawing2D.LinearGradientBrush(
+                        new Rectangle(Point.Empty,image.Size),Color.MidnightBlue,Color.FromArgb(28,34,101),0f))
+                        g.FillRectangle(fill,0,unit(230),image.Width,px);
                     g.DrawString(word,font,Brushes.White,unit(182),unit(262),align);
                     g.DrawString("持续生效",font,Brushes.White,unit(182),unit(382),align);
                 }
@@ -30,6 +33,7 @@ namespace HexAssistant {
             int errors = 0;
             var invalid = new[] { "", "强化未解锁", "坦克引擎？", "循环往复！", "假火上浇油", "术师", "升级：", "吞噬灵", "火上  浇", "未知图标" };
             foreach (int px in new[]{12,18,24,30,40,48}) {
+                if (ReadOne(reader,"循环往复",px,true)!="循环往复") throw new Exception("标题上方渐变 "+px);
                 var missing = new List<string>();
                 var wrong = new List<string>();
                 foreach (string name in GameData.Augments.Keys) {

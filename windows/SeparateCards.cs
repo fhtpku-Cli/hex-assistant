@@ -14,6 +14,30 @@ namespace HexAssistant {
             return true;
         }
 
+        // KIWI 的独立开关使用画布底部中心锚点，图标居中。允许缩放取整，不识别开关状态。
+        internal static Rectangle ToggleBounds(Size size) {
+            double unit=size.Height/1200.0;
+            return new Rectangle(size.Width/2-(int)Math.Round(122*unit),(int)Math.Round(911*unit),
+                (int)Math.Round(247*unit),(int)Math.Round(89*unit));
+        }
+
+        // 仅把靠近设计位置、边界和图标范围均吻合的单一小图案排除在已选文字之外。
+        static bool ToggleIcon(int[] pixels, Size size, Rectangle box) {
+            var target=ToggleBounds(size);
+            if (Math.Abs(box.Left-target.Left)>2 || Math.Abs(box.Top-target.Top)>2 ||
+                Math.Abs(box.Right-target.Right)>2 || Math.Abs(box.Bottom-target.Bottom)>2) return false;
+            var center=new Point(box.Left+box.Width/2,box.Top+box.Height/2);
+            int half=(int)Math.Ceiling(size.Height*14.0/1200)+3;
+            int minX=box.Right, minY=box.Bottom, maxX=0, maxY=0;
+            for (int y=box.Top+2;y<box.Bottom-2;y++) for (int x=box.Left+2;x<box.Right-2;x++) {
+                int at=y*size.Width+x;
+                if (!Ink(pixels[at],pixels[at-1]) && !Ink(pixels[at],pixels[at-size.Width])) continue;
+                if (Math.Abs(x-center.X)>half || Math.Abs(y-center.Y)>half) return false;
+                minX=Math.Min(minX,x); minY=Math.Min(minY,y); maxX=Math.Max(maxX,x); maxY=Math.Max(maxY,y);
+            }
+            return maxX-minX>=box.Height/5 && maxY-minY>=box.Height/5;
+        }
+
         static bool IsCard(Rectangle r, Size canvas) {
             return r.Height >= canvas.Height * .30 && r.Height <= canvas.Height * .82 &&
                 r.Width >= 128 && Math.Abs(r.Width - 364.0 * r.Height / 586) <= 4;
@@ -88,6 +112,11 @@ namespace HexAssistant {
             return true;
         }
 
+        // 兼容标题上移。范围止于下方标签之前，忙时撤回必须使用同一范围。
+        internal static Rectangle TitleBand(Rectangle c) {
+            return Relative(c,38,232,288,62);
+        }
+
         internal static Rectangle Relative(Rectangle c, int x, int y, int w, int h) {
             return new Rectangle(c.X+(x*c.Width+182)/364, c.Y+(y*c.Height+293)/586,
                 (w*c.Width+182)/364, (h*c.Height+293)/586);
@@ -114,19 +143,34 @@ namespace HexAssistant {
             return new Label { Text=word, Box=box };
         }
 
+        // 缓慢渐变不表示文字移出了设计框。只在上沿确有局部对比时采用加高的标题区。
+        static bool AboveTitle(Bitmap canvas, Rectangle band, int stop) {
+            var top=Rectangle.FromLTRB(band.Left,band.Top,band.Right,stop);
+            var pixels=new int[top.Width*top.Height];
+            CopyPixels(canvas,top,pixels);
+            for (int i=1;i<pixels.Length;i++)
+                if ((i%top.Width!=0 && PanelLocator.Ink(pixels[i],pixels[i-1])) ||
+                    (i>=top.Width && PanelLocator.Ink(pixels[i],pixels[i-top.Width]))) return true;
+            return false;
+        }
+
         internal Frame ReadSeparate(Bitmap canvas, Rectangle[] slots, Rectangle[] controls = null) {
             if (engine == null) return new Frame();
             var names = new List<string>();
             var anchors = new List<Rectangle>();
             foreach (Rectangle c in slots) {
-                var title = PanelLocator.Relative(c,38,261,288,33);
+                var title = PanelLocator.TitleBand(c);
                 var details = PanelLocator.Relative(c,44,348,276,194);
                 using (var area = canvas.Clone(details,PixelFormat.Format32bppArgb)) {
                     if (!Phrases(Ink(area)).Any(r => r.Width >= 20 && r.Height >= 7 && r.Height < area.Height/2)) return new Frame();
                 }
-                using (var area = canvas.Clone(title,PixelFormat.Format32bppArgb)) {
-                    var words = Recognize(area);
-                    if (words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text)) {
+                var normal = PanelLocator.Relative(c,38,261,288,33);
+                bool raised = AboveTitle(canvas,title,normal.Top);
+                using (var area = canvas.Clone(raised ? title : normal,PixelFormat.Format32bppArgb)) {
+                    // 上方可能还出现新卡标志。原框以外出现笔画时，必须完整匹配单个名称，
+                    // 不允许文字引擎只返回某一行或把原框里残留的下半截当成标题。
+                    var words = raised ? null : Recognize(area);
+                    if (raised || words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text)) {
                         var titleWord = WholeTitle(area,(24*c.Height+293)/586);
                         if (titleWord == null) return new Frame();
                         words = new List<Label> { titleWord };

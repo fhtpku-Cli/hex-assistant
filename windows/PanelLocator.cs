@@ -63,6 +63,12 @@ namespace HexAssistant {
                 matches.Add(box);
                 roles.Add(role);
             }
+            // 中央开关的图案可能被归作单行已选标题。必须另有候选框与独立已选区。
+            if (shapes.Count>=3 && matches.Count>=2) {
+                for (int i=matches.Count-1;i>=0;i--) if (roles[i]==Role.Owned && ToggleIcon(pixels,canvas.Size,matches[i])) {
+                    matches.RemoveAt(i); roles.RemoveAt(i);
+                }
+            }
             // 图标和明确的已选文字可以同时出现。仅接受唯一配对，另一个区域须通过完整文字校验。
             if (acceptGrid && matches.Count >= 2) {
                 int index = matches.FindIndex(OwnedGrid.Possible);
@@ -127,7 +133,7 @@ namespace HexAssistant {
             }
         }
 
-        static bool Ink(int pixel, int bg) {
+        internal static bool Ink(int pixel, int bg) {
             return Math.Abs((pixel & 255) - (bg & 255)) > 32 ||
                 Math.Abs(((pixel >> 8) & 255) - ((bg >> 8) & 255)) > 32 ||
                 Math.Abs(((pixel >> 16) & 255) - ((bg >> 16) & 255)) > 32;

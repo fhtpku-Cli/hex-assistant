@@ -4,7 +4,7 @@ using System.Drawing;
 namespace HexAssistant {
     public static class Layout {
         public static Placement Place(Rectangle bounds, Phase phase, Rectangle[] anchors, float scale, bool showRefresh = true,
-            Rectangle owned = default(Rectangle), Rectangle proof = default(Rectangle)) {
+            Rectangle owned = default(Rectangle), Rectangle proof = default(Rectangle), Rectangle toggle = default(Rectangle)) {
             int count = phase == Phase.Cards ? (anchors == null ? 0 : anchors.Length) : phase == Phase.Shop ? 1 : 0;
             if (count == 0 || anchors == null || (phase == Phase.Cards && count != 3 && count != 4) ||
                 (phase == Phase.Shop && anchors.Length != 1) || !Valid(bounds) ||
@@ -13,7 +13,7 @@ namespace HexAssistant {
             foreach (Rectangle a in anchors)
                 if (!Valid(a) || !bounds.Contains(a)) return new Placement();
 
-            return count == 1 ? Shop(bounds, anchors[0], scale, owned, proof) : Cards(bounds, anchors, scale, showRefresh);
+            return count == 1 ? Shop(bounds, anchors[0], scale, owned, proof) : Cards(bounds, anchors, scale, showRefresh, toggle, owned, proof);
         }
 
         static bool Valid(Rectangle r) {
@@ -29,7 +29,7 @@ namespace HexAssistant {
             return (int)Math.Max(start, Math.Min((long)center - length / 2, end - length));
         }
 
-        static Placement Cards(Rectangle b, Rectangle[] a, float scale, bool showRefresh) {
+        static Placement Cards(Rectangle b, Rectangle[] a, float scale, bool showRefresh, Rectangle toggle, Rectangle owned, Rectangle proof) {
             int n = a.Length;
             int top = a[0].Top, bottom = a[0].Bottom, commonTop = top, commonBottom = bottom;
             int gap = Px(6, scale), width = Px(300, scale);
@@ -77,16 +77,19 @@ namespace HexAssistant {
             int summaryHeight = Px(34, scale), summarySpace = showRefresh ? summaryHeight + gap : 0;
             int summaryWidth = Math.Min(b.Width, Px(520, scale));
             // 优先同侧放在卡下。若只容得下三条，刷新提示可独立放在另一侧。
-            for (int side = 0; side < 2; ++side) {
-                bool down = side == 0;
-                int room = down ? below : above, other = down ? above : below;
+            // 先贴近刷新键，再尝试移到切换键下方，最后再试卡面上方。四栏中缝够宽时无需移动。
+            for (int side = 0; side < 3; ++side) {
+                if (side==1 && (toggle.IsEmpty || toggle.Bottom<=bottom || toggle.Bottom>=b.Bottom)) continue;
+                bool down = side != 2;
+                int baseY = side==1 ? toggle.Bottom : bottom;
+                int room = down ? b.Bottom-baseY : above, other = down ? above : below;
                 // 有余量时给窄栏理由留两行，仍以不挤掉刷新或跨到另一侧为先。
                 bool twoLines = expanded && room >= gap + Px(76, scale) + summarySpace;
                 int height = width < Px(216, scale) && !twoLines ? Px(54, scale) : Px(76, scale);
                 bool together = room >= gap + height + summarySpace || other < summarySpace;
                 height = Math.Min(height, room - gap - (together ? summarySpace : 0));
                 if (height < Px(54, scale)) continue;
-                int y = down ? bottom + gap : top - gap - height;
+                int y = down ? baseY + gap : top - gap - height;
                 int sy = together ? (down ? y + height + gap : y - summarySpace)
                                   : (down ? top - summarySpace : bottom + gap);
                 // 三栏沿用中间列中心，四栏取首末列中心的中点，摘要总居中。
@@ -96,8 +99,21 @@ namespace HexAssistant {
                     Summary = showRefresh ? new Rectangle(sx, sy, summaryWidth, summaryHeight) : Rectangle.Empty,
                     Compact = width < Px(216, scale) || height < Px(70, scale) };
                 for (int i = 0; i < n; ++i) {
-                    p.Strips[i] = new Rectangle(left[i], y, width, height);
+                    var strip = new Rectangle(left[i], y, width, height);
+                    // 下移后边栏可能擦到已选区。只裁靠外一侧，仍须保留最小宽度和卡片中心。
+                    if (side==1 && !owned.IsEmpty && strip.IntersectsWith(owned) && (i==0 || i==n-1)) {
+                        int start=i==0 ? owned.Right+gap : strip.Left;
+                        int end=i==0 ? strip.Right : owned.Left-gap;
+                        if (end-start>=minWidth && start<=centers[i] && centers[i]<end &&
+                            start+(end-start)/2>=a[i].Left && start+(end-start)/2<a[i].Right) {
+                            strip=Rectangle.FromLTRB(start,y,end,y+height);
+                            if (strip.Width<Px(216,scale)) p.Compact=true;
+                        }
+                    }
+                    p.Strips[i] = strip;
                 }
+                if (!toggle.IsEmpty && ((!p.Summary.IsEmpty && Blocked(p.Summary,toggle,proof)) ||
+                    Array.Exists(p.Strips, r=>Blocked(r,toggle,proof)))) continue;
                 return p;
             }
             return new Placement();
