@@ -9,6 +9,7 @@ namespace HexAssistant {
         readonly PickEvidence picks = new PickEvidence();
         Size lastSize;
         Point lastOrigin;
+        Rectangle lastIcons;
         bool located;
         float lastScale;
 
@@ -39,14 +40,31 @@ namespace HexAssistant {
             var f = input.Panel;
             bool whole = !input.Owned.IsEmpty;
             Size client = input.Client;
-            if (located != whole || lastSize != client || lastScale != scale || (!whole && lastOrigin != input.Origin))
+            var icons = input.IconKeys == null ? Rectangle.Empty : input.Owned;
+            if (located != whole || lastSize != client || lastScale != scale || (!whole && lastOrigin != input.Origin) ||
+                (!lastIcons.IsEmpty && !icons.IsEmpty && lastIcons != icons))
                 Interrupt();
+            lastIcons = icons;
             located = whole; lastSize = client; lastScale = scale; lastOrigin = input.Origin;
             Frame history;
-            if (!picks.Read(input,sampledMs,out history)) { Interrupt(); return new Advice(); }
+            if (!picks.Read(input,sampledMs,out history)) {
+                picks.Clear();
+                // 名字和选中态有矛盾时，完整图标格仍能证明数量。空的非名单帧明确禁止复用。
+                if (whole && input.IconKeys != null)
+                    tracker.Follow(new Frame(),new Frame(),input.Player,input.Count,sampledMs);
+                else tracker.Interrupt();
+                return new Advice();
+            }
+            if (input.Pick >= 0 && f.Names[input.Pick] == "潘朵拉的盒子") {
+                tracker.HoldBox(input.Player,sampledMs,picks.BoxConfirmed);
+                return new Advice();
+            }
             if (input.Pick >= 0) f = new Frame();
-            var state = whole ? tracker.Follow(f, history, input.Player, input.Count, sampledMs)
-                              : tracker.Observe(f, history, input.Player, input.Count, sampledMs);
+            Snapshot state;
+            if (!whole) state = tracker.Observe(f,history,input.Player,input.Count,sampledMs);
+            else if (input.Pick < 0 && input.IconKeys != null && input.History != null)
+                state = tracker.FollowIcons(f,history,input.Player,input.Count,sampledMs);
+            else state = tracker.Follow(f,history,input.Player,input.Count,sampledMs);
             picks.Remember(input,state,history);
             if (!state.Ready) return new Advice();
             // 各槽目标取决于当下画面，只有读数稳定后才询问本轮的独立候选源，不缓存上一轮结果。

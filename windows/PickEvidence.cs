@@ -12,13 +12,14 @@ namespace HexAssistant {
         Rectangle[] anchors;
         int pending = -1;
         bool boxVisible;
+        internal bool BoxConfirmed { get; private set; }
 
         internal void Clear() {
             row = prior = confirmed = null;
             anchors = null;
             pending = -1;
             last = -1;
-            boxVisible = false;
+            boxVisible = BoxConfirmed = false;
         }
 
         static bool Matches(string[] names, Analysis.Observation input) {
@@ -47,7 +48,14 @@ namespace HexAssistant {
                 if (row == null || input.Pick >= row.Length || !row.SequenceEqual(input.Panel.Names) ||
                     !anchors.SequenceEqual(input.Panel.Anchors) || (pending >= 0 && pending != input.Pick)) return false;
                 string picked = row[input.Pick];
-                if (picked == "潘朵拉的盒子" || prior.Contains(picked)) return false;
+                if (prior.Contains(picked)) return false;
+                if (picked == "潘朵拉的盒子") {
+                    // 动画中可能还是旧图标。只核对原排同槽的选中态，绝不把盒子追加成结果。
+                    BoxConfirmed = pending == input.Pick;
+                    pending = input.Pick;
+                    confirmed = null;
+                    return true;
+                }
                 var names = prior.Concat(new[]{picked}).ToArray();
                 if (!Matches(names,input)) return false;
                 boxVisible = false;
@@ -57,7 +65,8 @@ namespace HexAssistant {
             }
 
             // 一帧选中态不能跨关窗补成两帧。独立文字或图案有冲突时，不回退到数量。
-            if (pending >= 0 && confirmed == null) return false;
+            if (pending >= 0 && confirmed == null && !BoxConfirmed) return false;
+            BoxConfirmed = false;
             if (confirmed != null) {
                 if (!Matches(confirmed,input) || (input.Panel.Phase == Phase.Cards &&
                     input.Panel.Names.Intersect(confirmed).Any())) return false;

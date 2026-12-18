@@ -127,6 +127,116 @@ namespace HexAssistant {
             pair(last,-1,ids,fault=="正常" ? 3 : 0);
         }
 
+        // 从自绘卡片、选中态和完整图标格开始，核对下一轮真正交给推荐层的名单。
+        static void Conversion(OwnedGrid grid, Func<string,int> icon, int width) {
+            var app = new Analysis(grid);
+            var json = AnalysisChecks.Sample("芮尔");
+            var row = new[]{"全能龙魂","潘朵拉的盒子","巨像的勇气","大地苏醒"}.Take(width).ToArray();
+            var next = new[]{"火上浇油","循环往复","坦克引擎"};
+            var old = new[]{"灵巧","吞噬灵魂"};
+            var fresh = new[]{"珠光护手","残忍"};
+            long time = 0;
+            Action<string[],int,string[],int,string> pair = (cards,slot,held,expected,tag) => {
+                using (var canvas = Draw(cards,0,slot,Case.First,cards==null)) {
+                    using (var g=Graphics.FromImage(canvas))
+                    using (var panel=GridChecks.Panel(60,held.Select(icon).ToArray())) g.DrawImageUnscaled(panel,20,900);
+                    for (int k=0;k<2;k++) {
+                        var obs = app.Scan(json,"转换",canvas);
+                        if (obs==null || obs.Pick!=slot || obs.Count!=held.Length ||
+                            (cards!=null && !obs.Panel.Names.SequenceEqual(cards))) throw new Exception(tag+" 自绘输入不完整");
+                        Placement layout;
+                        Snapshot actual=null;
+                        var advice=app.Commit(obs,time+=100,1,out layout,sharedPool:s=>{actual=s;return null;});
+                        if (advice.Tips.Length!=k*expected || layout.Strips.Length!=k*expected ||
+                            (expected==0 && actual!=null)) throw new Exception(tag+" t="+time+" 实际建议="+advice.Tips.Length);
+                        if (k==1 && expected==3 && cards==next && (actual==null || !actual.Chosen.SequenceEqual(held) ||
+                            !row.All(actual.Current.Seen.Contains))) throw new Exception(tag+" 未正确保留名单或已见候选");
+                    }
+                }
+            };
+            pair(row,-1,old,width,"替换前");
+            pair(row,1,old,0,"动画");
+            if (width==4) {
+                pair(row,1,fresh,0,"动画未结束");
+                app.Interrupt();
+                pair(null,-1,old,0,"旧名单不能恢复商店");
+                pair(null,-1,new[]{"珠光护手"},0,"数量不能倒退");
+                pair(null,-1,new[]{"急救用具","残忍"},0,"混合品质");
+                pair(null,-1,new[]{"珠光护手","潘朵拉的盒子"},0,"不能把盒子本身算作结果");
+                pair(null,-1,new[]{"珠光护手","吵闹鬼"},0,"图案歧义");
+            }
+            pair(next,-1,fresh,3,"转换后的新名单");
+            pair(null,-1,fresh,1,"新名单开店");
+            pair(next,-1,old,0,"不可换回旧名单");
+            pair(next,-1,fresh.Concat(new[]{"急救用具"}).ToArray(),3,"转换后正常追加");
+        }
+
+        static void ConversionTiming(OwnedGrid grid, Func<string,int> icon) {
+            var app = new Analysis(grid);
+            var json = AnalysisChecks.Sample("芮尔");
+            var row = new[]{"全能龙魂","潘朵拉的盒子","巨像的勇气"};
+            var next = new[]{"火上浇油","循环往复","坦克引擎"};
+            Func<string[],int,string,Analysis.Observation> sample = (cards,slot,held) => {
+                using (var canvas=Draw(cards,icon(held),slot,Case.First,false)) {
+                    var obs=app.Scan(json,"时序",canvas);
+                    if (obs==null || obs.Pick!=slot || obs.History==null || obs.History.Names.Single()!=held)
+                        throw new Exception("时序样本未读全");
+                    return obs;
+                }
+            };
+            var first=sample(row,-1,"灵巧");
+            var mark=sample(row,1,"灵巧");
+            var fresh=sample(next,-1,"残忍");
+            var other=sample(next,-1,"珠光护手");
+            var offset=sample(next,-1,"残忍");
+            offset.Owned.Offset(10,0);
+            var moved=sample(new[]{row[1],row[0],row[2]},0,"灵巧");
+            long time=0;
+            Action<Analysis.Observation,int> step=(input,count)=>{
+                Placement p;
+                var result=app.Commit(input,time+=100,1,out p);
+                if (result.Tips.Length!=count || p.Strips.Length!=count)
+                    throw new Exception("转换时序 t="+time+" 预期="+count+" 实际="+result.Tips.Length);
+            };
+            foreach (string fault in new[]{"未选","单帧","换位","过期","倒序","中断","不同结果","新名单过期","图标区移动","正常"}) {
+                app.Reset();
+                step(first,0); step(first,3);
+                if (fault!="未选") step(mark,0);
+                if (fault=="过期") time+=651;
+                if (fault=="倒序") time-=100;
+                if (fault=="中断") app.Interrupt();
+                if (fault!="单帧" && fault!="未选") step(fault=="换位" ? moved : mark,0);
+                step(fresh,0);
+                if (fault=="新名单过期") time+=651;
+                step(fault=="不同结果" ? other : fault=="图标区移动" ? offset : fresh,fault=="正常" ? 3 : 0);
+                if (fault=="图标区移动") step(offset,3);
+                if (fault=="不同结果") step(other,3);
+                if (fault=="新名单过期") step(fresh,3);
+            }
+            // 用同一资源组的两个名字制造选中态和独立记录的冲突。两次确认的数量不能跟着名字一起丢失。
+            app.Reset();
+            var second=new[]{"吵闹鬼","急救用具","防护面纱"};
+            var opening=sample(second,-1,"吞噬灵魂");
+            var old=sample(next,-1,"吞噬灵魂");
+            step(opening,0); step(opening,3);
+            using (var canvas=Draw(second,0,2,Case.First,false)) {
+                using (var g=Graphics.FromImage(canvas))
+                using (var panel=GridChecks.Panel(60,icon("吞噬灵魂"),icon("吵闹鬼")))
+                using (var label=RegionReaderChecks.Draw(1450,144,28,false,"已选强化2","吞噬灵魂|吵闹鬼")) {
+                    g.DrawImageUnscaled(panel,20,900);
+                    g.DrawImageUnscaled(label,320,900);
+                }
+                var conflict=app.Scan(json,"时序",canvas);
+                if (conflict==null || conflict.Count!=2 || conflict.Pick!=2 || conflict.History==null ||
+                    conflict.History.Names[1]!="吵闹鬼") throw new Exception("无法读取冲突样本");
+                step(conflict,0); step(conflict,0);
+                step(old,0); step(old,0);
+                conflict.Pick=-1;
+                conflict.Panel=old.Panel;
+                step(conflict,0); step(conflict,3);
+            }
+        }
+
         internal static int SharedNames() {
             var groups = GameData.Augments.Values.GroupBy(a=>a.SmallIcon).ToArray();
             var ids = groups.Select((g,i)=>new {g.Key,id=i+1}).ToDictionary(x=>x.Key,x=>x.id);
@@ -165,6 +275,9 @@ namespace HexAssistant {
                 .Select((key,i)=>new { key, id=i+1 }).ToDictionary(x=>x.key,x=>x.id);
             var grid = new OwnedGrid(k=>GridChecks.Tile(k=="" ? 0 : ids[k],60,false),
                 (tier,chosen)=>GridChecks.Tile(chosen ? 601 : 602,60,false));
+            ConversionTiming(grid,n=>ids[GameData.Augments[n].SmallIcon]);
+            foreach (int width in new[]{3,4}) Conversion(grid,n=>ids[GameData.Augments[n].SmallIcon],width);
+            Console.WriteLine("整套转换，三栏与四栏的下一轮、商店、追加和冲突检查通过");
             int icon = ids[GameData.Augments["吵闹鬼"].SmallIcon];
             if (icon != ids[GameData.Augments["防护面纱"].SmallIcon])
                 throw new InvalidOperationException("测试需要两张共用图标的卡");

@@ -16,7 +16,7 @@ namespace HexAssistant {
         private readonly List<string> seen = new List<string>();
         // 冲突后仅用旧记录检查包含关系，不把旧记录交给推荐层。
         private string[] confirmed = new string[0];
-        private bool paused;
+        private bool paused, awaitingReplacement;
 
         // 暂时中断只撤销展示资格，不允许同一局的历史下限和已见集合倒退。
         public void Interrupt() {
@@ -33,7 +33,7 @@ namespace HexAssistant {
             following = false;
             minimumCount = 0;
             confirmed = new string[0];
-            paused = false;
+            paused = awaitingReplacement = false;
             seen.Clear();
         }
 
@@ -103,8 +103,29 @@ namespace HexAssistant {
             return Sample(panel, owned, player, visibleOwnedCount, timestampMs, true, true);
         }
 
+        // 仅来自同一排卡的选中态。普通中断不能使已经失效的旧构筑重新生效。
+        internal void HoldBox(Player player, long timestampMs, bool selected) {
+            Interrupt();
+            if (player.Session != session || player.Champion != champion || timestampMs <= last) return;
+            last = timestampMs;
+            if (selected) awaitingReplacement = true;
+        }
+
+        internal Snapshot FollowIcons(Frame panel, Frame owned, Player player, int count, long timestampMs) {
+            return Sample(panel, owned, player, count, timestampMs, true, true, true);
+        }
+
+        bool ValidReplacement(string[] names) {
+            if (names.Length == 0 || names.Intersect(confirmed).Any()) return false;
+            foreach (string name in names) {
+                AugInfo info;
+                if (name == "潘朵拉的盒子" || !GameData.Augments.TryGetValue(name,out info) || info.Tier != "棱彩") return false;
+            }
+            return true;
+        }
+
         private Snapshot Sample(Frame frame, Frame owned, Player player, int visibleOwnedCount, long timestampMs,
-                                bool dual, bool follow = false) {
+                                bool dual, bool follow = false, bool independentIcons = false) {
             // 不跨模式拼两帧，也不把单区模拟赛程当作独立数量证据。
             if (following != follow) Interrupt();
             if (frame == null || player == null || String.IsNullOrWhiteSpace(player.Session)
@@ -121,7 +142,7 @@ namespace HexAssistant {
                 return new Snapshot();
             }
             if (session != player.Session || champion != player.Champion) Reset();
-            else if (last >= 0 && timestampMs - last > MaxGapMs) Interrupt();
+            else if (last >= 0 && timestampMs - last > (awaitingReplacement ? 750 : MaxGapMs)) Interrupt();
             if (follow && !following) paused = true;
             following = follow;
             last = timestampMs;
@@ -147,6 +168,7 @@ namespace HexAssistant {
             previousCount = known ? count : -1;
             if (conflict || (count >= 0 && count != confirmed.Length)) paused = true;
             bool checkOverlap = follow && complete && f.Phase == Phase.Cards;
+            if (awaitingReplacement && !independentIcons) { Interrupt(); return result; }
             if (follow && known && owned == null && count == 0) {
                 // 明确的零本身就是完整空名单，仍须连续两帧。
                 owned = new Frame { Phase = Phase.Chosen };
@@ -157,7 +179,8 @@ namespace HexAssistant {
             } else if (dual || owned != null) {
                 var record = known && owned != null && owned.Phase == Phase.Chosen && owned.Names != null
                     ? Copy(owned, player).Current : null;
-                bool valid = record != null && Complete(record, count) && !confirmed.Except(record.Names).Any()
+                bool valid = record != null && Complete(record, count)
+                    && (awaitingReplacement ? ValidReplacement(record.Names) : !confirmed.Except(record.Names).Any())
                     && !(checkOverlap && f.Names.Intersect(record.Names).Any());
                 bool matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
                 previousOwned = valid ? record.Names : null;
@@ -165,6 +188,7 @@ namespace HexAssistant {
                 paused = !matched && (paused || !unchanged);
                 if (matched) {
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
+                    awaitingReplacement = false;
                     confirmed = record.Names;
                     minimumCount = count;
                 }
