@@ -63,7 +63,62 @@ namespace HexAssistant {
             frames(next,-1,complete,2,next.Length);
         }
 
+        // 即使只来得及读到一帧候选，也不能把第一份随机奖励当作完整结果。
+        static void MissedSelection() {
+            int cases=0;
+            foreach (string route in new[]{"单区","双区","跟踪","图标"})
+            foreach (int frames in new[]{1,2}) foreach (int initial in new[]{0,1}) {
+                var tracker=new RoundTracker();
+                var p=new Player { Champion="芮尔", Session="漏动画", ExpectedPicks=-1 };
+                var held=new Frame { Phase=Phase.Chosen };
+                var cards=new Frame { Phase=Phase.Cards, Names=new[]{"质变：混沌",Gold,Prism},
+                    Anchors=new[]{new Rectangle(0,0,8,8),new Rectangle(10,0,8,8),new Rectangle(20,0,8,8)} };
+                var shop=new Frame { Phase=Phase.Shop, Anchors=new[]{new Rectangle(0,0,60,60)} };
+                long t=0;
+                Func<Frame,Snapshot> read=f=>{
+                    int n=held.Names.Length;
+                    t+=100;
+                    switch (route) {
+                        case "单区": return tracker.Step(f,p,n,t);
+                        case "双区": return tracker.Observe(f,held,p,n,t);
+                        case "跟踪": return tracker.Follow(f,held,p,n,t);
+                        default: return tracker.FollowIcons(f,held,p,n,t);
+                    }
+                };
+                string tag=route+" 候选帧="+frames+" 旧项="+initial;
+                Action<bool> verify=expected=>{
+                    if (route=="单区") { read(held); read(held); }
+                    read(shop); var state=read(shop);
+                    if (state.Ready!=expected || (expected && !state.Chosen.SequenceEqual(held.Names)))
+                        throw new Exception(tag+" 名单="+String.Join("、",held.Names)+" 就绪="+state.Ready);
+                };
+                var old=new[]{"灵巧"}.Take(initial).ToArray();
+                held.Names=old;
+                for (int i=0;i<frames;i++) read(cards);
+                // 刷掉混沌的画面只出现一帧，不足以判定已经安全换排。
+                cards.Names[0]="全能龙魂"; read(cards);
+                tracker.Interrupt();
+                held.Names=old.Concat(new[]{Gold}).ToArray(); verify(false);
+                held.Names=old.Concat(new[]{Gold,Silver}).ToArray(); verify(true);
+                // 下一局稳定刷新掉混沌后允许按普通选择恢复。
+                p.Session="刷新"; held.Names=new string[0];
+                cards.Names[0]="质变：混沌"; read(cards); read(cards);
+                cards.Names[0]="全能龙魂"; read(cards); read(cards);
+                held.Names=new[]{Gold}; verify(true);
+                // 瞬间多读一个旧图标不是数量下限，后续两帧可更正。
+                p.Session="一次误读"; cards.Names[0]="质变：混沌";
+                held.Names=new[]{"灵巧"}; read(cards);
+                held.Names=new string[0];
+                if (read(cards).Ready || !read(cards).Ready) throw new Exception(tag+" 明确零选未恢复");
+                held.Names=new[]{Gold}; verify(false);
+                held.Names=new[]{Gold,Silver}; verify(true);
+                cases++;
+            }
+            Console.WriteLine("漏动画与普通刷新恢复："+cases+" 组");
+        }
+
         internal static void Run() {
+            MissedSelection();
             var ids = GameData.Augments.Values.Select(a=>a.SmallIcon).Distinct()
                 .Select((key,i)=>new { key, id=i+1 }).ToDictionary(x=>x.key,x=>x.id);
             var grid = new OwnedGrid(k=>GridChecks.Tile(k=="" ? 0 : ids[k],60,false),

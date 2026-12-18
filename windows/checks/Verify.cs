@@ -121,6 +121,7 @@ namespace HexAssistant {
             GridChecks.Run();
             PickChecks.Run();
             GrantChecks.Run();
+            GrantTextChecks.Run();
             SeparateChecks.Run();
             ControlChecks.Run();
             ShopMotionChecks.Run();

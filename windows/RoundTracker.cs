@@ -20,7 +20,11 @@ namespace HexAssistant {
         private string[] confirmed = new string[0];
         private bool paused;
         private RandomGrant waiting;
+        // 单帧只增加限制。稳定后才允许用同排的普通棱彩排除混沌。
+        private int chaosBase = -1;
         private string[] chaosRow;
+
+        void ClearChaos() { chaosBase = -1; chaosRow = null; }
 
         // 暂时中断只撤销展示资格，不允许同一局的历史下限和已见集合倒退。
         public void Interrupt() {
@@ -39,7 +43,7 @@ namespace HexAssistant {
             confirmed = new string[0];
             paused = false;
             waiting = RandomGrant.None;
-            chaosRow = null;
+            ClearChaos();
             seen.Clear();
         }
 
@@ -143,13 +147,16 @@ namespace HexAssistant {
         }
 
         bool ValidResult(string[] names, bool direct) {
+            int before = confirmed.Length;
             var grant = waiting;
             if (grant == RandomGrant.None) {
                 if (confirmed.Except(names).Any()) return false;
-                if (chaosRow == null || names.Length == confirmed.Length) return true;
+                // 单帧附带的数量不是下限。更少的名单仍须满足已确认下限、包含关系和双帧要求。
+                if (chaosBase < 0 || names.Length <= chaosBase) return true;
+                before = chaosBase;
                 // 漏掉整个选中动画时，单个新图标可能只是第一份奖励。
                 // 只有直接读到了原排普通候选，才有独立依据把它当成一次普通选择。
-                if (names.Length == confirmed.Length + 1) {
+                if (names.Length == before + 1 && chaosRow != null && before == confirmed.Length) {
                     var added = names.Except(confirmed).Single();
                     AugInfo item;
                     return chaosRow.Contains(added) && GrantFor(added) == RandomGrant.None &&
@@ -162,10 +169,10 @@ namespace HexAssistant {
                 if (names.Length == 0 || names.Intersect(confirmed).Any()) return false;
             } else {
                 int added = grant == RandomGrant.Chaos ? 2 : 1;
-                if (names.Length != confirmed.Length + added || !names.Take(confirmed.Length).SequenceEqual(confirmed)) return false;
+                if (names.Length != before + added || !names.Take(confirmed.Length).SequenceEqual(confirmed)) return false;
             }
             // 混沌的两项都有银色和金色配置，不能凭品质推算具体名字。
-            for (int i = replace ? 0 : confirmed.Length; i < names.Length; i++) {
+            for (int i = replace ? 0 : before; i < names.Length; i++) {
                 AugInfo item;
                 if (GrantFor(names[i]) != RandomGrant.None || !GameData.Augments.TryGetValue(names[i],out item)) return false;
                 if (grant == RandomGrant.Chaos) {
@@ -239,7 +246,8 @@ namespace HexAssistant {
                 paused = !matched && (paused || !unchanged);
                 if (matched) {
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
-                    if (waiting != RandomGrant.None || count != confirmed.Length) chaosRow = null;
+                    if (waiting != RandomGrant.None || (chaosBase >= 0 && count > chaosBase)) ClearChaos();
+                    else if (count < chaosBase) chaosBase = count;
                     waiting = RandomGrant.None;
                     confirmed = record.Names;
                     minimumCount = count;
@@ -247,8 +255,16 @@ namespace HexAssistant {
             } else {
                 previousOwned = null;
                 // 单区输入的数量可独立证明为空，正数仍需另行读到完整名单。
-                if (stable && count == 0) paused = false;
+                if (stable && count == 0) {
+                    if (chaosBase > 0) chaosBase = 0;
+                    paused = false;
+                }
             }
+            // 各入口共用同一限制。仅记录当时数量，不能据此填充已选。
+            // 重连时已有的名单可能尚未确认，不能把其中的最后一项错算为新奖励。
+            if (complete && f.Phase == Phase.Cards && f.Names.Contains("质变：混沌") &&
+                !f.Names.Intersect(confirmed).Any() && chaosBase < 0 && waiting == RandomGrant.None)
+                chaosBase = count;
             if (!paused) result.Chosen = (string[])confirmed.Clone();
             if (paused || count != confirmed.Length || prior == null) return result;
 
@@ -262,7 +278,8 @@ namespace HexAssistant {
             }
             if (!stable) return result;
             if (f.Phase == Phase.Cards && !f.Names.Intersect(confirmed).Any()) {
-                if (independentIcons) chaosRow = f.Names.Contains("质变：混沌") ? (string[])f.Names.Clone() : null;
+                if (f.Names.Contains("质变：混沌")) chaosRow = (string[])f.Names.Clone();
+                else ClearChaos();
                 f.Seen = seen.ToArray();
                 result.Ready = true;
             } else if (f.Phase == Phase.Shop) result.Ready = true;
