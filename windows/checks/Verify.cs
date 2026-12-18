@@ -79,6 +79,10 @@ namespace HexAssistant {
                 Console.InputEncoding=new System.Text.UTF8Encoding(false);
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
+            if(args.Length==1 && args[0]=="--scale-stress") {
+                ScaleChecks.Run();
+                return 0;
+            }
             Console.WriteLine("player={0}",PlayerChecks.Run());
             RoundTrackerChecks.Run();
             RegionReaderChecks.Run();

@@ -3,7 +3,7 @@ using System.Drawing;
 
 namespace HexAssistant {
     public static class Layout {
-        public static Placement Place(Rectangle bounds, Phase phase, Rectangle[] anchors, float scale) {
+        public static Placement Place(Rectangle bounds, Phase phase, Rectangle[] anchors, float scale, bool showRefresh = true) {
             int count = phase == Phase.Cards ? 3 : phase == Phase.Shop ? 1 : 0;
             if (count == 0 || anchors == null || anchors.Length != count || !Valid(bounds) ||
                 !(scale > 0 && scale <= Int32.MaxValue / 1024)) return new Placement();
@@ -11,7 +11,7 @@ namespace HexAssistant {
             foreach (Rectangle a in anchors)
                 if (!Valid(a) || !bounds.Contains(a)) return new Placement();
 
-            return count == 1 ? Shop(bounds, anchors[0], scale) : Cards(bounds, anchors, scale);
+            return count == 1 ? Shop(bounds, anchors[0], scale) : Cards(bounds, anchors, scale, showRefresh);
         }
 
         static bool Valid(Rectangle r) {
@@ -27,7 +27,7 @@ namespace HexAssistant {
             return (int)Math.Max(start, Math.Min((long)center - length / 2, end - length));
         }
 
-        static Placement Cards(Rectangle b, Rectangle[] a, float scale) {
+        static Placement Cards(Rectangle b, Rectangle[] a, float scale, bool showRefresh) {
             int top = a[0].Top, bottom = a[0].Bottom, commonTop = top, commonBottom = bottom;
             int gap = Px(6, scale), width = Px(300, scale);
             int[] centers = new int[3];
@@ -50,7 +50,7 @@ namespace HexAssistant {
             if (commonTop >= commonBottom || width < Px(112, scale)) return new Placement();
 
             int above = top - b.Top, below = b.Bottom - bottom;
-            int summaryHeight = Px(34, scale), summarySpace = summaryHeight + gap;
+            int summaryHeight = Px(34, scale), summarySpace = showRefresh ? summaryHeight + gap : 0;
             int summaryWidth = Math.Min(b.Width, Px(520, scale));
             // 优先同侧放在卡下。若只容得下三条，刷新提示可独立放在另一侧。
             for (int side = 0; side < 2; ++side) {
@@ -65,7 +65,7 @@ namespace HexAssistant {
                                   : (down ? top - summarySpace : bottom + gap);
                 int sx = Centered(centers[1], summaryWidth, b.Left, b.Right);
                 Placement p = new Placement { Strips = new Rectangle[3],
-                    Summary = new Rectangle(sx, sy, summaryWidth, summaryHeight),
+                    Summary = showRefresh ? new Rectangle(sx, sy, summaryWidth, summaryHeight) : Rectangle.Empty,
                     Compact = width < Px(216, scale) || height < Px(70, scale) };
                 for (int i = 0; i < 3; ++i) {
                     int x = Centered(centers[i], width, edges[i] + gap / 2, edges[i+1] - (gap - gap / 2));

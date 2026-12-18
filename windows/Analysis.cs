@@ -44,9 +44,9 @@ namespace HexAssistant {
                 advice = OfferPlan.BySlot(state, slotPools == null ? null : slotPools(state));
             else advice = OfferPlan.Cards(state, verifiedPool);
             if (advice.Tips.Length == 0 || advice.Tips.Length != f.Anchors.Length) return new Advice();
-            var layout = Layout.Place(new Rectangle(Point.Empty, client), f.Phase, f.Anchors, scale);
+            var layout = Layout.Place(new Rectangle(Point.Empty, client), f.Phase, f.Anchors, scale,
+                !String.IsNullOrWhiteSpace(advice.Refresh));
             if (layout.Strips.Length != advice.Tips.Length) return new Advice();
-            if (String.IsNullOrWhiteSpace(advice.Refresh)) layout.Summary = Rectangle.Empty;
             placement = layout;
             return advice;
         }

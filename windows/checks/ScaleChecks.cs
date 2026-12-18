@@ -1,0 +1,136 @@
+using System;
+using System.Drawing;
+using System.Linq;
+
+namespace HexAssistant {
+    internal static class ScaleChecks {
+        const string Options = "火上浇油|循环往复|坦克引擎";
+        const string Buttons = "金色刷新2次|刷新0次|刷新0次";
+        static readonly string[] Patterns = {
+            "吞噬灵魂|火上浇油|循环往复", "急救用具|循环往复|终极刷新", Options
+        };
+
+        enum Result { Full, Partial, Missed, Wrong }
+
+        sealed class Counts {
+            public int Full, Partial, Missed, Wrong;
+            public void Add(Result result) {
+                switch (result) {
+                    case Result.Full: Full++; break;
+                    case Result.Partial: Partial++; break;
+                    case Result.Missed: Missed++; break;
+                    default: Wrong++; break;
+                }
+            }
+            public override string ToString() {
+                return string.Format("full={0} partial={1} missed={2} wrong={3} total={4}",
+                    Full, Partial, Missed, Wrong, Full + Partial + Missed + Wrong);
+            }
+        }
+
+        static bool Unknown(Frame f) {
+            return f.Remaining == -1 && f.SlotRemaining == null && f.CanReroll == null && f.Golden == null;
+        }
+
+        static bool Silent(Frame f, int count) {
+            return f.Phase == Phase.Quiet && count == -1 && f.Names.Length == 0 &&
+                f.Anchors.Length == 0 && Unknown(f);
+        }
+
+        static bool Cards(Frame f, int count, string pattern, Size size) {
+            return count == -1 && f.Phase == Phase.Cards && string.Join("|", f.Names) == pattern &&
+                f.Anchors.Length == 3 && f.Anchors[0].Right <= f.Anchors[1].Left &&
+                f.Anchors[1].Right <= f.Anchors[2].Left && Enumerable.Range(0, 3).All(i =>
+                    new Rectangle(Point.Empty, size).Contains(f.Anchors[i]) &&
+                    f.Anchors[i].Contains(size.Width * (2 * i + 1) / 6, size.Height * 3 / 8));
+        }
+
+        static Result Positive(RegionReader reader, Bitmap image, Phase phase, string pattern) {
+            int count;
+            var f = reader.Read(image, out count);
+            if (Silent(f, count)) return Result.Missed;
+            if (f.Phase != phase) return Result.Wrong;
+            if (phase == Phase.Chosen) {
+                var names = pattern.Length == 0 ? new string[0] : new[] { pattern };
+                return count == names.Length && f.Names.SequenceEqual(names) && Unknown(f) ? Result.Full : Result.Wrong;
+            }
+            if (phase == Phase.Shop)
+                return count == -1 && f.Names.Length == 0 && Unknown(f) && f.Anchors.Length == 1 &&
+                    new Rectangle(Point.Empty, image.Size).Contains(f.Anchors[0]) &&
+                    f.Anchors[0].Contains(image.Width * 3 / 4, image.Height * 5 / 6) ? Result.Full : Result.Wrong;
+            if (!Cards(f, count, pattern, image.Size)) return Result.Wrong;
+            if (Unknown(f)) return Result.Partial;
+            var first = new[] { true, false, false };
+            return f.Remaining == -1 && f.SlotRemaining != null && f.SlotRemaining.SequenceEqual(new[] { 2, 0, 0 }) &&
+                f.Golden != null && f.Golden.SequenceEqual(first) && f.CanReroll != null && f.CanReroll.SequenceEqual(first)
+                ? Result.Full : Result.Wrong;
+        }
+
+        static bool Negative(RegionReader reader, Bitmap image, bool allowNames) {
+            int count;
+            var f = reader.Read(image, out count);
+            return Silent(f, count) || (allowNames && Cards(f, count, Options, image.Size) && Unknown(f));
+        }
+
+        public static void Run() {
+            var reader = new RegionReader();
+            var total = new Counts();
+            var zero = new Counts();
+            int negatives = 0, falsePositives = 0, emptyGroups = 0;
+            foreach (int px in new[] { 12, 14, 16, 18, 20, 22, 24, 28, 32, 40, 48, 56, 64 })
+            foreach (bool dark in new[] { true, false }) {
+                string label = px + "px " + (dark ? "dark" : "lite");
+                var group = new Counts();
+                Action<Bitmap, Phase, string> measure = (image, phase, pattern) => {
+                    using (image) {
+                        var result = Positive(reader, image, phase, pattern);
+                        group.Add(result);
+                        total.Add(result);
+                        if (result != Result.Full) Console.WriteLine("{0} {1} {2} {3}", label, result, phase, pattern);
+                    }
+                };
+                foreach (var pattern in Patterns)
+                    measure(RegionReaderChecks.Draw(px*30, px*12, px, dark, "选择强化", pattern, Buttons, ""), Phase.Cards, pattern);
+                measure(RegionReaderChecks.Draw(px*20, px*6, px, dark, "已选强化1", "吞噬灵魂"), Phase.Chosen, "吞噬灵魂");
+                measure(RegionReaderChecks.Draw(px*22, px*10, px, dark, "装备商店", "", "出售|购买"), Phase.Shop, "");
+                Console.WriteLine("OCR {0} {1}", label, group);
+                if (group.Full == 0) emptyGroups++;
+
+                if (px > 20) continue;
+                using (var image = RegionReaderChecks.Draw(px*20, px*6, px, dark, "已选强化0")) {
+                    var result = Positive(reader, image, Phase.Chosen, "");
+                    zero.Add(result);
+                    if (result != Result.Full) Console.WriteLine("{0} {1} 零选", label, result);
+                }
+                Action<string, Bitmap, bool> reject = (name, image, allowNames) => {
+                    using (image) {
+                        negatives++;
+                        if (!Negative(reader, image, allowNames)) {
+                            falsePositives++;
+                            Console.WriteLine("{0} 误判 {1}", label, name);
+                        }
+                    }
+                };
+                reject("已选缺项", RegionReaderChecks.Draw(px*20, px*6, px, dark, "已选强化2", "吞噬灵魂"), false);
+                reject("零选冲突", RegionReaderChecks.Draw(px*20, px*6, px, dark, "已选强化0", "吞噬灵魂"), false);
+                reject("商店缺按钮", RegionReaderChecks.Draw(px*22, px*10, px, dark, "装备商店", "", "出售|"), false);
+                reject("相似伪词", RegionReaderChecks.Draw(px*30, px*12, px, dark, "选择强化",
+                    "火上浇油|循环往返|坦克引擎", Buttons, ""), false);
+                reject("数字缺失", RegionReaderChecks.Draw(px*30, px*12, px, dark, "选择强化", Options,
+                    "金色刷新次|刷新0次|刷新0次", ""), true);
+                reject("刷新缺按钮", RegionReaderChecks.Draw(px*30, px*12, px, dark, "选择强化", Options,
+                    "金色刷新2次||刷新0次", ""), true);
+                var covered = RegionReaderChecks.Draw(px*30, px*12, px, dark, "选择强化", Options, Buttons, "");
+                using (var g = Graphics.FromImage(covered))
+                    g.FillRectangle(dark ? Brushes.MidnightBlue : Brushes.Ivory, px*14, px*3, px*2, px*3);
+                reject("中间卡名遮挡", covered, false);
+            }
+            Console.WriteLine("OCR 正例 {0}", total);
+            Console.WriteLine("OCR 补充零选 {0}", zero);
+            Console.WriteLine("OCR 负例 wrong={0} total={1}", falsePositives, negatives);
+            if (total.Wrong + zero.Wrong + falsePositives != 0 || emptyGroups != 0 || zero.Full == 0)
+                throw new Exception(string.Format("局部识别误判 {0} 张，无完整命中 {1} 组，零选命中 {2} 张",
+                    total.Wrong + zero.Wrong + falsePositives, emptyGroups, zero.Full));
+        }
+    }
+}

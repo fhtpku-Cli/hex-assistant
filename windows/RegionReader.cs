@@ -112,56 +112,93 @@ namespace HexAssistant {
             visibleOwnedCount = -1;
             try {
                 if (engine == null || image == null || image.Width > 4096 || image.Height > 4096) return new Frame();
-                var labels = Recognize(image);
-                var names = labels.Where(l => GameData.Augments.ContainsKey(l.Text)).ToArray();
-                var owned = labels.Where(l => l.Text.StartsWith("已选") || l.Text.StartsWith("已获得")).ToArray();
-                var choice = labels.Where(l => Regex.IsMatch(l.Text, "^选择(一个)?(海克斯|强化)(符文)?$")).ToArray();
-                var shops = labels.Where(l => l.Text == "装备商店" || l.Text == "所有物品").ToArray();
-                // 冲突时不在多个面板中任选一个。已选列表必须独占这块区域。
-                if (owned.Length != 0) {
-                    if (owned.Length != 1 || choice.Length + shops.Length != 0) return new Frame();
-                    int count = Count(owned[0].Text, "^(?:已选|已获得的?)(?:强化|海克斯)(?:符文)?[:：]?([0-9])(?:个)?$");
-                    if (count < 0 || names.Length != count || labels.Count != count + 1 ||
-                        names.Select(n => n.Text).Distinct().Count() != count || names.Any(n => n.Box.Top < owned[0].Box.Bottom))
-                        return new Frame();
-                    visibleOwnedCount = count;
-                    return new Frame { Phase = Phase.Chosen, Names = names.OrderBy(n => n.Y).ThenBy(n => n.X).Select(n => n.Text).ToArray() };
-                }
-                if (shops.Length != 0) {
-                    if (choice.Length != 0 || names.Length != 0) return new Frame();
-                    var buttons = labels.Where(l => l.Text == "购买" || l.Text == "出售" || l.Text == "撤销").ToArray();
-                    if (buttons.Length < 2 || buttons.Select(b => b.Text).Distinct().Count() < 2 ||
-                        buttons.Min(b => b.Box.Top) < shops.Max(s => s.Box.Bottom) + shops[0].Box.Height ||
-                        buttons.Max(b => b.Y) - buttons.Min(b => b.Y) > buttons.Max(b => b.Box.Height)) return new Frame();
-                    return new Frame { Phase = Phase.Shop, Anchors = new[] { Extent(shops.Concat(buttons), image.Size) } };
-                }
-                // 仅一处字形拆分或误读时，按同排坐标重读该短语一次，仍要求整词精确命中。
-                if (choice.Length == 1 && names.Length == 2) {
-                    int lineHeight = names.Max(n => n.Box.Height);
-                    var missing = labels.Where(l => !names.Contains(l) && l != choice[0] &&
-                        Math.Abs(l.Y - names[0].Y) <= lineHeight / 2).ToArray();
-                    if (missing.Length == 1) {
-                        var area = Extent(missing, image.Size);
-                        if (area.Width <= 1024 && area.Height <= 256) {
-                            using (var enlarged = new Bitmap(area.Width * 2, area.Height * 2)) {
-                                using (var g = Graphics.FromImage(enlarged))
-                                    g.DrawImage(image, new Rectangle(Point.Empty, enlarged.Size), area, GraphicsUnit.Pixel);
-                                var retry = Recognize(enlarged);
-                                if (retry.Count == 1 && GameData.Augments.ContainsKey(retry[0].Text)) {
-                                    missing[0].Text = retry[0].Text;
-                                    names = names.Concat(missing).ToArray();
-                                }
-                            }
+                int width = image.Width, height = image.Height;
+                // 两次放大也只是同一帧，不能代替跨帧确认。完整命中不放大，不修猜测错字。
+                var raw = Parse(image, out visibleOwnedCount);
+                if (width > 900 || height > 480 || width < 100 || height < 26) return raw;
+                for (int pass = 0; pass < 2; pass++) {
+                    if (raw.Phase != Phase.Quiet && (raw.Phase != Phase.Cards || raw.CanReroll != null)) break;
+                    double scale = pass == 0 ? 2.0 : Math.Min(4.0, Math.Min(1080.0/width,540.0/height));
+                    int w = (int)Math.Round(width*scale), h = (int)Math.Round(height*scale);
+                    using (var copy = new Bitmap(w,h)) {
+                        using (var g = Graphics.FromImage(copy)) {
+                            g.InterpolationMode = pass == 0 ? System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic
+                                : System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                            g.DrawImage(image,new Rectangle(0,0,w,h),0,0,width,height,GraphicsUnit.Pixel);
                         }
+                        int count;
+                        var next = Parse(copy, out count);
+                        if (next.Phase == Phase.Quiet) continue;
+                        if (raw.Phase == Phase.Cards) {
+                            if (next.Phase != Phase.Cards || !next.Names.SequenceEqual(raw.Names)) return new Frame();
+                            if (next.CanReroll == null || (raw.Remaining >= 0 && next.Remaining != raw.Remaining)) continue;
+                            next.Anchors = raw.Anchors;
+                        } else for (int i=0; i<next.Anchors.Length; i++) {
+                            var a = next.Anchors[i];
+                            // 使用一致的水平取整，防止相邻两列还原后产生 1px 交叠。
+                            next.Anchors[i] = Rectangle.FromLTRB((a.Left*width+w/2)/w, a.Top*height/h,
+                                (a.Right*width+w/2)/w, (a.Bottom*height+h-1)/h);
+                        }
+                        visibleOwnedCount = count;
+                        raw = next;
                     }
                 }
-                if (choice.Length != 1 || names.Length != 3 || names.Select(n => n.Text).Distinct().Count() != 3) return new Frame();
-                return Cards(labels, names.OrderBy(n => n.X).ToArray(), choice[0], image.Size);
+                return raw;
             } catch (Exception) {
                 // 无语言包、图像无效或系统 OCR 不可用时，不保留上次结果。
                 visibleOwnedCount = -1;
                 return new Frame();
             }
+        }
+
+        Frame Parse(Bitmap image, out int visibleOwnedCount) {
+            visibleOwnedCount = -1;
+            var labels = Recognize(image);
+            var names = labels.Where(l => GameData.Augments.ContainsKey(l.Text)).ToArray();
+            var owned = labels.Where(l => l.Text.StartsWith("已选") || l.Text.StartsWith("已获得")).ToArray();
+            var choice = labels.Where(l => Regex.IsMatch(l.Text, "^选择(一个)?(海克斯|强化)(符文)?$")).ToArray();
+            var shops = labels.Where(l => l.Text == "装备商店" || l.Text == "所有物品").ToArray();
+            // 冲突时不在多个面板中任选一个。已选列表必须独占这块区域。
+            if (owned.Length != 0) {
+                if (owned.Length != 1 || choice.Length + shops.Length != 0) return new Frame();
+                int count = Count(owned[0].Text, "^(?:已选|已获得的?)(?:强化|海克斯)(?:符文)?[:：]?([0-9])(?:个)?$");
+                if (count < 0 || names.Length != count || labels.Count != count + 1 ||
+                    names.Select(n => n.Text).Distinct().Count() != count || names.Any(n => n.Box.Top < owned[0].Box.Bottom))
+                    return new Frame();
+                visibleOwnedCount = count;
+                return new Frame { Phase = Phase.Chosen, Names = names.OrderBy(n => n.Y).ThenBy(n => n.X).Select(n => n.Text).ToArray() };
+            }
+            if (shops.Length != 0) {
+                if (choice.Length != 0 || names.Length != 0) return new Frame();
+                var buttons = labels.Where(l => l.Text == "购买" || l.Text == "出售" || l.Text == "撤销").ToArray();
+                if (buttons.Length < 2 || buttons.Select(b => b.Text).Distinct().Count() < 2 ||
+                    buttons.Min(b => b.Box.Top) < shops.Max(s => s.Box.Bottom) + shops[0].Box.Height ||
+                    buttons.Max(b => b.Y) - buttons.Min(b => b.Y) > buttons.Max(b => b.Box.Height)) return new Frame();
+                return new Frame { Phase = Phase.Shop, Anchors = new[] { Extent(shops.Concat(buttons), image.Size) } };
+            }
+            // 仅一处字形拆分或误读时，按同排坐标重读该短语一次，仍要求整词精确命中。
+            if (choice.Length == 1 && names.Length == 2) {
+                int lineHeight = names.Max(n => n.Box.Height);
+                var missing = labels.Where(l => !names.Contains(l) && l != choice[0] &&
+                    Math.Abs(l.Y - names[0].Y) <= lineHeight / 2).ToArray();
+                if (missing.Length == 1) {
+                    var area = Extent(missing, image.Size);
+                    if (area.Width <= 1024 && area.Height <= 256) {
+                        using (var enlarged = new Bitmap(area.Width * 2, area.Height * 2)) {
+                            using (var g = Graphics.FromImage(enlarged))
+                                g.DrawImage(image, new Rectangle(Point.Empty, enlarged.Size), area, GraphicsUnit.Pixel);
+                            var retry = Recognize(enlarged);
+                            if (retry.Count == 1 && GameData.Augments.ContainsKey(retry[0].Text)) {
+                                missing[0].Text = retry[0].Text;
+                                names = names.Concat(missing).ToArray();
+                            }
+                        }
+                    }
+                }
+            }
+            if (choice.Length != 1 || names.Length != 3 || names.Select(n => n.Text).Distinct().Count() != 3) return new Frame();
+            return Cards(labels, names.OrderBy(n => n.X).ToArray(), choice[0], image.Size);
         }
 
         static int Count(string value, string pattern) {

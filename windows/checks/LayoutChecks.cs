@@ -73,6 +73,15 @@ namespace HexAssistant {
                 Require(shop.Top > 0 ? tip.Bottom < shop.Top : shop.Left > 0 ? tip.Right < shop.Left
                         : tip.Top > shop.Bottom, "商店边缘回退");
             }
+            // 正好只容纳卡下方三条，未知刷新不应为不存在的提示占位。
+            foreach (float scale in new[] {1f, 1.25f, 1.5f, 1.75f, 2f}) {
+                var row = Cards(area, 0, area.Height-(int)Math.Ceiling(62*scale));
+                var lean = Layout.Place(area, Phase.Cards, row, scale, false);
+                Require(lean.Summary.IsEmpty && lean.Strips.Length == 3, "无刷新错误占位");
+                foreach (var r in lean.Strips) Require(r.Top > row[0].Bottom && area.Contains(r), "无刷新越界");
+                Require(Layout.Place(area, Phase.Cards, row, scale, true).Strips.Length == 0, "有刷新时不能遮挡");
+                count++;
+            }
             Placement split = Check(ref count, area, Phase.Cards, Cards(area, 50, 600), 1, 3);
             Require(split.Compact && split.Summary.Bottom < 50 && split.Strips[0].Top > 650, "上下分放");
             Check(ref count, area, Phase.Shop, new[] { area }, 1, 0);

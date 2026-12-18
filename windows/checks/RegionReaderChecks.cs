@@ -108,7 +108,15 @@ namespace HexAssistant {
                         "刷新证据冲突只保留基础卡片 " + string.Join(" / ", rows));
                 }
             }
-            Console.WriteLine("原创局部位图 {0} 张（含初始化）共 {1} ms", 15 + uncertain.Length, timer.ElapsedMilliseconds);
+            // 在默认回归保留小窗实际命中用例，并确认缩放后贴条不会被一像素重叠挤掉。
+            using (var b = Draw(480,192,16,true,"选择强化",options,"金色刷新2次|刷新0次|刷新0次","")) {
+                var small = reader.Read(b,out count);
+                Check(small.Phase == Phase.Cards && string.Join("|",small.Names) == options &&
+                    small.SlotRemaining != null && small.SlotRemaining.SequenceEqual(new[]{2,0,0}), "16px 重读");
+                var placed = Layout.Place(new Rectangle(0,0,960,540), Phase.Cards,small.Anchors,1f);
+                Check(placed.Strips.Length == 3 && placed.Strips.All(r=>r.Top<300), "小区域回映位置");
+            }
+            Console.WriteLine("原创局部位图 {0} 张（含初始化）共 {1} ms", 16 + uncertain.Length, timer.ElapsedMilliseconds);
         }
     }
 }
