@@ -17,6 +17,9 @@ namespace HexAssistant {
 
         internal void Interrupt() { tracker.Interrupt(); picks.Clear(); }
 
+        // 只保留已经确认的候选位置。被拒绝的输入不能确认一次选择，也不能作为下一轮名单。
+        internal void SkipSelection(int slot) { tracker.Interrupt(); picks.Expect(slot); }
+
         public Advice Read(string response, string session, long sampledMs, Size client, float scale,
             Bitmap panel, Point offset, Bitmap owned, string[] verifiedPool, out Placement placement,
             Func<Snapshot,string[][]> slotPools = null) {
@@ -57,6 +60,11 @@ namespace HexAssistant {
             }
             if (input.Pick >= 0 && RoundTracker.GrantFor(f.Names[input.Pick]) != RandomGrant.None) {
                 tracker.HoldGrant(input.Player,sampledMs,picks.PendingGrant);
+                return new Advice();
+            }
+            if (input.Pick >= 0 && history == null) {
+                // 仅动画没有新的已选图标。取消推荐资格，不累计已选确认。
+                tracker.Interrupt();
                 return new Advice();
             }
             Snapshot state;

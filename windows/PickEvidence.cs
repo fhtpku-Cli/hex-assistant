@@ -7,20 +7,30 @@ namespace HexAssistant {
     internal sealed class PickEvidence {
         string session, champion;
         Rectangle area;
-        long last = -1;
+        long last = -1, readyAt = -1;
         string[] row, prior, confirmed;
         Rectangle[] anchors;
-        int pending = -1;
+        int pending = -1, expected = -1;
         bool boxVisible;
         internal RandomGrant PendingGrant { get; private set; }
 
         internal void Clear() {
             row = prior = confirmed = null;
             anchors = null;
-            pending = -1;
-            last = -1;
+            pending = expected = -1;
+            last = readyAt = -1;
             boxVisible = false;
             PendingGrant = RandomGrant.None;
+        }
+
+        // 拒收的动画只限制随后允许确认的槽位，不能代替两帧正面证据。
+        internal void Expect(int slot) {
+            if (slot < 0 || row == null || pending >= 0 || (expected >= 0 && expected != slot)) {
+                Clear();
+                return;
+            }
+            confirmed = null;
+            expected = slot;
         }
 
         static bool Matches(string[] names, Analysis.Observation input) {
@@ -44,6 +54,8 @@ namespace HexAssistant {
             champion = input.Player.Champion;
             area = input.Owned;
 
+            if (expected >= 0 && input.Pick != expected) return false;
+            expected = -1;
             if (input.Pick >= 0) {
                 // 选中态必须与刚才完整可见的一排逐字、逐位置一致，普通选卡要求旧图标顺序不变且只多一格。
                 if (row == null || input.Pick >= row.Length || !row.SequenceEqual(input.Panel.Names) ||
@@ -58,6 +70,15 @@ namespace HexAssistant {
                     PendingGrant = grant == RandomGrant.Box && pending != input.Pick ? RandomGrant.None : grant;
                     pending = input.Pick;
                     confirmed = null;
+                    return true;
+                }
+                // 普通选中态可能先于新图标。原名单完整未变时只约束槽位，
+                // 计时仍从候选确认起算，不能用一串旧图标延长有效期。
+                if (pending < 0 && (readyAt < 0 || time - readyAt > 750)) return false;
+                if (pending < 0 && Matches(prior,input)) {
+                    expected = input.Pick;
+                    confirmed = null;
+                    history = null;
                     return true;
                 }
                 var names = prior.Concat(new[]{picked}).ToArray();
@@ -90,6 +111,7 @@ namespace HexAssistant {
                 // RoundTracker 仍须独立确认两次完整名单；选卡过渡帧本身不能用于推荐。
                 confirmed = state.Chosen.SequenceEqual(history.Names) ? (string[])state.Chosen.Clone() : null;
             } else if (state.Ready && state.Phase == Phase.Cards && Matches(state.Chosen,input)) {
+                readyAt = last;
                 row = (string[])state.Current.Names.Clone();
                 anchors = (Rectangle[])state.Current.Anchors.Clone();
                 prior = (string[])state.Chosen.Clone();

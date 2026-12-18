@@ -20,7 +20,9 @@ namespace HexAssistant {
         long sampled, displayed, lastTime = -1, lastResponse = -1, submitted;
         Player submittedPlayer;
         Rectangle[] regions;
-        CardChanges cards;
+        CardChanges cards, records, markers;
+        readonly OwnedGrid grid;
+        Frame row;
         string session;
         float scale;
         bool discarded, disposed, committing;
@@ -28,6 +30,7 @@ namespace HexAssistant {
         internal SessionHost(Form owner, Func<Snapshot,string[][]> pools = null, Func<long> now = null,
             Func<Snapshot,string[]> sharedPool = null, OwnedGrid references = null) {
             analyzer = new Analysis(references);
+            grid = references;
             this.owner = owner;
             slots = pools;
             shared = sharedPool;
@@ -58,13 +61,15 @@ namespace HexAssistant {
 
         internal void Interrupt() {
             regions = null;
-            cards = null;
+            cards = records = markers = null;
+            row = null;
             Discard();
         }
 
-        void Discard() {
+        void Discard(int slot = -1) {
             discarded = true;
-            analyzer.Interrupt();
+            if (slot >= 0) analyzer.SkipSelection(slot);
+            else analyzer.Interrupt();
             Clear();
         }
 
@@ -106,17 +111,28 @@ namespace HexAssistant {
             if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             bool missing = regions != null && PanelPresence.Missing(canvas,regions);
-            var next = missing || cards == null ? null : new CardChanges(canvas,regions);
+            var next = missing || cards == null ? null : cards.Resample(canvas);
+            var history = missing || records == null ? null : records.Resample(canvas);
+            var status = missing || markers == null ? null : markers.Resample(canvas);
             bool changed = next != null && cards.Differs(next);
-            if (missing || changed || !RoundTracker.SameBuild(parsed,submittedPlayer)) {
-                // 同框连续换卡时，保留定位与撤回用的比较基准。拒绝的帧绝不进入确认。
-                if (Busy && changed) Discard();
-                else if (Busy) Interrupt();
-                else {
+            bool selected = status != null && markers.Differs(status);
+            bool changedRecord = history != null && records.Differs(history);
+            bool sameBuild = RoundTracker.SameBuild(parsed,submittedPlayer);
+            if (missing || changed || changedRecord || selected || !sameBuild) {
+                if (Busy) {
+                    if (missing || !sameBuild) Interrupt();
+                    else {
+                        // 只在确认原排没动且出现配套标记时保留槽位约束。
+                        int slot = !changed && markers != null && (selected || changedRecord)
+                            ? grid.Selection(canvas,regions,row) : -1;
+                        Discard(slot);
+                    }
+                } else {
                     Clear();
                     if (missing) regions = null;
-                    // 忙时比较的基准必须是正在识别的这帧，而非已撤下的前一排。
                     cards = next;
+                    records = history;
+                    markers = status;
                 }
             }
             if (Busy) return false;
@@ -130,8 +146,19 @@ namespace HexAssistant {
                 using (copy) {
                     try {
                         var result = analyzer.Scan(parsed, copy);
-                        if (result != null && result.Panel.Phase == Phase.Cards)
-                            result.Changes = new CardChanges(copy,result.Regions);
+                        if (result != null) {
+                            if (!result.Owned.IsEmpty) {
+                                var areas = result.Proof.IsEmpty ? new[]{result.Owned} : new[]{result.Owned,result.Proof};
+                                result.Records = new CardChanges(copy,areas,true);
+                            }
+                            if (result.Panel.Phase == Phase.Cards) {
+                                result.Changes = new CardChanges(copy,result.Regions);
+                                if (grid != null && grid.HasStates && result.IconKeys != null && result.Regions.Length > 1) {
+                                    var marks = Array.ConvertAll(result.Regions,OwnedGrid.Marker);
+                                    result.Markers = new CardChanges(copy,marks,true);
+                                }
+                            }
+                        }
                         return result;
                     }
                     catch (Exception) { return null; }
@@ -161,6 +188,9 @@ namespace HexAssistant {
                 Placement placement;
                 regions = input.Regions;
                 cards = input.Changes;
+                records = input.Records;
+                markers = input.Markers;
+                row = markers == null ? null : input.Panel;
                 var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);
                 if (advice.Tips.Length == 0) { Clear(); return; }
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }

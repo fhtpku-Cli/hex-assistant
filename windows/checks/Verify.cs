@@ -84,7 +84,10 @@ namespace HexAssistant {
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
             if(args.Length==1 && args[0]=="--item-stress") return ItemPlanChecks.AllFinished();
-            if(args.Length==1 && args[0]=="--grid-stress") return GridChecks.Scaled();
+            if(args.Length==1 && args[0]=="--grid-stress") {
+                HistoryBusyChecks.Icons();
+                return GridChecks.Scaled();
+            }
             if(args.Length==1 && args[0]=="--pick-stress") return PickChecks.SharedNames();
             if(args.Length==1 && args[0]=="--catalog-stress") {
                 CardChangeChecks.Run();
@@ -119,6 +122,8 @@ namespace HexAssistant {
             PresenceChecks.Run();
             BusyChecks.Run();
             RefreshBusyChecks.Run();
+            HistoryBusyChecks.Run();
+            SelectionBusyChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;
             if (dir!=null) Directory.CreateDirectory(dir);
             Console.WriteLine("layout={0} evidence={1} advice={2}",LayoutChecks.Run(),EvidenceChecks.Run(),AdviceChecks.Run());

@@ -9,15 +9,17 @@ namespace HexAssistant {
         readonly Rectangle[] areas;
         readonly int[][] counts;
 
-        internal CardChanges(Bitmap canvas, Rectangle[] regions) {
+        internal CardChanges(Bitmap canvas, Rectangle[] regions, bool exactAreas = false) {
             areas = new Rectangle[regions.Length];
             counts = new int[regions.Length][];
             for (int i = 0; i < areas.Length; i++) {
                 // 整块自绘面板也有刷新文字。分立卡只比较标题，不把下方装饰数字当次数。
-                areas[i] = regions.Length == 1 ? regions[i] : PanelLocator.Relative(regions[i],38,261,288,33);
+                areas[i] = exactAreas || regions.Length == 1 ? regions[i] : PanelLocator.Relative(regions[i],38,261,288,33);
                 counts[i] = Project(canvas, areas[i]);
             }
         }
+
+        internal CardChanges Resample(Bitmap canvas) { return new CardChanges(canvas,areas,true); }
 
         internal bool Differs(CardChanges next) {
             if (areas.Length != next.areas.Length) return true;

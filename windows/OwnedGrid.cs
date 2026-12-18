@@ -79,12 +79,13 @@ namespace HexAssistant {
         }
 
         // 状态参考须成对提供。参考样式和采样位置只用于自绘实验，不推断真实特效的像素。
+        internal static Rectangle Marker(Rectangle card) { return PanelLocator.Relative(card,46,58,60,60); }
         internal bool HasStates { get { return states.Count != 0; } }
         internal int Selection(Bitmap image, Rectangle[] cards, Frame panel) {
             if (!HasStates || panel.Phase!=Phase.Cards || panel.Names.Length!=cards.Length) return -1;
             int index=-1, matches=0;
             for (int i=0; i<cards.Length; i++) {
-                var zone=PanelLocator.Relative(cards[i],46,58,60,60);
+                var zone=Marker(cards[i]);
                 var symbol=Match(Read(image,zone),states[GameData.Augments[panel.Names[i]].Tier]);
                 if (symbol==null) continue;
                 matches++;
