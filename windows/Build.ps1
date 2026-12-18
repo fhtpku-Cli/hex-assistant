@@ -11,7 +11,7 @@ try {
         node windows/catalog.mjs
         if ($LASTEXITCODE) { throw 'Catalog build failed.' }
         $parts = @('Model','GameData','PlayerParser','PanelLocator','OwnedGrid','OwnedBadge','RegionReader','ShopPanel',
-            'TextRecovery','SeparateCards','Recognition','checks/RecognitionFixtures','recognition/RecognitionOnly')
+            'TextRecovery','ScaledText','SeparateCards','Recognition','checks/RecognitionFixtures','recognition/RecognitionOnly')
         $source = @($parts | ForEach-Object { (Resolve-Path "windows/$_.cs").Path })
         & $compiler /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 /langversion:5 /define:RECOGNITION_ONLY `
             /resource:.cache/cd16/catalog.json,catalog.json /r:System.Web.Extensions.dll /r:System.Drawing.dll `

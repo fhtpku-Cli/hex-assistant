@@ -100,11 +100,37 @@ namespace HexAssistant {
                 }
             }
             Console.WriteLine("刷新读数 {0} {1}",resize ? "缩为5/6" : "原始",totals);
-            if (totals.Wrong!=0 || totals.Full<(resize ? 245 : 400)) throw new Exception("刷新读数不一致或完整读数减少");
+            if (totals.Wrong!=0 || totals.Full!=400) throw new Exception("刷新读数不一致或完整读数减少");
+        }
+
+        static void CoveredPrefixes(RegionReader reader) {
+            int total=0;
+            foreach (int px in new[]{12,14,16,18,20,24,32,40})
+            foreach (bool dark in new[]{false,true})
+            foreach (bool golden in new[]{false,true})
+            foreach (int q in new[]{1,6,4}) {
+                string buttons=golden ? "金色刷新2次|刷新1次|刷新0次" : "不可刷新|可刷新|已刷新";
+                using (var original=RegionReaderChecks.Draw(px*30,px*12,px,dark,"选择强化",Options,buttons,
+                    golden ? "" : "剩余刷新2次")) {
+                    using (var g=Graphics.FromImage(original))
+                        g.FillRectangle(dark ? Brushes.MidnightBlue : Brushes.Ivory,0,px*6,(int)(px*(golden?4.23:4.0)),px*3);
+                    using (var small=q==1 ? null : new Bitmap(original,original.Width*(q-1)/q,original.Height*(q-1)/q)) {
+                        int count;
+                        var image=small ?? original;
+                        var f=reader.Read(image,out count);
+                        if (!Silent(f,count) && !(Cards(f,count,Options,image.Size) && Unknown(f)))
+                            throw new Exception("遮住按钮前缀仍识别出刷新状态或卡名出错 " + px + "/" + dark + "/" + golden + "/" + q);
+                        total++;
+                    }
+                }
+            }
+            Console.WriteLine("刷新前缀遮挡 {0} 张，未误报",total);
         }
 
         public static void Run() {
             var reader = new RegionReader();
+            CoveredPrefixes(reader);
+            ReducedChecks.Run();
             Counters(reader,false); Counters(reader,true);
             var total = new Counts();
             var zero = new Counts();

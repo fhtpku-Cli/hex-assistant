@@ -153,7 +153,7 @@ namespace HexAssistant {
                 }
                 // 横向四、五项已选区可能较宽，字高仍符合整词补读范围。
                 if ((!large || (width<=1800 && height<=240)) && (raw.Phase == Phase.Quiet || (raw.Phase == Phase.Cards && raw.CanReroll == null))) {
-                    var labels = RecoverLabels(image);
+                    var labels = RecoverLabels(image) ?? ScaledLabels(image);
                     if (labels != null) {
                         int count;
                         var recovered = Parse(image, labels, out count);
@@ -265,7 +265,9 @@ namespace HexAssistant {
             for (int i = 0; i < row.Length; i++) {
                 Label n = row[i];
                 var column = controls.Where(l => l.Box.Top >= n.Box.Bottom && Math.Abs(l.X - n.X) < gap * .45).ToArray();
-                if (column.Length == 1) buttons[i] = column[0];
+                // 整块面板的文字按钮与卡名同轴。前缀被遮住时，剩下的短词也可能合法。
+                if (column.Length == 1 && Math.Abs(column[0].X-n.X) <= Math.Max(2,height*.30))
+                    buttons[i] = column[0];
                 var extent = Extent(column.Concat(new[] { n }), size);
                 int half = Math.Min(Math.Min(n.X, size.Width - n.X), gap / 2);
                 frame.Anchors[i] = new Rectangle(n.X - half, extent.Top, half * 2, extent.Height);
