@@ -76,6 +76,85 @@ namespace HexAssistant {
             Check(run().Tips[0].Label == "可刷新", "并列时只可刷首槽也可保留其余同分项");
             f.Names[2] = n[5];
             Check(run().Tips.Length == 0, "已选与候选矛盾时隐藏");
+            Slots(n, silver);
+        }
+
+        static void Slots(string[] n, string silver) {
+            string prism = GameData.Augments.Keys.First(k => GameData.Augments[k].Tier == "棱彩");
+            var f = new Frame { Phase = Phase.Cards, Names = new[] { n[0], silver, n[2] },
+                CanReroll = new[] { true, true, true }, Seen = new[] { n[4] },
+                SlotRemaining = new[] { 0, 2, 1 }, Golden = new[] { false, true, true } };
+            var s = new Snapshot { Phase = Phase.Cards, Ready = true, Current = f, Chosen = new[] { n[5] },
+                Player = new Player { Champion = "芮尔", ExpectedPicks = 1 } };
+            var pools = new[] { null, new[] { n[4], n[5], n[0], n[3], n[3] }, new[] { prism } };
+            int goldCalls = 0, prismCalls = 0;
+            Func<Snapshot,string,Rating> rate = (state, name) => {
+                if (name == n[0]) return Score(75, 55);
+                if (name == silver) return Score(60, 40);
+                if (name == n[2]) return Score(45, 40);
+                if (name == n[3]) { goldCalls++; return Score(87, 52); }
+                if (name == prism) { prismCalls++; return Score(91, 52); }
+                throw new Exception("已选或已见不应参与评分");
+            };
+            Func<Advice> run = () => OfferPlan.BySlot(s, pools, rate);
+            var a = run();
+            Check(a.Tips[1].Label == "可刷新" && a.Refresh.Contains(n[3]) && a.Refresh.Contains("升阶") &&
+                goldCalls == 1 && prismCalls == 1 && a.Tips.Count(t => t.Highlight) == 1, "银升金多一次机会，净收益胜过金升棱彩");
+            f.SlotRemaining[2] = 2;
+            a = run();
+            Check(a.Tips[2].Label == "可刷新" && a.Refresh.Contains(prism) && a.Refresh.Length <= 26, "次数相同时优先更大收益");
+            f.CanReroll[2] = false;
+            Check(run().Tips[1].Label == "可刷新", "有次数的锁定槽也不能换");
+            f.CanReroll[2] = true;
+            f.SlotRemaining[2] = 0;
+            Check(run().Tips[1].Label == "可刷新", "已用完的槽不能借用别栏次数");
+            f.Golden[1] = false;
+            Check(run().Refresh == "", "普通刷新不能升阶");
+            f.Golden[1] = true;
+            pools[1] = new[] { prism };
+            Check(run().Refresh == "", "银不能直升棱彩");
+            f.Names[1] = GameData.Augments.Keys.First(k => k != prism && GameData.Augments[k].Tier == "棱彩");
+            Func<Snapshot,string,Rating> weakPrism = (state, name) => name == f.Names[1] ? Score(60, 40) : rate(state, name);
+            Check(OfferPlan.BySlot(s, pools, weakPrism).Refresh == "", "棱彩不推断继续升阶");
+            f.Golden[1] = false;
+            Check(OfferPlan.BySlot(s, pools, weakPrism).Tips[1].Label == "可刷新", "棱彩普通刷新仍可换同品质目标");
+            pools[1] = new[] { n[3] };
+            f.Names[1] = n[1];
+            Func<Snapshot,string,Rating> sameTier = (state, name) => name == n[1] ? Score(60, 40) : rate(state, name);
+            run = () => OfferPlan.BySlot(s, pools, sameTier);
+            f.Tier = "金色";
+            f.Golden = null;
+            f.SlotRemaining[2] = 2;
+            pools[2] = null;
+            Check(run().Tips[1].Label == "可刷新", "右槽更弱也不能借中槽的池");
+            pools[2] = pools[1];
+            Check(run().Tips[2].Label == "可刷新", "同一目标可在两个合法槽独立比较");
+            f.SlotRemaining[1] = 1;
+            pools[2] = null;
+            Check(run().Refresh == "", "部分缺池不下负面结论");
+            f.SlotRemaining = new[] { 0, 0, 0 };
+            Check(run().Refresh == "刷新已用完", "各槽机会为零");
+            f.SlotRemaining = new[] { 0, -1, 2 };
+            Check(run().Refresh == "", "非法次数不找卡");
+            f.SlotRemaining = new[] { 2 };
+            Check(run().Refresh == "", "残缺次数不找卡");
+            f.SlotRemaining = new[] { 0, 2, 0 };
+            f.Golden = new[] { true };
+            Check(run().Refresh == "", "残缺升阶证据不找卡");
+            f.Golden = null;
+            f.Remaining = 2;
+            Check(run().Refresh == "", "两种计数不推断共享关系");
+            f.SlotRemaining = null;
+            Check(run().Refresh == "", "没有逐槽证据不激活逐槽池");
+            Check(OfferPlan.Cards(s, pools[1], sameTier).Tips[2].Label == "可刷新", "同品质共享池仍可用");
+            f.Golden = new[] { false, false, true };
+            Check(OfferPlan.Cards(s, pools[1], sameTier).Refresh == "", "旧入口不沿用共享池");
+            a = OfferPlan.BySlot(s, null, sameTier);
+            Check(a.Tips.Length == 3 && a.Refresh == "", "无池保留三条基础提示");
+            pools[2] = new[] { prism };
+            Check(run().Tips[2].Label == "可刷新", "共享次数加独立升阶");
+            f.Remaining = -1;
+            Check(run().Refresh == "", "升阶标记不能代替次数");
         }
     }
 }

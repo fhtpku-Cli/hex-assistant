@@ -64,11 +64,14 @@ namespace HexAssistant {
                                    Slot = i.ContainsKey("slot") ? i["slot"] as int? ?? -1 : (int?)null })
                 .Where(i => i.Id > 0 && (!i.Slot.HasValue || i.Slot >= 0 && i.Slot < 6))
                 .OrderBy(i => i.Slot ?? 6).Select(i => i.Id.Value).ToArray();
+            var abilities = Get(active, "abilities");
+            var ranks = new[] { "Q", "W", "E", "R" }.Select(k => Get(Get(abilities, k), "abilityLevel") as int? ?? -1).ToArray();
+            if (ranks.Any(n => n < 0 || n > 6)) ranks = null;
             var spells = Get(self, "summonerSpells") as Map;
             bool snow = spells != null && new[] { "summonerSpellOne", "summonerSpellTwo" }.Any(slot =>
                 Get(Get(spells, slot), "rawDisplayName") as string == "GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName");
             return new Player { Session = session, Champion = champion, Level = level.Value, HasSnowball = snow,
-                                Gold = (int)amount, Items = inventory, ExpectedPicks = -1 };
+                                Gold = (int)amount, AbilityRanks = ranks, Items = inventory, ExpectedPicks = -1 };
         }
     }
 }

@@ -9,6 +9,19 @@ namespace HexAssistant {
                     if (r != null) throw new Exception(name);
                 } else if (r == null || r.Floor > r.Value || String.IsNullOrEmpty(r.Reason) || r.Reason.Length > 17) throw new Exception(name);
             }
+            s.Player.AbilityRanks = new[] { 4, 1, 0, 1 };
+            foreach (var pair in new[] { "重型Q", "力量W", "鞭挞E", "厄运R" }) {
+                var skill = pair.Substring(0,2);
+                var rated = Synergy.Rate(s,skill);
+                if (rated == null || !GameData.Augments[skill].Text.StartsWith(pair.Substring(2) + "技能"))
+                    throw new Exception("技能绑定：" + pair);
+            }
+            if (Synergy.Rate(s,"重型").Value <= Synergy.Rate(s,"力量").Value || Synergy.Rate(s,"鞭挞").Floor >= 40)
+                throw new Exception("已投入技能点与未学习要区分");
+            s.Chosen = new[] { "回归基本功" };
+            if (Synergy.Rate(s,"厄运").Value >= 10) throw new Exception("大招封印冲突");
+            s.Chosen = new string[0];
+            s.Player.AbilityRanks = null;
             int early = SkillEffects.Rate(s, "热舞怪兽").Value;
             s.Player.Level = 16;
             if (early <= SkillEffects.Rate(s, "热舞怪兽").Value) throw new Exception("热舞成长期");

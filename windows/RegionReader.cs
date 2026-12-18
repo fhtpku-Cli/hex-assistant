@@ -184,29 +184,55 @@ namespace HexAssistant {
                 row.Max(n => n.Y) - row.Min(n => n.Y) > height / 2 || gap < 3 * height ||
                 row[2].X - row[0].X > 2.45 * gap || row.Any(n => n.Box.Width + height > gap)) return new Frame();
             string tier = GameData.Augments[row[0].Text].Tier;
-            if (row.Any(n => GameData.Augments[n.Text].Tier != tier)) return new Frame();
+            if (row.Any(n => GameData.Augments[n.Text].Tier != tier)) tier = "";
             var frame = new Frame { Phase = Phase.Cards, Tier = tier, Names = row.Select(n => n.Text).ToArray(),
                 Anchors = new Rectangle[3] };
-            // 总次数与每列可用性独立取证。无数字、模糊、相互矛盾时不补零。
-            var counters = labels.Where(l => l.Text.StartsWith("剩余刷新") || l.Text.StartsWith("刷新次数")).ToArray();
-            if (counters.Length == 1 && Math.Abs(counters[0].X - row[1].X) < gap / 2)
-                frame.Remaining = Count(counters[0].Text, "^(?:剩余刷新|刷新次数)[:：]?([0-9])次?$");
-            var enabled = new bool[3];
-            bool complete = true;
+            // 离线样图只接受两套完整格式。标题、卡名和次数分开，避免把“终极刷新”当成按钮。
+            var extras = labels.Where(l => l != title && !row.Contains(l)).ToArray();
+            var counters = extras.Where(l => l.Text.StartsWith("剩余刷新") || l.Text.StartsWith("刷新次数")).ToArray();
+            var controls = extras.Except(counters).ToArray();
+            var buttons = new Label[3];
             for (int i = 0; i < row.Length; i++) {
                 Label n = row[i];
-                var column = labels.Where(l => l.Box.Top >= n.Box.Bottom && Math.Abs(l.X - n.X) < gap * .45 && !counters.Contains(l)).ToArray();
-                var controls = column.Where(l => l.Text == "可刷新" || l.Text == "已刷新" || l.Text == "不可刷新").ToArray();
-                if (controls.Length != 1) complete = false;
-                else enabled[i] = controls[0].Text == "可刷新";
+                var column = controls.Where(l => l.Box.Top >= n.Box.Bottom && Math.Abs(l.X - n.X) < gap * .45).ToArray();
+                if (column.Length == 1) buttons[i] = column[0];
                 var extent = Extent(column.Concat(new[] { n }), size);
                 int half = Math.Min(Math.Min(n.X, size.Width - n.X), gap / 2);
                 frame.Anchors[i] = new Rectangle(n.X - half, extent.Top, half * 2, extent.Height);
             }
-            if (complete) {
-                if (frame.Remaining == 0 && enabled.Any(x => x)) frame.Remaining = -1;
-                else frame.CanReroll = enabled;
+            int shared = -1;
+            if (counters.Length != 0) {
+                if (counters.Length != 1 || Math.Abs(counters[0].X - row[1].X) >= gap / 2) return frame;
+                shared = Count(counters[0].Text, "^(?:剩余刷新|刷新次数)[:：]?([0-9])次?$");
+                if (shared < 0) return frame;
             }
+            if (controls.Length == 0) {
+                frame.Remaining = shared;
+                return frame;
+            }
+            // 额外碎片可能是拆开的升阶前缀或数字，不能只取能匹配的一段。
+            if (controls.Length != 3 || buttons.Any(b => b == null) ||
+                buttons.Max(b => b.Y) - buttons.Min(b => b.Y) > height / 2) return frame;
+            if (buttons.All(b => b.Text == "可刷新" || b.Text == "已刷新" || b.Text == "不可刷新")) {
+                var enabled = buttons.Select(b => b.Text == "可刷新").ToArray();
+                if (shared == 0 && enabled.Any(x => x)) return frame;
+                frame.Remaining = shared;
+                frame.CanReroll = enabled;
+                return frame;
+            }
+            if (counters.Length != 0) return frame;
+            var slots = new int[3];
+            var golden = new bool[3];
+            for (int i = 0; i < buttons.Length; i++) {
+                slots[i] = Count(buttons[i].Text, "^(?:金色)?刷新([0-9])次$");
+                if (slots[i] < 0) return frame;
+                golden[i] = buttons[i].Text.StartsWith("金色");
+                string current = GameData.Augments[row[i].Text].Tier;
+                if (golden[i] && (slots[i] == 0 || (current != "银色" && current != "金色"))) return frame;
+            }
+            frame.SlotRemaining = slots;
+            frame.Golden = golden;
+            frame.CanReroll = slots.Select(x => x > 0).ToArray();
             return frame;
         }
     }

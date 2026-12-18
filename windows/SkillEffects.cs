@@ -26,6 +26,24 @@ namespace HexAssistant {
             bool protect = gear.Overlaps(new[] { "炽热香炉", "月石再生器", "救赎" }) || picks.Contains("至高天诺言") || picks.Contains("会心治疗");
             bool late = s.Player.Level >= 15 || picks.Count >= 3;
 
+            var info = GameData.Augments[name];
+            if (info.Key.StartsWith("GoH_PentakillAug_", StringComparison.Ordinal)) {
+                int[] ranks = s.Player.AbilityRanks;
+                if (ranks == null || ranks.Length != 4 || String.IsNullOrEmpty(info.Text)) return null;
+                string slot = info.Key.Substring("GoH_PentakillAug_".Length);
+                int index = "QWER".IndexOf(slot, StringComparison.Ordinal);
+                if (slot.Length != 1 || index < 0 || !info.Text.StartsWith(slot + "技能", StringComparison.Ordinal)) return null;
+                int points = ranks[index];
+                if (points < 0 || points > 6) return null;
+                if (index == 3 && picks.Contains("回归基本功")) return Score(5, 5, "大招已被封印");
+                if (points == 0) return Score(53, 24, slot + "还没学，暂时吃不到强化");
+                if (index == 3) return Score(80, 63, "大招获得急速，团战回转更快");
+                if (slot == "Q" && h.Alias == "Rell" && picks.Contains("吞噬灵魂"))
+                    return Score(91, 79, "Q转好更快，眩晕继续叠血");
+                bool invested = points >= 3 && points >= Math.Max(ranks[0], Math.Max(ranks[1],ranks[2]));
+                return invested ? Score(85, 76, slot + "已投入多级，强化并缩短冷却")
+                                : Score(65, 52, slot + "获得急速，收益看使用频率");
+            }
             switch (name) {
                 case "活力焕发":
                     if (gear.Contains("振奋盔甲")) return Score(83, 73, "振奋放大施法回血");

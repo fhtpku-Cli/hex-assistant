@@ -46,6 +46,26 @@ namespace HexAssistant {
             Console.WriteLine("未覆盖：" + String.Join("、", names.Except(covered)));
         }
 
+        static void CheckSlots(Bitmap panel, Bitmap owned) {
+            var engine = new Analysis();
+            int calls = 0;
+            Func<Snapshot,string[][]> legal = s => {
+                calls++;
+                Check(s.Ready && s.Current.Golden[0] && s.Current.SlotRemaining[0] == 2, "稳定后才读取分槽池");
+                return new[] { new[] { "巨像的勇气" }, new string[0], new string[0] };
+            };
+            long t = 100;
+            Placement layout = null;
+            Func<Func<Snapshot,string[][]>,Advice> read = source => engine.Read(Sample("镕铁少女"),"slot-test",t+=100,
+                new Size(1920,1080),1f,panel,new Point(160,90),owned,new[]{"不动如山"},out layout,source);
+            Check(read(legal).Tips.Length == 0 && calls == 0, "首帧不读候选池");
+            var decision = read(legal);
+            Check(calls == 1 && decision.Tips.Length == 3 && decision.Tips[0].Label == "可刷新" &&
+                decision.Refresh.Contains("巨像的勇气") && !layout.Summary.IsEmpty, "升阶只用对应位置的棱彩目标");
+            var without = read(null);
+            Check(without.Tips.Length == 3 && without.Refresh == "" && layout.Summary.IsEmpty, "逐槽合法池消失不回用共享池或旧池");
+        }
+
         public static void Run() {
             Matrix();
             Check(GameData.Heroes["芮尔"] == GameData.Heroes["镕铁少女"] && GameData.Heroes["Kaisa"].Name == "卡莎", "中文称号和代号");
@@ -66,6 +86,8 @@ namespace HexAssistant {
             using (var zero = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
             using (var pick = RegionReaderChecks.Draw(640,210,32,false,"已选强化1","火上浇油"))
             using (var blank = new Bitmap(400,180)) {
+                using (var slotted = RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|循环往复|坦克引擎","金色刷新2次|刷新0次|刷新0次",""))
+                    CheckSlots(slotted, zero);
                 Check(next(panel,blank).Tips.Length == 0 && next(panel,blank).Tips.Length == 0, "未知数量不等于零");
                 Check(next(panel,zero).Tips.Length == 0, "首次观察");
                 var cards = next(panel,zero);

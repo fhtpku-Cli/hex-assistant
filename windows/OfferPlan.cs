@@ -18,6 +18,22 @@ namespace HexAssistant {
         }
 
         internal static Advice Cards(Snapshot s, string[] pool, Func<Snapshot, string, Rating> rate) {
+            return Plan(s, pool, null, rate);
+        }
+
+        public static Advice BySlot(Snapshot s, string[][] pools) {
+            return BySlot(s, pools, Synergy.Rate);
+        }
+
+        internal static Advice BySlot(Snapshot s, string[][] pools, Func<Snapshot, string, Rating> rate) {
+            return Plan(s, null, pools, rate);
+        }
+
+        static string NextTier(string tier) {
+            return tier == "银色" ? "金色" : tier == "金色" ? "棱彩" : null;
+        }
+
+        static Advice Plan(Snapshot s, string[] pool, string[][] pools, Func<Snapshot, string, Rating> rate) {
             if (s == null || !s.Ready || s.Phase != Phase.Cards || s.Current == null ||
                 s.Current.Phase != Phase.Cards || s.Player == null || s.Player.Items == null ||
                 String.IsNullOrWhiteSpace(s.Player.Champion) || s.Chosen == null ||
@@ -34,9 +50,16 @@ namespace HexAssistant {
             var scores = names.Select(n => rate(s, n)).ToArray();
             if (!scores.All(Valid)) return new Advice();
 
+            bool separate = frame.SlotRemaining != null || frame.Golden != null;
+            bool valid = frame.Remaining >= -1 && frame.CanReroll != null && frame.CanReroll.Length == 3
+                && (frame.Golden == null || frame.Golden.Length == 3)
+                && (frame.SlotRemaining == null || (frame.SlotRemaining.Length == 3 && frame.SlotRemaining.All(x => x >= 0)));
+            // 两种计数同时出现时，无法判断是否共用额度。
+            if (frame.SlotRemaining != null && frame.Remaining >= 0) valid = false;
+            Func<int,int> left = i => frame.SlotRemaining == null ? frame.Remaining : frame.SlotRemaining[i];
             var slots = Enumerable.Range(0, names.Length);
             // 等价项优先保留锁定槽位，避免仅因界面顺序不同而浪费唯一可换的槽。
-            Func<int,bool> available = i => frame.CanReroll != null && frame.CanReroll.Length == 3 && frame.CanReroll[i];
+            Func<int,bool> available = i => valid && frame.CanReroll[i] && left(i) != 0;
             int best = slots.OrderByDescending(i => scores[i].Value).ThenByDescending(i => scores[i].Floor)
                 .ThenBy(available).ThenBy(i => names[i], StringComparer.Ordinal).First();
             int safe = slots.Where(i => scores[i].Value >= 70 && scores[best].Value - scores[i].Value <= 20)
@@ -49,55 +72,73 @@ namespace HexAssistant {
                 Label = i == best ? (safe < 0 ? "推荐" : "上限") : i == safe ? "稳健" : "备选"
             }).ToArray();
             var advice = new Advice { Tips = tips };
-            if (frame.Remaining == 0) advice.Refresh = "刷新已用完";
-            if (frame.Remaining <= 0 || pool == null || frame.CanReroll == null ||
-                frame.CanReroll.Length != names.Length || !KnownTier(frame.Tier) || frame.Seen == null ||
-                names.Any(n => GameData.Augments[n].Tier != frame.Tier) ||
-                !slots.Any(i => !tips[i].Highlight && frame.CanReroll[i])) return advice;
-
+            if ((!separate || valid) && slots.All(i => left(i) == 0)) {
+                advice.Refresh = "刷新已用完";
+                return advice;
+            }
+            if (!valid) return advice;
+            // 逐槽证据只匹配逐槽池。旧接口仅接受已核实的同品质共享池。
+            if (separate ? pools == null || pools.Length != 3
+                : pool == null || !KnownTier(frame.Tier) || names.Any(n => GameData.Augments[n].Tier != frame.Tier))
+                return advice;
+            if (frame.Seen == null) return advice;
             foreach (var seen in frame.Seen) {
                 if (String.IsNullOrWhiteSpace(seen) || !GameData.Augments.ContainsKey(seen)) return advice;
                 excluded.Add(seen);
             }
-            // 仅查外部核实的本轮合法池。已见、已选、在场和同名重复项都不参与比较。
-            string target = null;
-            Rating upgrade = null;
-            foreach (var name in pool) {
-                AugInfo info;
-                if (String.IsNullOrWhiteSpace(name) || !excluded.Add(name) ||
-                    !GameData.Augments.TryGetValue(name, out info) || info.Tier != frame.Tier) continue;
-                var candidate = rate(s, name);
-                if (!Valid(candidate)) continue;
-                if (upgrade == null || candidate.Value > upgrade.Value ||
-                    (candidate.Value == upgrade.Value && candidate.Floor > upgrade.Floor)) {
-                    upgrade = candidate;
-                    target = name;
-                }
-            }
-            if (upgrade == null) return advice;
 
-            // 只建议下一次操作，保留两条已推荐路线。每次刷新后按新画面重新计算。
-            int swap = -1, lowestCost = Int32.MaxValue;
+            // 评分可以跨槽复用，入池资格不可以。只考虑下一次操作，保留所有推荐项。
+            var cache = new Dictionary<string, Rating>();
+            int swap = -1, bestGain = -1, bestFloor = -1;
+            string target = null;
+            bool complete = true, considered = false;
             foreach (int i in slots) {
-                if (tips[i].Highlight || !frame.CanReroll[i]) continue;
+                if (tips[i].Highlight || !available(i) || left(i) <= 0) continue;
+                var candidates = separate ? pools[i] : pool;
+                string tier = GameData.Augments[names[i]].Tier;
+                if (frame.Golden != null && frame.Golden[i]) tier = NextTier(tier);
+                if (!KnownTier(tier) || candidates == null || candidates.Length == 0) {
+                    complete = false;
+                    continue;
+                }
                 int retainedFloor = slots.Where(j => j != i).Max(j => scores[j].Floor);
                 int lostFloor = Math.Max(0, scores[i].Floor - retainedFloor);
                 int gap = scores[best].Value - scores[i].Value;
                 int cost = lostFloor + Math.Max(0, 10 - gap);
-                if (cost < lowestCost || (cost == lowestCost && scores[i].Value < scores[swap].Value)) {
-                    lowestCost = cost;
+                int margin = left(i) == 1 ? 15 : left(i) == 2 ? 10 : 7;
+                bool scored = false;
+                foreach (var name in candidates) {
+                    if (name != null && excluded.Contains(name)) continue;
+                    AugInfo info;
+                    if (String.IsNullOrWhiteSpace(name) || !GameData.Augments.TryGetValue(name, out info) || info.Tier != tier) {
+                        complete = false;
+                        continue;
+                    }
+                    Rating candidate;
+                    if (!cache.TryGetValue(name, out candidate)) cache[name] = candidate = rate(s, name);
+                    if (!Valid(candidate)) { complete = false; continue; }
+                    scored = true;
+                    // 分差只用于比较，不能推断抽取概率。
+                    int gain = candidate.Value - scores[best].Value - margin - cost;
+                    if (candidate.Value < 70 || gain < 0 || gain < bestGain) continue;
+                    if (gain == bestGain && (candidate.Floor < bestFloor ||
+                        (candidate.Floor == bestFloor && scores[i].Value >= scores[swap].Value))) continue;
                     swap = i;
+                    bestGain = gain;
+                    bestFloor = candidate.Floor;
+                    target = name;
                 }
+                considered |= scored;
+                complete &= scored;
             }
-            if (swap < 0) return advice;
-            int left = frame.Remaining;
-            int margin = left == 1 ? 15 : left == 2 ? 10 : 7;
-            // 启发式分差，不代表抽取概率。收益必须超过当前首选，并抵消放弃备选的代价。
-            if (upgrade.Value >= 70 && upgrade.Value - scores[best].Value >= margin + lowestCost) {
+            if (swap >= 0) {
                 tips[swap].Label = "可刷新";
-                advice.Refresh = "余" + left + "次，换掉" + names[swap] + "找" + target;
-            } else {
-                advice.Refresh = left == 1 ? "留住最后一次刷新" : "保留当前选择，暂不刷新";
+                string action = frame.Golden != null && frame.Golden[swap] ? "升阶" : "刷新";
+                advice.Refresh = "左中右"[swap] + "栏" + action + "找" + target;
+                string count = "，余" + left(swap) + "次";
+                if (advice.Refresh.Length + count.Length <= 26) advice.Refresh += count;
+            } else if (complete && considered) {
+                advice.Refresh = !separate && frame.Remaining == 1 ? "留住最后一次刷新" : "暂不刷新";
             }
             return advice;
         }

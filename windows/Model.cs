@@ -11,6 +11,8 @@ namespace HexAssistant {
         public int Remaining = -1;
         public string Tier = "";
         public bool[] CanReroll; // 无独立可刷新证据时不假定三个槽位均可用。
+        public int[] SlotRemaining; // 三槽独立计数，不能由总次数均分或补零。
+        public bool[] Golden; // 仅当三槽刷新种类可确认时提供；金色刷新使本槽升阶。
         public string[] Seen = new string[0];
     }
     public sealed class Player {
@@ -18,6 +20,7 @@ namespace HexAssistant {
         public string Champion = "";
         public int Level;
         public int Gold;
+        public int[] AbilityRanks; // Q、W、E、R；未知为 null，不等同于未学习。
         public bool HasSnowball; // 只接受本人当前召唤师技能明确显示的标记。
         public int[] Items = new int[0];
         public int ExpectedPicks; // 模拟赛程提供，实战不能仅凭等级推断已选。

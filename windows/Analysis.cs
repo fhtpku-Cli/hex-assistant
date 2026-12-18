@@ -14,7 +14,8 @@ namespace HexAssistant {
         public void Reset() { tracker.Reset(); lastSize = Size.Empty; }
 
         public Advice Read(string response, string session, long sampledMs, Size client, float scale,
-            Bitmap panel, Point offset, Bitmap owned, string[] verifiedPool, out Placement placement) {
+            Bitmap panel, Point offset, Bitmap owned, string[] verifiedPool, out Placement placement,
+            Func<Snapshot,string[][]> slotPools = null) {
             placement = new Placement();
             var player = PlayerParser.Parse(response, session, true);
             if (panel == null || owned == null || player == null || !GameData.Heroes.ContainsKey(player.Champion) ||
@@ -36,7 +37,12 @@ namespace HexAssistant {
             for (int i = 0; i < f.Anchors.Length; i++) f.Anchors[i].Offset(offset);
             var state = tracker.Observe(f, history, player, count, sampledMs);
             if (!state.Ready) return new Advice();
-            var advice = state.Phase == Phase.Shop ? ItemPlan.Shop(state) : OfferPlan.Cards(state, verifiedPool);
+            // 各槽目标取决于当下画面，只有读数稳定后才询问本轮的独立候选源，不缓存上一轮结果。
+            Advice advice;
+            if (state.Phase == Phase.Shop) advice = ItemPlan.Shop(state);
+            else if (f.SlotRemaining != null || f.Golden != null)
+                advice = OfferPlan.BySlot(state, slotPools == null ? null : slotPools(state));
+            else advice = OfferPlan.Cards(state, verifiedPool);
             if (advice.Tips.Length == 0 || advice.Tips.Length != f.Anchors.Length) return new Advice();
             var layout = Layout.Place(new Rectangle(Point.Empty, client), f.Phase, f.Anchors, scale);
             if (layout.Strips.Length != advice.Tips.Length) return new Advice();

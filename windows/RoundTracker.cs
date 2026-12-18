@@ -42,13 +42,20 @@ namespace HexAssistant {
                     Phase = f.Phase, Tier = f.Tier ?? "", Remaining = f.Remaining,
                     Names = (f.Names ?? new string[0]).Select(n => (n ?? "").Trim()).ToArray(),
                     Anchors = f.Anchors == null ? new Rectangle[0] : (Rectangle[])f.Anchors.Clone(),
+                    Golden = f.Golden == null ? null : (bool[])f.Golden.Clone(),
+                    SlotRemaining = f.SlotRemaining == null ? null : (int[])f.SlotRemaining.Clone(),
                     CanReroll = f.CanReroll == null ? null : (bool[])f.CanReroll.Clone()
                 },
                 Player = new Player {
                     Session = p.Session, Champion = p.Champion, ExpectedPicks = p.ExpectedPicks,
+                    AbilityRanks = p.AbilityRanks == null ? null : (int[])p.AbilityRanks.Clone(),
                     Level = p.Level, Gold = p.Gold, HasSnowball = p.HasSnowball, Items = p.Items == null ? new int[0] : (int[])p.Items.Clone()
                 }
             };
+        }
+
+        static bool EqualSlots<T>(T[] x, T[] y) {
+            return x == null ? y == null : y != null && x.SequenceEqual(y);
         }
 
         private static bool Same(Snapshot a, Snapshot b) {
@@ -56,7 +63,9 @@ namespace HexAssistant {
             var y = b.Current;
             return x.Phase == y.Phase && x.Tier == y.Tier && x.Remaining == y.Remaining
                 && x.Names.SequenceEqual(y.Names) && x.Anchors.SequenceEqual(y.Anchors)
-                && (x.CanReroll == null ? y.CanReroll == null : y.CanReroll != null && x.CanReroll.SequenceEqual(y.CanReroll))
+                && EqualSlots(x.CanReroll, y.CanReroll) && EqualSlots(x.Golden, y.Golden)
+                && EqualSlots(x.SlotRemaining, y.SlotRemaining)
+                && EqualSlots(a.Player.AbilityRanks,b.Player.AbilityRanks)
                 && a.Player.HasSnowball == b.Player.HasSnowball && a.Player.Level == b.Player.Level && a.Player.ExpectedPicks == b.Player.ExpectedPicks
                 && a.Player.Items.SequenceEqual(b.Player.Items);
         }

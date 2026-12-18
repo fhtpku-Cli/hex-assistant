@@ -33,7 +33,7 @@ namespace HexAssistant {
         }
 
         public static int CheckStream() {
-            int snow = 0, total = 0, success = 0, changes = 0, min = Int32.MaxValue, max = 0;
+            int ranked = 0, snow = 0, total = 0, success = 0, changes = 0, min = Int32.MaxValue, max = 0;
             int[] previous = null;
             string line;
             while ((line = Console.ReadLine()) != null) {
@@ -42,6 +42,7 @@ namespace HexAssistant {
                 if (player == null) continue;
                 success++;
                 if (player.HasSnowball) snow++;
+                if (player.AbilityRanks != null) ranked++;
                 if (previous != null && !previous.SequenceEqual(player.Items)) changes++;
                 previous = player.Items;
                 min = Math.Min(min, player.Level);
@@ -49,7 +50,7 @@ namespace HexAssistant {
             }
             Console.WriteLine("总数={0} 成功数={1} 装备变更次数={2} 等级范围={3}",
                 total, success, changes, success == 0 ? "无" : min + "-" + max);
-            Console.WriteLine("本人标记可见={0}", snow);
+            Console.WriteLine("本人标记可见={0} 四技能等级齐全={1}", snow, ranked);
             return success == total ? success : 0;
         }
     }

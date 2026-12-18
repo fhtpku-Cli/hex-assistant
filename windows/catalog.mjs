@@ -19,6 +19,14 @@ const table = load("messages").entries;
 const keys = new Set(load("augment-lists").find(x=>x.modeName === "KIWI").augmentList.map(x=>x.split("/").pop()));
 const tiers = { kGold:"金色", kSilver:"银色", kPrismatic:"棱彩" };
 function text(key, name) {
+  // 同时校验名字、后缀技能槽和 KIWI 系列说明，不从单个中文形容词猜绑定。
+  if (key.startsWith("GoH_PentakillAug_")) {
+    const slot = key.split("_").pop(), n = "QWER".indexOf(slot)+1;
+    const stem = `goh_pentakillaug_${n}_`;
+    if (n && table[stem+"name"] === name && table[stem+"modifier_suffix"]?.includes(`SpellSlot.${slot}:DisplayName`) &&
+        table.kiwi_goh_pentakillaug_generic_tooltip?.includes("技能急速")) return slot+"技能获得急速，并增强伤害、治疗和护盾效果";
+    return "";
+  }
   const full = key.toLowerCase(), short = full.replace(/^aram_/, "");
   for (const code of new Set([full, short])) for (const stem of ["kiwi_augment_", "kiwi_"]) {
     const prefix = stem + code + "_";

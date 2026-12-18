@@ -70,7 +70,45 @@ namespace HexAssistant {
                 Check(reader.Read(b, out count).Phase == Phase.Quiet && count == -1, "未知词不能补齐");
             using (var b = Draw(960, 220, 32, false, options))
                 Check(reader.Read(b, out count).Phase == Phase.Quiet && count == -1, "孤立名称不能推导面板");
-            Console.WriteLine("原创局部位图 12 张（含初始化）共 {0} ms", timer.ElapsedMilliseconds);
+            using (var b = Draw(960, 380, 32, false, "选择强化", options, "金色刷新2次|刷新0次|刷新0次")) {
+                var f = reader.Read(b, out count);
+                Check(f.Phase == Phase.Cards && f.Tier == "金色" && f.Remaining == -1 &&
+                    f.SlotRemaining != null && f.SlotRemaining.SequenceEqual(new[] { 2, 0, 0 }) &&
+                    f.Golden.SequenceEqual(new[] { true, false, false }) && f.CanReroll.SequenceEqual(f.Golden), "首栏升阶与两栏零次");
+            }
+            const string mixed = "急救用具|循环往复|终极刷新";
+            const string buttons = "刷新2次|金色刷新1次|刷新0次";
+            using (var b = Draw(960, 380, 32, false, "选择强化", mixed, buttons, "")) {
+                var f = reader.Read(b, out count);
+                Check(f.Phase == Phase.Cards && f.Tier == "" && string.Join("|", f.Names) == mixed && f.Remaining == -1 &&
+                    f.SlotRemaining != null && f.SlotRemaining.SequenceEqual(new[] { 2, 1, 0 }) &&
+                    f.Golden.SequenceEqual(new[] { false, true, false }) &&
+                    f.CanReroll.SequenceEqual(new[] { true, true, false }), "混合品质按列独立计数");
+            }
+            using (var b = Draw(960, 380, 32, false, "选择强化", mixed, "剩余刷新2次")) {
+                var f = reader.Read(b, out count);
+                Check(f.Phase == Phase.Cards && f.Remaining == 2 && f.CanReroll == null &&
+                    f.SlotRemaining == null && f.Golden == null, "只有共享次数，不能从卡名推断可刷新");
+            }
+            var uncertain = new[] {
+                new[] { buttons, "剩余刷新2次" },
+                new[] { "刷新2次|金色刷新次|刷新0次", "" },
+                new[] { "刷新2次|未知刷新1次|刷新0次", "" },
+                new[] { "刷新2次|可刷新|刷新0次", "" },
+                new[] { "刷新2次|刷新1次|", "" },
+                new[] { "刷新2次|刷新1次|金色刷新1次", "" },
+                new[] { "刷新2次|刷新1次|刷新0次", "|金色|" },
+                new[] { "可刷新|已刷新|可刷新", "剩余刷新0次" }
+            };
+            foreach (var rows in uncertain) {
+                using (var b = Draw(960, 380, 32, false, "选择强化", mixed, rows[0], rows[1])) {
+                    var f = reader.Read(b, out count);
+                    Check(f.Phase == Phase.Cards && f.Tier == "" && string.Join("|", f.Names) == mixed &&
+                        f.Remaining == -1 && f.SlotRemaining == null && f.Golden == null && f.CanReroll == null,
+                        "刷新证据冲突只保留基础卡片 " + string.Join(" / ", rows));
+                }
+            }
+            Console.WriteLine("原创局部位图 {0} 张（含初始化）共 {1} ms", 15 + uncertain.Length, timer.ElapsedMilliseconds);
         }
     }
 }
