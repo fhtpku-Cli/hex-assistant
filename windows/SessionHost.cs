@@ -10,7 +10,7 @@ namespace HexAssistant {
         const int LifetimeMs = 750;
         readonly Form owner;
         readonly StripOverlay overlay;
-        readonly Analysis analyzer = new Analysis();
+        readonly Analysis analyzer;
         readonly Timer timer = new Timer { Interval = 25 };
         readonly Func<long> clock;
         readonly Func<Snapshot,string[][]> slots;
@@ -22,7 +22,8 @@ namespace HexAssistant {
         bool discarded, disposed, committing;
 
         internal SessionHost(Form owner, Func<Snapshot,string[][]> pools = null, Func<long> now = null,
-            Func<Snapshot,string[]> sharedPool = null) {
+            Func<Snapshot,string[]> sharedPool = null, OwnedGrid references = null) {
+            analyzer = new Analysis(references);
             this.owner = owner;
             slots = pools;
             shared = sharedPool;

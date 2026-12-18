@@ -9,7 +9,7 @@ namespace HexAssistant {
         public string[] Roles;
     }
     public sealed class AugInfo {
-        public string Name, Key, Tier, Text;
+        public string Name, Key, Tier, Text, SmallIcon;
         public int Id;
     }
     public sealed class ItemInfo {

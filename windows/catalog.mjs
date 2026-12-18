@@ -47,7 +47,8 @@ for (const x of load("cherry-augments")) {
   const source = def.DescriptionTra.toLowerCase();
   const description = table[source];
   if (!description) throw Error("缺失模式说明："+key);
-  Augments.push({Id:x.id, Key:key, Name:name, Tier:tiers[x.rarity], Text:text(key,name,description)});
+  const SmallIcon = (def.AugmentSmallIconPath || "").toLowerCase();
+  Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,description)});
 }
 if (remaining.size) throw Error("缺失模式强化："+[...remaining].join("、"));
 const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles.length).map(x=>({

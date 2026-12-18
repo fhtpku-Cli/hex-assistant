@@ -12,7 +12,7 @@ namespace HexAssistant {
         }
 
         // 按设计图坐标独立绘制，测试端不调用定位器来生成预期值。
-        static Bitmap Draw(int width, int height, int n, double scale, string fault) {
+        internal static Bitmap Draw(int width, int height, int n, double scale, string fault) {
             var canvas = new Bitmap(width,height);
             Func<int,int> px = x => (int)Math.Round(x*scale);
             using (var g = Graphics.FromImage(canvas))

@@ -7,6 +7,9 @@ namespace HexAssistant {
     public sealed class Analysis {
         readonly RegionReader reader = new RegionReader();
         readonly RoundTracker tracker = new RoundTracker();
+        readonly OwnedGrid grid;
+        public Analysis() { }
+        internal Analysis(OwnedGrid references) { grid = references; }
         Size lastSize;
         Point lastOrigin;
         bool located;
@@ -31,12 +34,12 @@ namespace HexAssistant {
             Rectangle panel, owned;
             Rectangle[] detached;
             if (canvas == null || player == null || !GameData.Heroes.ContainsKey(player.Champion) ||
-                !PanelLocator.Locate(canvas, out panel, out owned, true, out detached)) return null;
+                !PanelLocator.Locate(canvas, out panel, out owned, true, out detached, grid != null)) return null;
             using (var section = panel.IsEmpty ? null : canvas.Clone(panel, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             using (var history = canvas.Clone(owned, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
                 var input = Extract(player, canvas.Size, section, panel.Location, history, owned);
-                if (detached != null) input.Panel = reader.ReadSeparate(canvas, detached);
+                if (input != null && detached != null) input.Panel = reader.ReadSeparate(canvas, detached);
                 return input;
             }
         }
@@ -44,7 +47,11 @@ namespace HexAssistant {
         Observation Extract(Player player, Size client, Bitmap panel, Point offset, Bitmap owned, Rectangle badge) {
             int unused, count;
             var f = panel == null ? new Frame() : reader.Read(panel, out unused);
-            var history = reader.Read(owned, out count);
+            bool icons = grid != null && OwnedGrid.Possible(badge);
+            count = -1;
+            var history = icons ? grid.Decode(owned) : reader.Read(owned, out count);
+            if (icons && history == null) return null;
+            if (icons) count = history.Names.Length;
             if (history.Phase != Phase.Chosen || history.Names.Length != count ||
                 history.Names.Any(n => !GameData.Augments.ContainsKey(n))) {
                 history = null; count = badge.IsEmpty ? -1 : reader.ReadBadge(owned);

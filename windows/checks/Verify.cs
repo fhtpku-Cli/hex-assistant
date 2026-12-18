@@ -100,6 +100,7 @@ namespace HexAssistant {
             RareEffectsChecks.Run();
             AnalysisChecks.Run();
             PanelLocatorChecks.Run();
+            GridChecks.Run();
             SeparateChecks.Run();
             SessionChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;

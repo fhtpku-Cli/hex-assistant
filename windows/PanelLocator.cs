@@ -20,7 +20,7 @@ namespace HexAssistant {
             return Locate(canvas, out panel, out owned, allowHistoryOnly, out detached) && detached == null;
         }
 
-        internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly, out Rectangle[] detached) {
+        internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly, out Rectangle[] detached, bool acceptGrid = false) {
             detached = null;
             panel = owned = Rectangle.Empty;
             if (canvas == null) return false;
@@ -37,7 +37,7 @@ namespace HexAssistant {
             var roles = new List<Role>();
             foreach (var box in Rectangles(pixels, w, h)) {
                 if (Collect(shapes, box, canvas.Size)) continue;
-                Role role = Classify(pixels, w, box);
+                Role role = acceptGrid && OwnedGrid.Possible(box) ? Role.Owned : Classify(pixels, w, box);
                 if (role == Role.None) continue;
                 if (matches.Count == 2) return false;
                 matches.Add(box);
@@ -48,7 +48,7 @@ namespace HexAssistant {
                 if (matches.Exists(r => Math.Abs(r.Left-box.Left)<=4 && Math.Abs(r.Top-box.Top)<=4 &&
                     Math.Abs(r.Bottom-box.Bottom)<=4 && Math.Abs(r.Right-box.Right)<=4)) continue;
                 if (Collect(shapes, box, canvas.Size)) continue;
-                Role role = Classify(pixels,w,box,true);
+                Role role = acceptGrid && OwnedGrid.Possible(box) ? Role.Owned : Classify(pixels,w,box,true);
                 if (role == Role.None) continue;
                 if (matches.Count == 2) return false;
                 matches.Add(box);
