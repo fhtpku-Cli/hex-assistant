@@ -167,8 +167,15 @@ namespace HexAssistant {
                 for (int j = i+1; j < edges.Count; j++) {
                     var b = edges[j];
                     if (b.Top-a.Top < 26 || Math.Abs(a.Left-b.Left)>3 || Math.Abs(a.Right-b.Right)>3) continue;
-                    if (!Vertical(p,w,a.Left,a.Top,b.Top) || !Vertical(p,w,a.Right,a.Top,b.Top)) continue;
-                    yield return Rectangle.FromLTRB(a.Left,a.Top,a.Right,b.Top);
+                    if (Vertical(p,w,a.Left,a.Top,b.Top) && Vertical(p,w,a.Right,a.Top,b.Top)) {
+                        yield return Rectangle.FromLTRB(a.Left,a.Top,a.Right,b.Top);
+                        continue;
+                    }
+                    // 抗锯齿描边的四角会各缺一像素。只对独立卡框向外检查相邻的完整双边。
+                    var rim=Rectangle.FromLTRB(a.Left-1,a.Top,a.Right+1,b.Top);
+                    if (rim.Left>0 && rim.Right<w && IsCard(rim,new Size(w,h)) &&
+                        Vertical(p,w,rim.Left,rim.Top,rim.Bottom) && Vertical(p,w,rim.Right,rim.Top,rim.Bottom))
+                        yield return rim;
                 }
             }
         }

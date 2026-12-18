@@ -72,6 +72,34 @@ namespace HexAssistant {
             return IsControl(box,size) ? box : Rectangle.Empty;
         }
 
+        // 双像素亮描边会产生两个相邻梯度。只把两侧都比背景亮的连续细线作为一个边缘。
+        static int? RimEdge(int[] p, int start, int step, int inward, int length) {
+            int? found=null;
+            for (int d=-3;d<=3;d++) {
+                int count=0;
+                for (int j=0,at=start+d*inward;j<length;j++,at+=step) {
+                    int outside=(p[at-inward]>>16)&255, inside=(p[at+2*inward]>>16)&255;
+                    if (((p[at]>>16)&255)>outside+32 && ((p[at+inward]>>16)&255)>inside+32) count++;
+                }
+                if (count<length*.86) continue;
+                if (found.HasValue) return null;
+                found=d;
+            }
+            return found;
+        }
+
+        static Rectangle RoundedControl(int[] pixels, Size size, Rectangle r) {
+            int w=size.Width, dx=r.Width/4, dy=r.Height/4;
+            if (r.Left<5 || r.Top<5 || r.Right+5>w || r.Bottom+5>size.Height || r.Height<16) return Rectangle.Empty;
+            var l=RimEdge(pixels,(r.Top+dy)*w+r.Left,w,1,r.Height-2*dy);
+            var t=RimEdge(pixels,r.Top*w+r.Left+dx,1,w,r.Width-2*dx);
+            var b=RimEdge(pixels,(r.Bottom-1)*w+r.Left+dx,1,-w,r.Width-2*dx);
+            var right=RimEdge(pixels,(r.Top+dy)*w+r.Right-1,w,-1,r.Height-2*dy);
+            if (!l.HasValue || !t.HasValue || !right.HasValue || !b.HasValue) return Rectangle.Empty;
+            var box=Rectangle.FromLTRB(r.Left+l.Value,r.Top+t.Value,r.Right-right.Value,r.Bottom-b.Value);
+            return IsControl(box,size) ? box : Rectangle.Empty;
+        }
+
         static bool IsControl(Rectangle r, Size canvas) {
             return r.Height >= 16 && r.Height <= canvas.Height / 10 &&
                 Math.Abs(r.Width - 78.0 * r.Height / 48) <= 3;
@@ -100,6 +128,7 @@ namespace HexAssistant {
                 if (exact.Length > 1) return false;
                 accounted += exact.Length;
                 var button = exact.Length==1 ? exact[0] : ControlEdges(pixels,canvas,control);
+                if (button.IsEmpty) button=RoundedControl(pixels,canvas,control);
                 if (button.IsEmpty) return false;
                 // 按钮两侧可以容纳上移的已选栏。卡片或按钮本体被挡住仍拒绝。
                 if (c.IntersectsWith(history) || button.IntersectsWith(history) ||
@@ -129,18 +158,122 @@ namespace HexAssistant {
         static readonly Lazy<Dictionary<string,string>>[] CenteredFonts = Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
             .Select(px=>new Lazy<Dictionary<string,string>>(()=>RenderWords(px,true))).ToArray();
 
+        // 深色渐变上以每行两端估计底色，用最亮红通道估计金色或白色字心。
+        // 同时比较实心与半亮笔画。GDI+ 字体的两条分界分别在 107 到 122、174 到 195 之间。
+        static string TitleShape(Bitmap image, int[] pixels, bool reference, out Rectangle box) {
+            box=Rectangle.Empty;
+            int w=image.Width, h=image.Height;
+            CopyPixels(image,new Rectangle(Point.Empty,image.Size),pixels);
+            if (!reference) {
+                int peak=0;
+                for (int i=0;i<pixels.Length;i++) {
+                    pixels[i]=(pixels[i]>>16)&255;
+                    peak=Math.Max(peak,pixels[i]);
+                }
+                for (int y=0;y<h;y++) {
+                    int row=y*w, a=pixels[row], b=pixels[row+w-1];
+                    if (peak-Math.Max(a,b)<90) return null;
+                    for (int x=0;x<w;x++) {
+                        int paper=a+(b-a)*x/(w-1);
+                        pixels[row+x]=(pixels[row+x]-paper)*255/(peak-paper);
+                    }
+                }
+            }
+            int left=w, right=-1, top=h, bottom=-1;
+            // 白字黑底的参考图低字节就是覆盖率。输入在上方已经转换到同一范围。
+            for (int i=0;i<pixels.Length;i++) {
+                int intensity=reference ? pixels[i]&255 : pixels[i];
+                pixels[i]=intensity>=184 ? 2 : intensity>=114 ? 1 : 0;
+                if (pixels[i]==0) continue;
+                int x=i%w, y=i/w;
+                left=Math.Min(x,left); right=Math.Max(x,right);
+                top=Math.Min(y,top); bottom=y;
+            }
+            if (right<0) return null;
+            box=Rectangle.FromLTRB(left,top,right+1,bottom+1);
+            var bits=new char[2+(box.Width*box.Height+7)/8];
+            bits[0]=(char)box.Width; bits[1]=(char)box.Height;
+            int n=0;
+            for (int y=top;y<=bottom;y++) for (int x=left;x<=right;x++,n++)
+                bits[2+n/8]|=(char)(pixels[y*w+x]<<((n%8)*2));
+            return new string(bits);
+        }
+
+        static Dictionary<string,string> ContrastWords(int px, bool half) {
+            var map=new Dictionary<string,string>();
+            foreach (var group in GameData.Augments.Keys.GroupBy(s=>s.Length<=5))
+            using (var sheet=new Bitmap((group.Max(s=>s.Length)+2)*px,(px*3+1)/2))
+            using (var format=new StringFormat { Alignment=StringAlignment.Center })
+            using (var g=Graphics.FromImage(sheet)) {
+                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                if (half) g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                // 参考字形用同一画布和缓冲区，避免高分辨率下反复分配大块内存。
+                var pixels=new int[sheet.Width*sheet.Height];
+                foreach (string family in new[]{"Microsoft YaHei","DengXian","SimHei"})
+                foreach (var style in family=="Microsoft YaHei" ? new[]{FontStyle.Regular,FontStyle.Bold} : new[]{FontStyle.Regular}) {
+                    using (var font=new Font(family,px,style,GraphicsUnit.Pixel)) {
+                        foreach (string name in group) {
+                            g.Clear(Color.Black);
+                            g.DrawString(name,font,Brushes.White,sheet.Width/2,0,format);
+                            Rectangle box;
+                            string key=TitleShape(sheet,pixels,true,out box), existing;
+                            if (key==null) continue;
+                            map[key]=map.TryGetValue(key,out existing) && existing!=name ? null : name;
+                        }
+                    }
+                }
+            }
+            return map;
+        }
+
+        // 以像素中心或边界为原点会改变笔画。各字号只在首次需要时渲染。
+        static readonly Lazy<Dictionary<string,string>>[][] ContrastFonts=new[]{false,true}.Select(half=>
+            Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
+            .Select(px=>new Lazy<Dictionary<string,string>>(()=>ContrastWords(px,half))).ToArray()).ToArray();
+
+        static bool MatchTitle(string key, int size, out string word) {
+            foreach (var fonts in ContrastFonts)
+                if (fonts[size-MinFont].Value.TryGetValue(key,out word)) return true;
+            word=null;
+            return false;
+        }
+
         // 单独卡名可能因全角冒号、空格或中英文混排被切成数段。
         // 对整个标题的所有笔画一次匹配，不删除标点，也不拼接已知词的子串。
-        static Label WholeTitle(Bitmap area, int px) {
+        static Label WholeTitle(Bitmap area, int px, int small) {
             if (px < MinFont || px > MaxTitleFont) return null;
             var ink = Ink(area);
             var parts = Phrases(ink).ToArray();
             if (parts.Length == 0) return null;
             Rectangle box = parts.Aggregate(Rectangle.Union);
-            string word;
-            if (!CenteredFonts[px-MinFont].Value.TryGetValue(Shape(ink,box),out word) ||
-                word == null || !GameData.Augments.ContainsKey(word)) return null;
+            string word=null;
+            if (box.Width==area.Width || box.Height==area.Height ||
+                !CenteredFonts[px-MinFont].Value.TryGetValue(Shape(ink,box),out word)) {
+                string key=TitleShape(area,new int[area.Width*area.Height],false,out box);
+                if (key==null || !IsolatedWord(area,box)) return null;
+                // 先试宽度更接近整数字数的字号，仅决定加载顺序，命中仍须逐像素一致。
+                int first=px, second=small;
+                if (small>=MinFont && Math.Abs(box.Width-Math.Round((double)box.Width/small)*small)<
+                    Math.Abs(box.Width-Math.Round((double)box.Width/px)*px)) { first=small; second=px; }
+                if (!MatchTitle(key,first,out word) && second>=MinFont) MatchTitle(key,second,out word);
+            }
+            if (word == null || !GameData.Augments.ContainsKey(word)) return null;
             return new Label { Text=word, Box=box };
+        }
+
+        // 系统识别器可能略过较暗的尾字。输出框之外还有明显笔画时改用整行核对。
+        static bool IsolatedWord(Bitmap image, Rectangle word) {
+            int w=image.Width, h=image.Height;
+            var pixels=new int[w*h];
+            CopyPixels(image,new Rectangle(Point.Empty,image.Size),pixels);
+            word.Inflate(2,2);
+            for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
+                if (word.Contains(x,y)) continue;
+                int at=y*w+x;
+                if ((x>0 && PanelLocator.Ink(pixels[at],pixels[at-1])) ||
+                    (y>0 && PanelLocator.Ink(pixels[at],pixels[at-w]))) return false;
+            }
+            return true;
         }
 
         // 缓慢渐变不表示文字移出了设计框。只在上沿确有局部对比时采用加高的标题区。
@@ -154,6 +287,19 @@ namespace HexAssistant {
             return false;
         }
 
+        // 正文只用来确认存在文字行。检测相邻像素边缘，缓慢变化的底色不能填满整行。
+        static bool HasDetailLine(Bitmap area) {
+            int w=area.Width, h=area.Height;
+            var pixels=new int[w*h];
+            CopyPixels(area,new Rectangle(Point.Empty,area.Size),pixels);
+            var edges=new bool[w,h];
+            for (int y=1;y<h;y++) for (int x=1;x<w;x++) {
+                int i=y*w+x;
+                edges[x,y]=PanelLocator.Ink(pixels[i],pixels[i-1]) || PanelLocator.Ink(pixels[i],pixels[i-w]);
+            }
+            return Phrases(edges).Any(r => r.Width>=20 && r.Height>=7 && r.Height<h/2);
+        }
+
         internal Frame ReadSeparate(Bitmap canvas, Rectangle[] slots, Rectangle[] controls = null) {
             if (engine == null) return new Frame();
             var names = new List<string>();
@@ -162,7 +308,7 @@ namespace HexAssistant {
                 var title = PanelLocator.TitleBand(c);
                 var details = PanelLocator.Relative(c,44,348,276,194);
                 using (var area = canvas.Clone(details,PixelFormat.Format32bppArgb)) {
-                    if (!Phrases(Ink(area)).Any(r => r.Width >= 20 && r.Height >= 7 && r.Height < area.Height/2)) return new Frame();
+                    if (!HasDetailLine(area)) return new Frame();
                 }
                 var normal = PanelLocator.Relative(c,38,261,288,33);
                 bool raised = AboveTitle(canvas,title,normal.Top);
@@ -170,8 +316,9 @@ namespace HexAssistant {
                     // 上方可能还出现新卡标志。原框以外出现笔画时，必须完整匹配单个名称，
                     // 不允许文字引擎只返回某一行或把原框里残留的下半截当成标题。
                     var words = raised ? null : Recognize(area);
-                    if (raised || words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text)) {
-                        var titleWord = WholeTitle(area,(24*c.Height+293)/586);
+                    if (raised || words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text) ||
+                        !IsolatedWord(area,words[0].Box)) {
+                        var titleWord = WholeTitle(area,(24*c.Height+293)/586,(22*c.Height+293)/586);
                         if (titleWord == null) return new Frame();
                         words = new List<Label> { titleWord };
                     }
