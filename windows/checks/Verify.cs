@@ -76,6 +76,8 @@ namespace HexAssistant {
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             if(args.Length==1 && args[0]=="--spell-stream") return OfferPlanChecks.ReplaySpells();
+            if(args.Length==1 && args[0]=="--spawn-stream") return OpeningStream.Run(true,true,1);
+            if(args.Length==1 && args[0]=="--late-stream") return OpeningStream.Run(true,true,2);
             if(args.Length==1 && args[0]=="--opening-stream") return OpeningStream.Run();
             if(args.Length==1 && args[0]=="--compact-stream") return OpeningStream.Run(true,true);
             if(args.Length==1 && args[0]=="--pending-stream") return OpeningStream.Run(true);
@@ -143,6 +145,7 @@ namespace HexAssistant {
             PresenceChecks.Run();
             BusyChecks.Run();
             LoadingChecks.Run();
+            SpawnChecks.Run();
             OpeningStream.CheckTransitions();
             PendingSlotChecks.Run();
             CornerChecks.Run();

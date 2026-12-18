@@ -108,9 +108,13 @@ namespace HexAssistant {
                 canvas.Size != owner.ClientSize || !overlay.CanShow() ||
                 imageMs < 0 || responseMs < 0 || imageMs > now || responseMs > now ||
                 now - Math.Min(imageMs,responseMs) > LifetimeMs || Math.Abs(imageMs - responseMs) > 250 ||
-                !(dpi > 0 && dpi <= 8) || now < 0) { Interrupt(); return false; }
+                !(dpi > 0 && dpi <= 8) || now < 0) {
+                if (timed) sequence.CancelPending();
+                Interrupt(); return false;
+            }
             // 先检查输入顺序，再允许切局。迟到的旧局不能清空当前已选下限。
             if (imageMs < lastTime || responseMs < lastResponse || (imageMs == lastTime && !Busy)) {
+                if (timed) sequence.CancelPending();
                 Interrupt(); return false;
             }
             lastTime = imageMs;

@@ -65,7 +65,7 @@ namespace HexAssistant {
             Console.WriteLine("同帧就绪和选中：三四栏连续、换栏、少一帧与超时共 8 组");
         }
 
-        internal static int Run(bool pending=false, bool compact=false) {
+        internal static int Run(bool pending=false, bool compact=false, int withheld=0) {
             Console.InputEncoding=new System.Text.UTF8Encoding(false);
             const string names="火上浇油|循环往复|坦克引擎";
             long now=0, origin=-1, first=-1, shown=-1;
@@ -105,10 +105,12 @@ namespace HexAssistant {
                         }
                         if (first<0) first=now;
                         frames++;
-                        if (host.SubmitTimed(json,opening,1,now,now)) accepted++;
+                        bool took=host.SubmitTimed(json,opening,1,now,now);
+                        if (withheld>0) Expect(took==(frames>withheld),"新局确认之前须撤回，确认后应接收新画面");
+                        if (took) accepted++;
                         SessionChecks.Drain(host);
                         if (host.Visible) {
-                            Expect(frames>=2 && host.Current!=null && host.Current.Tips.Select(tip=>tip.Title).SequenceEqual(names.Split('|')),
+                            Expect(frames>=withheld+2 && host.Current!=null && host.Current.Tips.Select(tip=>tip.Title).SequenceEqual(names.Split('|')),
                                 "提前显示或候选错位");
                             if (shown<0) shown=now;
                         }
@@ -119,6 +121,7 @@ namespace HexAssistant {
             Console.Write(compact ? "双列就绪 " : pending ? "就绪图案 " : "文字零选 ");
             Console.WriteLine("加载期无画面={0} 合成选卡帧={1} 接收={2} 首次展示的样本间隔毫秒={3}",
                 loadingCount,frames,accepted,shown<0 ? -1 : shown-first);
+            if (withheld>0) return loadingCount<2 && accepted==frames-withheld && shown>=0 ? 0 : 1;
             return loadingCount>=2 && accepted==frames && shown>=0 ? 0 : 1;
         }
     }

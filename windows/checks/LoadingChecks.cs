@@ -31,8 +31,31 @@ namespace HexAssistant {
                 SameGameNextInput(owner,oldScene,playing,loading);
                 BusyTaskCannotBackfill(owner,oldScene,playing,loading);
                 InvalidStampsDoNotSwitch(owner,oldScene,playing,loading);
+                SplitStart(owner,oldScene,newScene,playing);
                 owner.Close();
-                Console.WriteLine("无画面加载：静默双帧换局、同局恢复、忙时回填、图像先到、四类非法时钟共 8 组");
+                Console.WriteLine("无画面加载：静默双帧换局、同局恢复、忙时回填、图像先到、四类非法时钟共 8 组，另测 4 组开局中断");
+            }
+        }
+
+        // 在两份原本合格的开局响应之间插入一份不合格画面。它必须中断换局确认。
+        static void SplitStart(TestOwner owner, Bitmap oldScene, Bitmap newScene, string playing) {
+            foreach (var kind in new[]{"偏差", "倒序", "未来", "缩放"}) {
+                var clock = new Clock();
+                using (var host = new SessionHost(owner,null,() => clock.Now)) {
+                    ConfirmOld(host,oldScene,playing,clock);
+                    Func<double,string> started = seconds => SessionChecks.TimedSample(seconds,3)
+                        .Replace("\"Events\":[]", "\"Events\":[{\"EventName\":\"GameStart\",\"EventID\":0,\"EventTime\":0.02}]");
+                    Check(!host.SubmitTimed(started(.5),newScene,1,clock.Now,clock.Now),kind+" 首条不得确认");
+                    clock.Now+=100;
+                    long image=clock.Now-(kind=="偏差" ? 251 : kind=="倒序" ? 101 : kind=="未来" ? -1 : 0);
+                    Check(!host.SubmitTimed(started(.6),newScene,kind=="缩放" ? 0 : 1,clock.Now,image),kind+" 错帧须拒收");
+                    clock.Now+=100;
+                    Check(!host.SubmitTimed(started(.7),newScene,1,clock.Now,clock.Now),kind+" 不跨错帧确认");
+                    Check(!host.Busy && !host.Visible,kind+" 不排队、不显示");
+                    clock.Now+=100;
+                    Check(host.SubmitTimed(playing,oldScene,1,clock.Now,clock.Now),kind+" 仍能接收上一局");
+                    SessionChecks.Drain(host);
+                }
             }
         }
 

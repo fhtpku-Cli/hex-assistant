@@ -28,7 +28,23 @@ namespace HexAssistant {
         }
 
         internal static Player Parse(string json, string session, bool strictInventory, out double seconds, out bool loading) {
-            seconds = -1;
+            double start;
+            return Parse(json, session, strictInventory, out seconds, out loading, out start);
+        }
+
+        // 首条公开事件只用于辨别开局，不返回或保存事件明细。
+        static double GameStart(object[] events, double now, int level) {
+            if (events == null || events.Length != 1 || now < 0 || (level != 1 && level != 3)) return -1;
+            var first = events[0];
+            if (!Object.Equals(Get(first, "EventID"), 0) || Get(first, "EventName") as string != "GameStart") return -1;
+            object raw = Get(first, "EventTime");
+            if (!(raw is int || raw is decimal || raw is double)) return -1;
+            double at = Convert.ToDouble(raw);
+            return at >= 0 && at < 1 && at <= now ? at : -1;
+        }
+
+        internal static Player Parse(string json, string session, bool strictInventory, out double seconds, out bool loading, out double start) {
+            seconds = start = -1;
             loading = false;
             if (String.IsNullOrEmpty(json) || json.Length > Limit || String.IsNullOrWhiteSpace(session)) return null;
             object root;
@@ -99,6 +115,7 @@ namespace HexAssistant {
                 if (value >= 0 && value <= Int32.MaxValue) seconds = value;
             }
             var events = Get(Get(root, "events"), "Events") as object[];
+            start = GameStart(events, seconds, level.Value);
             loading = seconds >= 0 && seconds < 1 && level.Value == 1 && events != null && events.Length == 0;
             return new Player { Session = session, Champion = champion, Level = level.Value,
                                 HasSnowball = names.Contains("GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName"),

@@ -1,12 +1,35 @@
 namespace HexAssistant {
     // 只维护进程内序号、本人英雄和时间，不拼接账号、对局编号或事件明细。
-    // 识别不到加载期回退时宁可暂不接收，不按等待时间或英雄名猜新局。
+    // 只认可连续加载或连续开局事件，不按等待时间或英雄名猜新局。
     internal sealed class MatchSequence {
         long lastRead = -1, lastValid = -1, accepted = -1;
-        double seconds, pendingTime;
+        double seconds, pendingTime, pendingStart;
+        int pendingLevel, lastLevel, lateSamples;
+        long lateSince;
         string hero, pendingHero;
         int sequence;
         internal long RestartedAt { get; private set; }
+
+        // 大幅回退后，另一条时钟连续推进，不能等秒数追平就继续使用旧名单。
+        // 这里只撤销旧局的复用资格，仍由完整加载或开局事件确认下一局。
+        long rollbackAt = -1;
+        double rollbackTime;
+        string rollbackHero;
+        bool uncertain;
+
+        void CheckRollback(long stamp, double current, string alias) {
+            double elapsed = rollbackAt < 0 ? 0 : (stamp - rollbackAt) / 1000.0;
+            double advance = current - rollbackTime;
+            if (rollbackAt < 0 || alias != rollbackHero || advance < 0 || advance > elapsed+1) {
+                rollbackAt = -1;
+                if (seconds - current < 5) return;
+                rollbackAt = stamp;
+                rollbackTime = current;
+                rollbackHero = alias;
+                return;
+            }
+            if (elapsed >= 2 && advance >= 2) uncertain = true;
+        }
 
         // 未通过宿主时序检查的输入不能用于拼接两次加载证据。保留已确认的局次。
         internal void CancelPending() { pendingHero = null; }
@@ -14,9 +37,9 @@ namespace HexAssistant {
         internal Player Read(string json, long stamp) {
             if (stamp < 0 || stamp <= lastRead) { pendingHero = null; return null; }
             lastRead = stamp;
-            double current;
+            double current, start;
             bool loading;
-            var p = PlayerParser.Parse(json, "timed", true, out current, out loading);
+            var p = PlayerParser.Parse(json, "timed", true, out current, out loading, out start);
             HeroInfo info;
             if (p == null || current < 0 || !GameData.Heroes.TryGetValue(p.Champion, out info)) {
                 pendingHero = null;
@@ -28,25 +51,43 @@ namespace HexAssistant {
             p.Champion = info.Alias;
             if (accepted < 0) sequence++;
             else if (current < seconds || p.Champion != hero) {
-                // 上局已开始，采样停顿后，连续两份独立响应呈现同一英雄的加载态。
-                bool restart = loading && seconds >= 1 && current < seconds;
-                bool second = restart && pendingHero == p.Champion && interval <= 750 && current >= pendingTime;
-                // 首对相隔太远时，以后一个读数重新起算；不跨英雄、无效响应或时钟倒退拼接。
-                bool retry = interval > 750 && p.Champion == pendingHero && current >= pendingTime;
-                pendingHero = restart && (interval > 2000 || retry) ? p.Champion : null;
+                // 前五秒只要求双份开局事件。更晚时须有独立的等级回退和至少三次确认。
+                bool early = start >= 0 && seconds >= 10 && current <= 5;
+                bool late = start >= 0 && lastLevel > 3 && p.Level == 3 && seconds - current >= 10;
+                bool restart = current < seconds && ((loading && seconds >= 1) || early || late);
+                bool same = restart && pendingHero == p.Champion && current >= pendingTime;
+                bool progress = same && interval <= 750 && pendingStart == start &&
+                    current > pendingTime && p.Level >= pendingLevel &&
+                    System.Math.Abs(current - pendingTime - interval / 1000.0) <= .25;
+                bool confirmed = loading ? same && interval <= 750 && pendingStart < 0 :
+                    progress && (early || (late && pendingLevel == 3 && lateSamples >= 2 && stamp - lateSince >= 500));
+                // 一次加载与一次开局事件不能拼成一对。超时时只从新的读数开始。
+                bool retry = same && (interval > 750 || (start >= 0 && pendingStart < 0));
+                bool extend = late && progress && pendingLevel == 3;
+                pendingHero = restart && (interval > 2000 || retry || extend) ? p.Champion : null;
+                if (!extend) lateSince = stamp;
+                lateSamples = extend ? lateSamples + 1 : (late ? 1 : 0);
                 pendingTime = current;
-                if (!second) return null;
+                pendingStart = start;
+                pendingLevel = p.Level;
+                if (!confirmed) {
+                    if (current < seconds) CheckRollback(stamp,current,p.Champion);
+                    return null;
+                }
+                uncertain = false;
                 RestartedAt = stamp;
                 sequence++;
-            } else if (current - seconds > (stamp - accepted) / 1000.0 + (seconds < 1 ? 0.25 : 1)) {
+            } else if (uncertain || current - seconds > (stamp - accepted) / 1000.0 + (seconds < 1 ? 0.25 : 1)) {
                 // 首秒容差收紧到 250 毫秒，避免把相近的旧进度提前写入新局。
                 // 已重置后迟到的上局响应，不能大幅跳回上一局的进度。
                 pendingHero = null;
                 return null;
             }
             pendingHero = null;
+            rollbackAt = -1;
             accepted = stamp;
             seconds = current;
+            lastLevel = p.Level;
             hero = p.Champion;
             p.Session = "timed-" + sequence;
             return p;
