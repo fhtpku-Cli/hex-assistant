@@ -6,7 +6,8 @@ mkdirSync(dir, {recursive:true});
 function load(name) {
   const file = dir + name + ".json";
   if (!existsSync(file)) {
-    const rel = name === "messages" ? "game/zh_cn/data/menu/en_us/lol.stringtable" :
+    const rel = name === "kiwi" ? "game/maps/modespecificdata/kiwi.bin" :
+      name === "messages" ? "game/zh_cn/data/menu/en_us/lol.stringtable" :
       "plugins/rcp-be-lol-game-data/global/zh_cn/v1/" + name;
     const data = execFileSync("curl.exe", ["-fsS", "--max-time", "90", "--retry", "2",
       `https://raw.communitydragon.org/${version}/${rel}.json`], { maxBuffer:64*1024*1024 });
@@ -18,7 +19,7 @@ function load(name) {
 const table = load("messages").entries;
 const keys = new Set(load("augment-lists").find(x=>x.modeName === "KIWI").augmentList.map(x=>x.split("/").pop()));
 const tiers = { kGold:"金色", kSilver:"银色", kPrismatic:"棱彩" };
-function text(key, name) {
+function text(key, name, desc) {
   // 同时校验名字、后缀技能槽和 KIWI 系列说明，不从单个中文形容词猜绑定。
   if (key.startsWith("GoH_PentakillAug_")) {
     const slot = key.split("_").pop(), n = "QWER".indexOf(slot)+1;
@@ -27,18 +28,28 @@ function text(key, name) {
         table.kiwi_goh_pentakillaug_generic_tooltip?.includes("技能急速")) return slot+"技能获得急速，并增强伤害、治疗和护盾效果";
     return "";
   }
-  const full = key.toLowerCase(), short = full.replace(/^aram_/, "");
-  for (const code of new Set([full, short])) for (const stem of ["kiwi_augment_", "kiwi_"]) {
-    const prefix = stem + code + "_";
-    if (table[prefix+"name"] && table[prefix+"name"].trim() !== name) continue;
-    const desc = table[prefix+"description"] || table[prefix+"summary"] || table[prefix+"tooltip"];
-    if (desc) return desc.replace(/<br[^>]*>/gi," ").replace(/<[^>]+>|{{.*?}}/g,"").replace(/@[^@]*@%?/g,"…").trim();
-  }
-  return ""; // 不拿其他模式同名效果补空。
+  return desc.replace(/<br[^>]*>/gi," ").replace(/<[^>]+>|{{.*?}}|%i:[^%]+%/g,"").replace(/@[^@]*@%?/g,"…").trim();
 }
-const Augments = load("cherry-augments").filter(x=>keys.has(x.augmentNameId) && x.nameTRA.trim()).map(x=>({
-  Id:x.id, Key:x.augmentNameId, Name:x.nameTRA.trim(), Tier:tiers[x.rarity], Text:text(x.augmentNameId,x.nameTRA.trim())
-}));
+// 以模式记录显式引用为准。共享文案可用，其他模式同名文案不能替代明确引用。
+const definitions = new Map(Object.values(load("kiwi")).filter(v=>v?.__type === "AugmentData").map(v=>[v.AugmentNameId,v]));
+const Augments = [];
+const remaining = new Set(keys);
+let disabled = 0;
+for (const x of load("cherry-augments")) {
+  const key = x.augmentNameId;
+  if (!keys.has(key)) continue;
+  if (!remaining.delete(key)) throw Error("重复模式强化："+key);
+  const def = definitions.get(key), name = x.nameTRA.trim();
+  if (!def || def.AugmentPlatformId !== x.id || table[def.NameTra.toLowerCase()]?.trim() !== name ||
+      ["银色","金色","棱彩"][def.rarity ?? 0] !== tiers[x.rarity]) throw Error("模式强化定义冲突："+key);
+  if (def.Enabled === false) { disabled++; continue; }
+  if (!name) continue;
+  const source = def.DescriptionTra.toLowerCase();
+  const description = table[source];
+  if (!description) throw Error("缺失模式说明："+key);
+  Augments.push({Id:x.id, Key:key, Name:name, Tier:tiers[x.rarity], Text:text(key,name,description)});
+}
+if (remaining.size) throw Error("缺失模式强化："+[...remaining].join("、"));
 const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles.length).map(x=>({
   Alias:x.alias, Name:x.description, Title:x.name, Roles:x.roles
 }));
@@ -48,4 +59,4 @@ const Items = load("items").filter(x=>x.id>0 && x.name.trim()).map(x=>({
 }));
 if (!Heroes.length || !Items.length || !Augments.length || Augments.some(x=>!x.Tier) || new Set(Augments.map(x=>x.Name)).size!==Augments.length) throw Error("版本目录不完整或强化名冲突");
 writeFileSync(dir+"catalog.json", JSON.stringify({Heroes, Items, Augments}));
-console.log(`KIWI ${version}: heroes=${Heroes.length} records=${keys.size} named=${Augments.length} descriptions=${Augments.filter(x=>x.Text).length} items=${Items.length}`);
+console.log(`KIWI ${version}: heroes=${Heroes.length} records=${keys.size} disabled=${disabled} named=${Augments.length} descriptions=${Augments.filter(x=>x.Text).length} items=${Items.length}`);

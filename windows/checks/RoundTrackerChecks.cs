@@ -216,6 +216,17 @@ namespace HexAssistant {
             Check(!follow(cards,null,0).Ready && !follow(cards,null,0).Ready, "新局已知两项不得回退为空");
             player.Champion = "另一英雄";
             Check(!follow(cards,null,0).Ready && follow(cards,null,0).Ready, "换英雄重建首轮");
+            tracker.Reset();
+            cards.Names = new[] { "潘朵拉的盒子", "全能龙魂", "质变：混沌" };
+            var held = new Frame { Phase = Phase.Chosen, Names = new[] { "灵巧" } };
+            Check(!follow(cards,held,1).Ready && follow(cards,held,1).Ready, "整套随机转换候选");
+            Check(!follow(shop,null,1).Ready && !follow(shop,null,1).Ready, "转换候选消失后数量相同不证明名单不变");
+            Check(!follow(shop,held,1).Ready && follow(shop,held,1).Ready, "完整旧名单双帧复核");
+            Check(follow(shop,null,1).Ready, "确认后可恢复连续计数");
+            Check(!follow(cards,held,1).Ready && follow(cards,held,1).Ready, "再次看到转换候选");
+            held.Names[0] = "珠光护手";
+            Check(!follow(shop,held,1).Ready && !follow(shop,held,1).Ready, "不能把出现过的盒子当作已选择证据");
+            Check(!follow(shop,null,1).Ready, "冲突后不能复用旧名单");
         }
     }
 }

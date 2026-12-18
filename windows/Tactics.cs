@@ -19,7 +19,31 @@ namespace HexAssistant {
             }
 
             switch (name) {
-                // 两种锻造器都不假定抽中指定属性，也不推断下一轮一定存在。
+                // 16.24 KIWI 的 DescriptionTra 直接引用这些词条。随机收益只比较适配范围。
+                case "家园卫士":
+                    return dive ? Score(75, 49, "接近后排更快，受伤后加速失效")
+                                : Score(62, 40, "受伤就失去加速，适合转场");
+                case "全能龙魂":
+                    return Score(81, 54, "随机龙魂补强，种类不固定");
+                case "潘朵拉的盒子":
+                    if (s.Chosen.Length == 0) return Score(58, 28, "尚无已选组合可转棱彩");
+                    if (Array.Exists(s.Chosen, n => GameData.Augments[n].Tier == "棱彩"))
+                        return Score(39, 17, "会换掉已有棱彩，打散组合");
+                    if (Array.TrueForAll(s.Chosen, n => GameData.Augments[n].Tier == "银色"))
+                        return Score(79, 29, "银色全换随机棱彩，原联动消失");
+                    return Score(62, 24, "全换随机棱彩，原联动消失");
+                case "质变：黄金阶":
+                    return flexible ? Score(73, 36, "升为随机金色，多种属性可用")
+                                    : Score(62, 30, "升为随机金色，难定向补强");
+                case "质变：棱彩阶":
+                    return flexible ? Score(78, 39, "升为随机棱彩，多种路线可用")
+                                    : Score(67, 32, "升为随机棱彩，难定向补强");
+                case "质变：混沌":
+                    return flexible ? Score(77, 34, "随机强化，多种路线能搭配")
+                                    : Score(61, 27, "随机强化可能打散构筑方向");
+                case "属性叠属性！":
+                    return flexible ? Score(77, 55, "锻造补多种属性，兼顾普攻技能")
+                                    : Score(68, 48, "锻造属性，可能出金色或棱彩");
                 case "属性！":
                     return flexible ? Score(68, 48, "普攻和技能都能用上多种属性")
                                     : Score(59, 42, "锻造属性随机，难定向补强");
@@ -45,11 +69,6 @@ namespace HexAssistant {
                     if (Array.IndexOf(hero.Roles, "tank") >= 0 || dive)
                         return Score(72, 48, "回城后用强化炮远距离切入");
                     return Score(53, 39, "强化炮落点要避开敌人近身");
-                // kiwi_quest_sneakerhead_tooltip 包括攻击、移动、施法、受控、减伤、技能伤害。
-                case "王中王，靴中靴":
-                    if (late) return Score(46, 33, "后期难做完多双鞋的任务");
-                    return flexible ? Score(78, 51, "近战普攻施法兼顾多项鞋子任务")
-                                    : Score(65, 42, "随机换鞋，受控和减伤任务耗时");
                 // kiwi_augment_totentanz_summoner_tooltip 写明参与击杀回位，失败直接阵亡。
                 case "死之舞":
                     return dive ? Score(84, 25, "切入参杀可回血回位，失败即死")

@@ -81,8 +81,6 @@ namespace HexAssistant {
                 case "热舞怪兽":
                     if (late) return Score(front ? 68 : 53, front ? 55 : 39, "拿得晚，参团叠生命机会少");
                     return front ? Score(89, 62, "贴身减速，参与击杀扩范围") : Score(69, 42, "需要靠近敌人才能持续减速");
-                case "复位":
-                    return dive ? Score(84, 57, "切入后再施放，爆炸并撤回") : Score(62, 41, "再施放会回原位，留意落点");
                 case "三重射击":
                     return caster || haste ? Score(85, 63, "正面消耗可多瞄准两名敌人") : Score(73, 49, "优先打多人，重复命中会减伤");
                 case "保持坚定":

@@ -132,6 +132,10 @@ namespace HexAssistant {
             bool conflict = expected < -1 || visibleOwnedCount < -1 || (expected >= 0 && count != expected);
             bool known = count >= minimumCount && !conflict && (!dual || visibleOwnedCount >= 0);
             bool complete = known && f.Phase != Phase.Chosen && Complete(f, count);
+            // 盒子可能整套替换，数量不变也不能沿用旧名单。出现过候选本身不证明选中。
+            if (follow && previous != null && previous.Phase == Phase.Cards &&
+                previous.Current.Names.Contains("潘朵拉的盒子") &&
+                (!complete || f.Phase != Phase.Cards || !f.Names.Contains("潘朵拉的盒子"))) Interrupt();
             bool stable = complete && previous != null && previousCount == count && Same(previous, result);
             previous = complete ? Copy(f, result.Player) : null;
             // 跟踪模式下即使面板静默或变化，连续两次可核实的数量也能防止轮次倒退。

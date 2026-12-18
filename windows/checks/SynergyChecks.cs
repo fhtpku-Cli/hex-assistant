@@ -22,8 +22,12 @@ namespace HexAssistant {
         public static void Run() {
             var lux = State("Lux");
             if (Synergy.Rate(null, "易损") != null || Synergy.Rate(State("未知英雄"), "易损") != null ||
-                Synergy.Rate(lux, "未知强化") != null || Synergy.Rate(lux, "鞭挞") != null || Synergy.Rate(lux, "全能龙魂") != null)
+                Synergy.Rate(lux, "未知强化") != null || Synergy.Rate(lux, "鞭挞") != null || Synergy.Rate(lux, "复位") != null || Synergy.Rate(lux, "王中王，靴中靴") != null)
                 throw new Exception("证据不足时应放弃评分");
+            var scaled = State("Rell");
+            scaled.Player.HighHealth = scaled.Player.HighPower = scaled.Player.HighHaste = true;
+            foreach (string n in new[] { "重量级打击手", "急急小子", "尤里卡", "超强大脑" })
+                Better(n,scaled,State("Rell"));
             var rell = State("Rell");
             rell.Chosen = new[] { "吞噬灵魂" };
             Better("面包和黄油", rell, State("Rell"));

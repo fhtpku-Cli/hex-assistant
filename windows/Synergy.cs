@@ -29,12 +29,16 @@ namespace HexAssistant {
             // kiwi_bigbrain_summary 明确法强提供护盾。不会从法强推断已选或护盾是否转好。
             if (name == "超强大脑" && s.Player.HighPower && !picks.Contains("魔法转物理"))
                 return Score(86, 79, "已有高法强，护盾吸收更多伤害");
+            if (name == "急急小子" && s.Player.HighHaste)
+                return Score(85, 77, "已有急速还能换移速");
+            if (name == "尤里卡" && s.Player.HighPower && !picks.Contains("魔法转物理"))
+                return Score(89, 80, "高法强换急速，技能更快转好");
             var gear = new HashSet<string>(StringComparer.Ordinal);
             foreach (int id in s.Player.Items) {
                 ItemInfo item;
                 if (GameData.Items.TryGetValue(id, out item)) gear.Add(item.Name);
             }
-            return new Build(hero, picks, gear, s.Player.Level).Evaluate(name)
+            return new Build(hero, picks, gear, s.Player).Evaluate(name)
                 ?? SkillEffects.Rate(s, name) ?? Tactics.Rate(s, name) ?? RareEffects.Rate(s, name);
         }
 
@@ -55,7 +59,8 @@ namespace HexAssistant {
             bool Has(params string[] names) { return picks.Overlaps(names); }
             bool Own(params string[] names) { return gear.Overlaps(names); }
 
-            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, int level) {
+            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player) {
+                int level = player.Level;
                 hero = h; picks = chosen; gear = items;
                 // 只估计叠层窗口，不以等级推断已选次数或实际层数。
                 late = level >= 15 || picks.Count >= 3;
@@ -78,7 +83,7 @@ namespace HexAssistant {
                 crit = Own("无尽之刃", "收集者", "幻影之舞", "疾射火炮", "多米尼克领主的致意", "狂热", "灵巧披风", "夺萃之镰", "卢安娜的飓风") || Has("关键暴击", "珠光护手", "双发快射", "易损", "暴击律动", "灵魂虹吸", "会心防御", "会心治疗", "珠光手镯", "双生火焰");
                 onHit = Own("纳什之牙", "破败王者之刃", "鬼索的狂暴之刃", "智慧末刃", "巨型九头蛇") || Has("火上浇油", "注魔", "重量级打击手", "点亮他们！", "秘术冲拳") || Is("KogMaw Kayle Kaisa Vayne MasterYi Varus Teemo");
                 burn = Own("兰德里的折磨", "黯炎火炬", "日炎圣盾", "璀璨回响") || Has("火上浇油", "炼狱导管");
-                health = Own("心之钢", "狂徒铠甲", "巨型九头蛇", "日炎圣盾", "璀璨回响") || Has("歌利亚巨人", "坦克引擎", "星界躯体", "吞噬灵魂") || Is("Chogath Sion DrMundo");
+                health = player.HighHealth || Own("心之钢", "狂徒铠甲", "巨型九头蛇", "日炎圣盾", "璀璨回响") || Has("歌利亚巨人", "坦克引擎", "星界躯体", "吞噬灵魂") || Is("Chogath Sion DrMundo");
                 mana = Own("女神之泪", "魔宗", "魔切", "大天使之杖", "炽天使之拥", "时光之杖", "永冬", "遗失的章节", "黯炎火炬") || Is("Ryze Kassadin Anivia Karthus Cassiopeia");
                 ultimate = Is("Amumu Annie Ashe Azir Brand FiddleSticks Galio Gangplank JarvanIV Jinx Karthus Kennen Lissandra Lux Malphite Maokai MissFortune Nami Neeko Orianna Ornn Rakan Rell Renata Sejuani Seraphine Shen Sona Soraka Varus Velkoz Vladimir MonkeyKing Xerath Zyra Zilean");
             }
