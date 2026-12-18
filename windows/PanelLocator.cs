@@ -11,6 +11,22 @@ namespace HexAssistant {
         [Flags]
         enum Role { None = 0, Panel = 1, Owned = 2 }
 
+        // 单行悬停底色可能形成独立矩形，只有完整覆盖一个店面标签且紧贴它时才归入该控件。
+        // 外框和六处笔画须先通过筛选，后续仍会识别并核对六个词。
+        static bool ShopChild(int[] pixels, int stride, List<Rectangle> matches, List<Role> roles, Rectangle box, Role role) {
+            if (role != Role.Owned) return false;
+            for (int i=0; i<matches.Count; i++) {
+                var shop=matches[i];
+                if (roles[i]!=Role.Panel || !ShopShape(shop.Size) || !shop.Contains(box)) continue;
+                foreach (var area in ShopControls(shop)) {
+                    if (!box.Contains(area)) continue;
+                    var limit=Rectangle.Inflate(area,Math.Max(2,area.Height/2),Math.Max(2,area.Height/3));
+                    if (limit.Contains(box) && ShopMarks(pixels,stride,shop)) return true;
+                }
+            }
+            return false;
+        }
+
         public static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned) {
             return Locate(canvas, out panel, out owned, false);
         }
@@ -47,7 +63,7 @@ namespace HexAssistant {
             foreach (var box in Rectangles(pixels, w, h)) {
                 if (Collect(shapes, box, canvas.Size)) continue;
                 Role role = acceptGrid && OwnedGrid.Possible(box) ? Role.Owned : Classify(pixels, w, box);
-                if (role == Role.None) continue;
+                if (role == Role.None || ShopChild(pixels,w,matches,roles,box,role)) continue;
                 if (matches.Count == (acceptGrid ? 3 : 2)) return false;
                 matches.Add(box);
                 roles.Add(role);
@@ -58,7 +74,7 @@ namespace HexAssistant {
                     Math.Abs(r.Bottom-box.Bottom)<=4 && Math.Abs(r.Right-box.Right)<=4)) continue;
                 if (Collect(shapes, box, canvas.Size)) continue;
                 Role role = acceptGrid && OwnedGrid.Possible(box) ? Role.Owned : Classify(pixels,w,box,true);
-                if (role == Role.None) continue;
+                if (role == Role.None || ShopChild(pixels,w,matches,roles,box,role)) continue;
                 if (matches.Count == (acceptGrid ? 3 : 2)) return false;
                 matches.Add(box);
                 roles.Add(role);

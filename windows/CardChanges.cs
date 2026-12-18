@@ -8,18 +8,20 @@ namespace HexAssistant {
     internal sealed class CardChanges {
         readonly Rectangle[] areas;
         readonly int[][] counts;
+        readonly bool relative;
 
-        internal CardChanges(Bitmap canvas, Rectangle[] regions, bool exactAreas = false) {
+        internal CardChanges(Bitmap canvas, Rectangle[] regions, bool exactAreas = false, bool relative = false) {
+            this.relative = relative;
             areas = new Rectangle[regions.Length];
             counts = new int[regions.Length][];
             for (int i = 0; i < areas.Length; i++) {
                 // 整块自绘面板也有刷新文字。分立卡只比较标题，不把下方装饰数字当次数。
                 areas[i] = exactAreas || regions.Length == 1 ? regions[i] : PanelLocator.TitleBand(regions[i]);
-                counts[i] = Project(canvas, areas[i]);
+                counts[i] = Project(canvas, areas[i], relative);
             }
         }
 
-        internal CardChanges Resample(Bitmap canvas) { return new CardChanges(canvas,areas,true); }
+        internal CardChanges Resample(Bitmap canvas) { return new CardChanges(canvas,areas,true,relative); }
 
         internal bool Differs(CardChanges next) {
             if (areas.Length != next.areas.Length) return true;
@@ -41,12 +43,26 @@ namespace HexAssistant {
         // 既有浅底深字也有深底浅字。只统计相邻像素的明显明暗变化，忽略缓慢渐变。
         static int Light(int p) { return ((p & 255) + ((p >> 7) & 510) + ((p >> 16) & 255)) >> 2; }
 
-        static int[] Project(Bitmap canvas, Rectangle area) {
+        static int[] Project(Bitmap canvas, Rectangle area, bool relative) {
             int w = area.Width, h = area.Height;
             int span = w+h, n = span*2;
             int[] counts = new int[n*2], row = new int[w];
             var data = canvas.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try {
+                int loose=26, strict=38;
+                if (relative) {
+                    // 店面文字在禁用和高亮时颜色会变，边缘阈值按该控件自身的明暗跨度缩放。
+                    int min=255, max=0;
+                    for (int y=0; y<h; y++) {
+                        Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,w);
+                        foreach (int pixel in row) {
+                            int light=Light(pixel);
+                            min=Math.Min(min,light); max=Math.Max(max,light);
+                        }
+                    }
+                    loose=Math.Max(8,(max-min)*11/100);
+                    strict=Math.Max(12,(max-min)*19/100);
+                }
                 for (int y = 0; y < h; y++) {
                     Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,w);
                     int left = Light(row[0]);
@@ -55,8 +71,8 @@ namespace HexAssistant {
                         int contrast = Math.Abs(left-tone);
                         // 分开累计变亮和变暗的边缘，避免相似数字的左右笔画相互抵消。
                         int side = left < tone ? 0 : span;
-                        if (contrast > 26) { counts[side+x]++; counts[side+w+y]++; }
-                        if (contrast > 38) { counts[n+side+x]++; counts[n+side+w+y]++; }
+                        if (contrast > loose) { counts[side+x]++; counts[side+w+y]++; }
+                        if (contrast > strict) { counts[n+side+x]++; counts[n+side+w+y]++; }
                         left = tone;
                     }
                 }

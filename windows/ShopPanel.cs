@@ -15,6 +15,13 @@ namespace HexAssistant {
                 (width*box.Width+540)/1080, (height*box.Height+387)/775);
         }
 
+        // 正式识别和提前撤回共用这六处。物品列表、价格、说明和搜索内容不参与比较。
+        internal static Rectangle[] ShopControls(Rectangle r) {
+            return new[]{ShopArea(r,25,15,180,37),ShopArea(r,240,15,180,37),
+                ShopArea(r,455,15,180,37),ShopArea(r,26,721,92,31),
+                ShopArea(r,138,721,92,31),ShopArea(r,775,445,180,32)};
+        }
+
         // 仅筛选可能的店面。必须另行核对所有操作的文字与位置。
         static bool ShopMarks(int[] p, int stride, Rectangle r) {
             if (!ShopShape(r.Size)) return false;
@@ -53,9 +60,7 @@ namespace HexAssistant {
         // 把分页、左下方两个按钮和右侧购买区放大到一张内存图，跳过物品和说明文字。
         Frame ReadShop(Bitmap image) {
             var r=new Rectangle(Point.Empty,image.Size);
-            var areas=new[]{PanelLocator.ShopArea(r,25,15,180,37),PanelLocator.ShopArea(r,240,15,180,37),
-                PanelLocator.ShopArea(r,455,15,180,37),PanelLocator.ShopArea(r,26,721,92,31),
-                PanelLocator.ShopArea(r,138,721,92,31),PanelLocator.ShopArea(r,775,445,180,32)};
+            var areas=PanelLocator.ShopControls(r);
             var labels=new string[6];
             using (var strip=new Bitmap(1260,216)) {
                 using (var g=Graphics.FromImage(strip)) {

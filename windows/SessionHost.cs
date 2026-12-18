@@ -174,7 +174,12 @@ namespace HexAssistant {
                                 var areas = result.Proof.IsEmpty ? new[]{result.Owned} : new[]{result.Owned,result.Proof};
                                 result.Records = new CardChanges(copy,areas,true);
                             }
-                            if (result.Panel.Phase == Phase.Cards) {
+                            if (result.Panel.Phase == Phase.Shop) {
+                                var shop = result.Panel.Anchors[0];
+                                // 分区店面只看固定文字。旧版三词样图整块都属于控件区。
+                                var controls = PanelLocator.ShopShape(shop.Size) ? PanelLocator.ShopControls(shop) : new[]{shop};
+                                result.Changes = new CardChanges(copy,controls,true,relative:controls.Length>1);
+                            } else if (result.Panel.Phase == Phase.Cards) {
                                 result.Changes = new CardChanges(copy,result.Regions);
                                 if (grid != null && grid.HasStates && result.IconKeys != null && result.Regions.Length > 1) {
                                     var marks = Array.ConvertAll(result.Regions,OwnedGrid.Marker);
