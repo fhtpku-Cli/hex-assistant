@@ -195,6 +195,7 @@ namespace HexAssistant {
             Check(run().Tips[0].Label == "可刷新", "并列时只可刷首槽也可保留其余同分项");
             f.Names[2] = n[5];
             Check(run().Tips.Length == 0, "已选与候选矛盾时隐藏");
+            PreviouslySeen();
             PoolDepth();
             Rapid(n);
             Ties(n);
@@ -239,6 +240,32 @@ namespace HexAssistant {
                 Check(choose(2),"优势随栏位移动");
                 values[4]=90; values[5]=89;
                 Check(OfferPlan.BySlot(s,pools,rate).Refresh=="暂不刷新","多个小幅提升不能突破最后一次门槛");
+            }
+        }
+
+        // 真实机制分和构造池。看过一张还没选的牌，不等于已知它不能再出现。
+        static void PreviouslySeen() {
+            foreach (int count in new[]{3,4})
+            foreach (bool separate in new[]{false,true}) {
+                var f=new Frame { Phase=Phase.Cards, Tier="金色",
+                    Names=new[]{"火上浇油","循环往复","坦克引擎","急速之追求"}.Take(count).ToArray(),
+                    Remaining=separate ? -1 : 1, CanReroll=Enumerable.Repeat(true,count).ToArray(),
+                    SlotRemaining=separate ? Enumerable.Repeat(1,count).ToArray() : null };
+                var s=new Snapshot { Phase=Phase.Cards, Ready=true, Current=f,
+                    Player=new Player { Champion="芮尔", Level=9 } };
+                Func<string[],Advice> run=pool=>separate ? OfferPlan.BySlot(s,Enumerable.Repeat(pool,count).ToArray())
+                    : OfferPlan.Cards(s,pool);
+                var mixed=new[]{"超强大脑","不动如山"};
+                f.Seen=f.Names;
+                Check(run(mixed).Refresh.Contains("不动如山"),"有未见目标时正常比较");
+                f.Seen=f.Names.Concat(new[]{"不动如山"}).ToArray();
+                var a=run(mixed);
+                Check(a.Refresh=="" && a.Tips.Length==count && a.Tips.Any(t=>t.Highlight) &&
+                    !a.Tips.Any(t=>t.Label=="可刷新"),"未证明旧牌能否再出现，不追旧牌也不据此判断低收益");
+                Check(run(new[]{"超强大脑",f.Names[0]}).Refresh==(separate ? "暂不刷新" : "留住最后一次刷新"),
+                    "当前在场的同名项不影响对其他结果的判断");
+                f.Seen=f.Names.Concat(new[]{"超强大脑"}).ToArray();
+                Check(run(mixed).Refresh.Contains("不动如山"),"有依据的未见提升仍可提示");
             }
         }
 

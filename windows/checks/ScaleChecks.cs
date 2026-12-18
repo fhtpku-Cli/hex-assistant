@@ -103,6 +103,46 @@ namespace HexAssistant {
             if (totals.Wrong!=0 || totals.Full!=400) throw new Exception("刷新读数不一致或完整读数减少");
         }
 
+        static void CounterPosition(RegionReader reader) {
+            int accepted=0, rejected=0;
+            foreach (int columns in new[]{3,4})
+            foreach (int px in new[]{12,16,24,32})
+            foreach (bool dark in new[]{true,false})
+            foreach (int left in new[]{0,2}) {
+                string names=Options+(columns==4 ? "|吞噬灵魂" : "");
+                string buttons=left==0 ? "已刷新|已刷新|已刷新" : "可刷新|已刷新|可刷新";
+                if (columns==4) buttons+="|已刷新";
+                for (int pos=0; pos<=4; pos++) {
+                    var rows=new System.Collections.Generic.List<string>{"选择强化",names,buttons};
+                    rows.Insert(Math.Min(pos,3),"剩余刷新"+left+"次");
+                    using (var b=RegionReaderChecks.Draw(columns*10*px,12*px,px,dark,rows.ToArray())) {
+                        if (pos==4) {
+                            var footer=new Rectangle(0,px*9,b.Width,px*3);
+                            using (var copy=b.Clone(footer,b.PixelFormat))
+                            using (var g=Graphics.FromImage(b)) {
+                                g.FillRectangle(dark?Brushes.MidnightBlue:Brushes.Ivory,footer);
+                                g.DrawImageUnscaled(copy,px*3,footer.Top);
+                            }
+                        }
+                        int count;
+                        var f=reader.Read(b,out count);
+                        string id=columns+"栏 "+px+"px 深底="+dark+" 余"+left+" 位置="+pos;
+                        if (count!=-1 || f.Phase!=Phase.Cards || string.Join("|",f.Names)!=names)
+                            throw new Exception("计数位置影响候选 "+id);
+                        if (pos==3) {
+                            if (f.Remaining!=left || f.CanReroll==null || !f.CanReroll.SequenceEqual(
+                                buttons.Split('|').Select(x=>x=="可刷新"))) throw new Exception("正常计数丢失 "+id);
+                            accepted++;
+                        } else {
+                            if (!Unknown(f)) throw new Exception("误用其他位置的计数 "+id);
+                            rejected++;
+                        }
+                    }
+                }
+            }
+            Console.WriteLine("共享次数位置 正常={0} 错位只保留选卡={1}",accepted,rejected);
+        }
+
         static void CoveredPrefixes(RegionReader reader) {
             int total=0;
             foreach (int px in new[]{12,14,16,18,20,24,32,40})
@@ -129,6 +169,7 @@ namespace HexAssistant {
 
         public static void Run() {
             var reader = new RegionReader();
+            CounterPosition(reader);
             CoveredPrefixes(reader);
             ReducedChecks.Run();
             SessionChecks.NarrowPanels();

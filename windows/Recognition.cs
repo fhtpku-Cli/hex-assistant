@@ -97,7 +97,7 @@ namespace HexAssistant {
             for (int i = 0; i < f.Anchors.Length; i++) f.Anchors[i].Offset(offset);
             // 避让整个面板，不能把贴条盖在按钮或说明上。
             if (f.Phase == Phase.Shop) f.Anchors = new[] { new Rectangle(offset, panel.Size) };
-            if (!badge.IsEmpty && f.Phase == Phase.Cards) {
+            if (f.Phase == Phase.Cards) {
                 for (int i = 0; i < f.Anchors.Length; i++) {
                     f.Anchors[i].Y = offset.Y;
                     f.Anchors[i].Height = panel.Height;

@@ -274,7 +274,9 @@ namespace HexAssistant {
             }
             int shared = -1;
             if (counters.Length != 0) {
-                if (counters.Length != 1 || Math.Abs(counters[0].X - center) >= gap / 2) return frame;
+                // 共用计数必须居中且位于整排卡名和所有按钮下方，避免把别处的次数归到这一排。
+                if (counters.Length != 1 || Math.Abs(counters[0].X - center) > Math.Max(2,height*.5) ||
+                    counters[0].Box.Top < row.Concat(controls).Max(l => l.Box.Bottom)) return frame;
                 shared = Count(counters[0].Text, "^(?:剩余刷新|刷新次数)[:：]?([0-9])次?$");
                 if (shared < 0) return frame;
             }

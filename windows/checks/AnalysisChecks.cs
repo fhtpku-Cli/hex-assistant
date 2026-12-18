@@ -98,6 +98,58 @@ namespace HexAssistant {
             }
         }
 
+        static void SharedFooter() {
+            var client=new Size(1920,1080);
+            using (var owned=RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+            foreach (int columns in new[]{3,4})
+            foreach (int top in new[]{90,680}) {
+                var engine=new Analysis();
+                string names="火上浇油|循环往复|坦克引擎"+(columns==4?"|吞噬灵魂":"");
+                string buttons="可刷新|已刷新|可刷新"+(columns==4?"|可刷新":"");
+                string[] pool={"不动如山"};
+                long t=0;
+                foreach (bool valid in new[]{true,false,true}) {
+                    const string footer="剩余刷新2次";
+                    using (var b=RegionReaderChecks.Draw(columns*320,384,32,false,"选择强化",names,
+                        valid?buttons:footer,valid?footer:buttons)) {
+                        var bounds=new Rectangle(new Point(200,top),b.Size);
+                        Placement layout=null;
+                        Func<Advice> next=()=>engine.Read(Sample("芮尔"),"共享次数",t+=100,client,1f,b,
+                            bounds.Location,owned,pool,out layout);
+                        Check(next().Tips.Length==0,"次数错位或恢复时不保留旧建议");
+                        var a=next();
+                        Check(a.Tips.Length==columns && a.Tips.Any(tip=>tip.Highlight) &&
+                            a.Tips.Any(tip=>tip.Label=="可刷新")==valid && !layout.Summary.IsEmpty==valid &&
+                            (valid ? a.Refresh.Contains("不动如山，余2次") : a.Refresh==""),"刷新和选卡分开确认");
+                        Check(!layout.Strips.Any(strip=>strip.IntersectsWith(bounds)) &&
+                            !layout.Summary.IntersectsWith(bounds),"局部贴条遮挡标题或次数");
+                    }
+                }
+            }
+        }
+
+        static void ReturningTarget() {
+            var engine=new Analysis();
+            Placement layout=null;
+            long time=0;
+            using (var zero=RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+            using (var before=RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|不动如山|坦克引擎",
+                "可刷新|可刷新|可刷新","剩余刷新2次"))
+            using (var after=RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|循环往复|坦克引擎",
+                "可刷新|已刷新|可刷新","剩余刷新1次")) {
+                Func<Bitmap,string[],Advice> read=(panel,pool)=>engine.Read(Sample("芮尔"),"已见",time+=100,
+                    new Size(1920,1080),1f,panel,new Point(200,90),zero,pool,out layout);
+                var mixed=new[]{"不动如山","超强大脑"};
+                Check(read(before,mixed).Tips.Length==0 && read(before,mixed).Tips.Length==3 &&
+                    read(after,mixed).Tips.Length==0,"刷新时重新确认候选");
+                var a=read(after,mixed);
+                Check(a.Tips.Length==3 && a.Refresh=="" && layout.Summary.IsEmpty,"旧目标是否再出现不明，只留选卡");
+                Check(read(after,new[]{"超强大脑"}).Refresh=="留住最后一次刷新" && !layout.Summary.IsEmpty,
+                    "明确只有低收益结果时保留次数");
+                Check(read(after,mixed).Refresh=="" && layout.Summary.IsEmpty,"目标池再次变化时撤下过时摘要");
+            }
+        }
+
         static void RapidRefresh() {
             var engine = new Analysis();
             var player = Sample("芮尔");
@@ -163,6 +215,8 @@ namespace HexAssistant {
             Matrix(false); Matrix(true);
             AttributeChanges();
             ManaRefresh();
+            SharedFooter();
+            ReturningTarget();
             PoolTradeoffs();
             RapidRefresh();
             Check(GameData.Heroes["芮尔"] == GameData.Heroes["镕铁少女"] && GameData.Heroes["Kaisa"].Name == "卡莎", "中文称号和代号");

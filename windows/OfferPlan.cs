@@ -127,7 +127,12 @@ namespace HexAssistant {
                 int lowest = 101;
                 foreach (var name in candidates) {
                     // 保守排除已见项不能证明它不会再次出现，也不能提高该栏的最低收益。
-                    if (name != null && excluded.Contains(name)) { known=false; continue; }
+                    if (name != null && excluded.Contains(name)) {
+                        known=false;
+                        // 已经离场且未选的候选可能再次出现，不能用剩下的弱项得出“不刷”。
+                        if (!names.Contains(name) && !s.Chosen.Contains(name)) complete=false;
+                        continue;
+                    }
                     AugInfo info;
                     if (String.IsNullOrWhiteSpace(name) || !GameData.Augments.TryGetValue(name, out info) || info.Tier != tier) {
                         known = complete = false;
