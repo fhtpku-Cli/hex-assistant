@@ -179,9 +179,51 @@ namespace HexAssistant {
             Check(run().Tips[0].Label == "可刷新", "并列时只可刷首槽也可保留其余同分项");
             f.Names[2] = n[5];
             Check(run().Tips.Length == 0, "已选与候选矛盾时隐藏");
+            PoolDepth();
             Rapid(n);
             Ties(n);
             Slots(n, silver);
+        }
+
+        // 同一上限和机会成本，另一种结果也能改善构筑的栏位更值得考虑。
+        static void PoolDepth() {
+            var n=GameData.Augments.Keys.Where(k=>GameData.Augments[k].Tier=="金色")
+                .OrderBy(k=>k,StringComparer.Ordinal).Take(9).ToArray();
+            foreach (int count in new[]{3,4}) {
+                var f=new Frame { Phase=Phase.Cards, Names=n.Take(count).ToArray(),
+                    CanReroll=Enumerable.Range(0,count).Select(i=>i==1 || i==2).ToArray(),
+                    SlotRemaining=Enumerable.Repeat(1,count).ToArray() };
+                var s=new Snapshot { Phase=Phase.Cards, Ready=true, Current=f,
+                    Player=new Player { Champion="芮尔", Level=9 } };
+                var values=new[]{76,40,35,30,95,92,20,96,0};
+                Func<Snapshot,string,Rating> rate=(state,name)=>name==n[8] ? null : Score(values[Array.IndexOf(n,name)],40);
+                var pools=new string[count][];
+                pools[1]=new[]{n[4],n[5]};
+                pools[2]=new[]{n[4],n[6]};
+                Func<int,bool> choose=i=>{
+                    var a=OfferPlan.BySlot(s,pools,rate);
+                    return a.Tips[0].Highlight && a.Tips[i].Label=="可刷新" && a.Refresh.Contains(n[4]);
+                };
+                Check(choose(1),"同样能刷到最高目标，优先另一结果也过门槛的栏");
+                pools[1]=new[]{n[5],n[5],n[4]};
+                Check(choose(1),"打乱顺序、重复目标不能改变结果");
+                pools[2]=new[]{n[4],n[7],n[6]};
+                Check(OfferPlan.BySlot(s,pools,rate).Refresh.Contains(n[7]),"上限有差距时仍优先高上限");
+                pools[2]=new[]{n[4],n[6]};
+                foreach (var uncertain in new[]{n[8],"不在目录",null,n[0]}) {
+                    pools[1]=new[]{n[4],n[5],uncertain};
+                    Check(choose(2),"缺评分或不适用条目不能帮助取得整池优势");
+                }
+                f.Seen=new[]{n[6]};
+                pools[1]=new[]{n[4],n[5]};
+                Check(choose(1),"剔除已见弱项不能制造整池优势");
+                f.Seen=new string[0];
+                pools[1]=new[]{n[4],n[6]};
+                pools[2]=new[]{n[4],n[5]};
+                Check(choose(2),"优势随栏位移动");
+                values[4]=90; values[5]=89;
+                Check(OfferPlan.BySlot(s,pools,rate).Refresh=="暂不刷新","多个小幅提升不能突破最后一次门槛");
+            }
         }
 
         static void Ties(string[] n) {
@@ -225,7 +267,15 @@ namespace HexAssistant {
             Check(OfferPlan.Cards(s,pools[0],rate).Tips[0].Label == "可刷新", "共享次数也不重复扣等价项损失");
             scores[1] = Score(70,49);
             f.CanReroll = new[] {false,true,false};
-            Check(OfferPlan.Cards(s,pools[0],rate).Refresh == "留住最后一次刷新", "保底不等时保留备选成本");
+            Check(OfferPlan.Cards(s,pools[0],rate).Tips[1].Label == "可刷新", "同上限且留下更高保底时不重复扣分");
+            scores[0]=Score(70,50);
+            scores[1]=Score(69,51);
+            Check(OfferPlan.Cards(s,pools[0],rate).Refresh == "留住最后一次刷新", "留下的高上限项保底更低，仍计备选损失");
+            scores[2]=Score(50,60);
+            Check(OfferPlan.Cards(s,pools[0],rate).Refresh == "留住最后一次刷新", "上限和保底分属不同卡不能合并");
+            scores[1]=Score(69,49);
+            Check(OfferPlan.Cards(s,pools[0],rate).Tips[1].Label == "可刷新", "保留一张两项更强的卡");
+            scores[2]=Score(50,40);
             scores[1] = Score(70,50);
             scores[3] = scores[4] = Score(96,80);
             f.Remaining = -1;

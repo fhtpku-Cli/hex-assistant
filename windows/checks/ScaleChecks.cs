@@ -72,8 +72,40 @@ namespace HexAssistant {
             return Silent(f, count) || (allowNames && Cards(f, count, Options, image.Size) && Unknown(f));
         }
 
+        // 先画文字再整体缩放，和直接使用小字号的栅格结果不同。只核对自绘文字控件。
+        static void Counters(RegionReader reader, bool resize) {
+            var totals=new Counts();
+            foreach (int px in new[]{12,14,16,18,20,24,28,32,40,48})
+            foreach (bool dark in new[]{true,false})
+            foreach (bool bySlot in new[]{true,false})
+            for (int i=0;i<10;i++) {
+                var values=new[]{i,(i+1)%10,(i+2)%10};
+                var active=bySlot ? values.Select(v=>v>0).ToArray() : new[]{i>0,false,i>0};
+                string row=bySlot ? string.Join("|",values.Select(v=>"刷新"+v+"次")) :
+                    i==0 ? "已刷新|不可刷新|不可刷新" : "可刷新|不可刷新|可刷新";
+                using (var original=RegionReaderChecks.Draw(px*30,px*12,px,dark,"选择强化",Options,row,bySlot ? "" : "剩余刷新"+i+"次"))
+                using (var scaled=resize ? new Bitmap(original,original.Width*5/6,original.Height*5/6) : null) {
+                    var image=scaled ?? original;
+                    int count;
+                    var f=reader.Read(image,out count);
+                    if (Silent(f,count)) { totals.Add(Result.Missed); continue; }
+                    if (!Cards(f,count,Options,image.Size)) { totals.Add(Result.Wrong); continue; }
+                    if (Unknown(f)) { totals.Add(Result.Partial); continue; }
+                    bool ok=f.CanReroll!=null && f.CanReroll.SequenceEqual(active) && (bySlot
+                        ? f.Remaining==-1 && f.SlotRemaining!=null && f.SlotRemaining.SequenceEqual(values) &&
+                            f.Golden!=null && f.Golden.SequenceEqual(new bool[3])
+                        : f.Remaining==i && f.SlotRemaining==null && f.Golden==null);
+                    totals.Add(ok ? Result.Full : Result.Wrong);
+                    if (!ok) Console.WriteLine("读数不一致 px={0} 深色={1} 分栏={2} 第一项={3}",px,dark,bySlot,i);
+                }
+            }
+            Console.WriteLine("刷新读数 {0} {1}",resize ? "缩为5/6" : "原始",totals);
+            if (totals.Wrong!=0 || totals.Full<(resize ? 245 : 400)) throw new Exception("刷新读数不一致或完整读数减少");
+        }
+
         public static void Run() {
             var reader = new RegionReader();
+            Counters(reader,false); Counters(reader,true);
             var total = new Counts();
             var zero = new Counts();
             int negatives = 0, falsePositives = 0, emptyGroups = 0;

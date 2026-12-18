@@ -71,6 +71,33 @@ namespace HexAssistant {
             Check(without.Tips.Length == 3 && without.Refresh == "" && layout.Summary.IsEmpty, "逐槽合法池消失不回用共享池或旧池");
         }
 
+        // 系统 OCR + 真实机制评分。候选、逐槽余额和可选池仍由测试构造。
+        static void PoolTradeoffs() {
+            using (var owned=RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+            foreach (bool equal in new[]{false,true}) {
+                var engine=new Analysis();
+                string names=equal ? "循环往复|坦克引擎|火上浇油" : "活力焕发|火上浇油|神射法师";
+                string controls=equal ? "刷新0次|刷新1次|刷新0次" : "刷新0次|刷新1次|刷新1次";
+                using (var panel=RegionReaderChecks.Draw(960,380,32,false,"选择强化",names,controls,"")) {
+                    var pools=equal ? new string[][]{null,new[]{"不动如山"},null} :
+                        new string[][]{null,new[]{"不动如山","高压锅"},new[]{"不动如山","超强大脑"}};
+                    long t=0;
+                    Placement layout=null;
+                    Func<Advice> next=()=>engine.Read(Sample("芮尔"),"逐栏取舍",t+=100,new Size(1920,1080),1,
+                        panel,new Point(160,90),owned,null,out layout,s=>pools);
+                    Check(next().Tips.Length==0,"逐栏取舍等待第二帧");
+                    var a=next();
+                    Check(a.Tips.Length==3 && a.Tips[0].Highlight && a.Tips[1].Label=="可刷新" &&
+                        a.Refresh=="中栏刷新找不动如山，余1次" && !layout.Summary.IsEmpty,
+                        equal ? "保留同上限更高保底的循环往复" : "中栏还能找到高压锅");
+                    if (!equal) {
+                        Array.Reverse(pools,1,2);
+                        Check(next().Refresh=="右栏刷新找不动如山，余1次","重新读取候选池，不沿用中栏");
+                    }
+                }
+            }
+        }
+
         static void RapidRefresh() {
             var engine = new Analysis();
             var player = Sample("芮尔");
@@ -118,6 +145,7 @@ namespace HexAssistant {
         public static void Run() {
             Matrix(false); Matrix(true);
             AttributeChanges();
+            PoolTradeoffs();
             RapidRefresh();
             Check(GameData.Heroes["芮尔"] == GameData.Heroes["镕铁少女"] && GameData.Heroes["Kaisa"].Name == "卡莎", "中文称号和代号");
             Check(GameData.Augments["吞噬灵魂"].Id == 1375 && GameData.Augments["火上浇油"].Id == 1036 &&

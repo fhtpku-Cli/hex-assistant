@@ -91,7 +91,7 @@ namespace HexAssistant {
 
             // 评分可以跨槽复用，入池资格不可以。只考虑下一次操作，保留所有推荐项。
             var cache = new Dictionary<string, Rating>();
-            int swap = -1, bestGain = -1, bestFloor = -1;
+            int swap = -1, bestGain = -1, bestCushion = -1;
             string target = null;
             int replacement = -1;
             bool complete = true, considered = false;
@@ -116,42 +116,59 @@ namespace HexAssistant {
                 int retainedFloor = slots.Where(j => j != i).Max(j => scores[j].Floor);
                 int lostFloor = Math.Max(0, scores[i].Floor - retainedFloor);
                 int gap = scores[best].Value - scores[i].Value;
-                // 另一栏能完整保留同等上限与保底时，丢掉该栏没有额外损失。次数成本仍单独计算。
-                bool duplicate = slots.Any(j => j != i && scores[j].Value == scores[i].Value &&
-                    scores[j].Floor == scores[i].Floor);
-                int cost = duplicate ? 0 : lostFloor + Math.Max(0, 10 - gap);
+                // 同一张留下的牌必须同时保住上限与保底。不能把两张不同牌的优势拼起来。
+                bool covered = slots.Any(j => j != i && scores[j].Value >= scores[i].Value &&
+                    scores[j].Floor >= scores[i].Floor);
+                int cost = covered ? 0 : lostFloor + Math.Max(0, 10 - gap);
                 int margin = left(i) == 1 ? 15 : left(i) == 2 ? 10 : 7;
-                bool scored = false;
+                bool scored = false, known = true;
+                int required = Math.Max(70,scores[best].Value + margin + cost);
+                string local = null;
+                int lowest = 101;
                 foreach (var name in candidates) {
-                    if (name != null && excluded.Contains(name)) continue;
+                    // 保守排除已见项不能证明它不会再次出现，也不能提高该栏的最低收益。
+                    if (name != null && excluded.Contains(name)) { known=false; continue; }
                     AugInfo info;
                     if (String.IsNullOrWhiteSpace(name) || !GameData.Augments.TryGetValue(name, out info) || info.Tier != tier) {
-                        complete = false;
+                        known = complete = false;
                         continue;
                     }
                     Rating candidate;
                     if (!cache.TryGetValue(name, out candidate)) cache[name] = candidate = rate(s, name);
-                    if (!Valid(candidate)) { complete = false; continue; }
+                    if (!Valid(candidate)) { known = complete = false; continue; }
                     scored = true;
-                    // 分差只用于比较，不能推断抽取概率。
-                    int gain = candidate.Value - scores[best].Value - margin - cost;
-                    if (candidate.Value < 70 || gain < 0 || gain < bestGain) continue;
-                    if (gain == bestGain) {
-                        int order = candidate.Floor.CompareTo(bestFloor);
-                        if (order == 0) order = scores[swap].Value.CompareTo(scores[i].Value);
-                        if (order == 0) order = tips[swap].Highlight.CompareTo(tips[i].Highlight);
-                        if (order == 0) order = String.CompareOrdinal(target, name);
-                        if (order == 0) order = String.CompareOrdinal(names[swap], names[i]);
+                    lowest = Math.Min(lowest,candidate.Value);
+                    if (candidate.Value < required) continue;
+                    if (local != null) {
+                        int order = candidate.Value.CompareTo(cache[local].Value);
+                        if (order == 0) order = candidate.Floor.CompareTo(cache[local].Floor);
+                        if (order == 0) order = String.CompareOrdinal(local,name);
                         if (order <= 0) continue;
                     }
-                    replacement = keep;
-                    swap = i;
-                    bestGain = gain;
-                    bestFloor = candidate.Floor;
-                    target = name;
+                    local = name;
                 }
                 considered |= scored;
                 complete &= scored;
+                if (local == null) continue;
+                // 上限和目标保底相同才比较整栏。只认可每种结果都能达到本次门槛的优势。
+                // 不计票、不平均，不从目标数量推断概率。
+                int cushion = known && lowest >= required ? lowest-required : -1;
+                int gain = cache[local].Value - scores[best].Value - margin - cost;
+                if (swap >= 0) {
+                    int order = gain.CompareTo(bestGain);
+                    if (order == 0) order = cache[local].Floor.CompareTo(cache[target].Floor);
+                    if (order == 0) order = cushion.CompareTo(bestCushion);
+                    if (order == 0) order = scores[swap].Value.CompareTo(scores[i].Value);
+                    if (order == 0) order = tips[swap].Highlight.CompareTo(tips[i].Highlight);
+                    if (order == 0) order = String.CompareOrdinal(target, local);
+                    if (order == 0) order = String.CompareOrdinal(names[swap], names[i]);
+                    if (order <= 0) continue;
+                }
+                replacement = keep;
+                swap = i;
+                bestGain = gain;
+                bestCushion = cushion;
+                target = local;
             }
             if (swap >= 0) {
                 if (replacement >= 0) {
