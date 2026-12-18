@@ -64,7 +64,13 @@ namespace HexAssistant {
                 return true;
             }
 
-            // 先按机制给出优先级，再以配方进度调整。每个基础件加 6、中间件加 16，最多加 32。
+            // 直接配方需要逐个消耗，两个相同的材料不能由同一格代替。
+            bool ReadyToCombine(ItemInfo item) {
+                var slots = new List<int>(p.Items);
+                return item.From.Length >= 2 && item.From.All(id => slots.Remove(id));
+            }
+
+            // 基础件加 6、中间件加 16，未凑齐时最多加 32。齐全时再计一次合成释放格子的价值。
             // 这些分数只比较当前可行路线，不是胜率或金币估计。
             void Offer(int id, int priority, string why) {
                 bool flame = id == 3068 || id == 6664;
@@ -79,9 +85,11 @@ namespace HexAssistant {
                 var bag = new List<int>(p.Items);
                 int progress = 0;
                 if (!Match(item.Id, bag, new HashSet<int>(), ref progress) || bag.Count >= 6) return;
-                int score = priority + Math.Min(progress, 32);
+                bool complete = ReadyToCombine(item);
+                int score = priority + (complete ? Math.Min(48, progress) + 16 : Math.Min(progress, 32));
                 if (score <= best) return;
                 best = score;
+                if (complete && why.Length <= 16) why = "材料已齐，" + why;
                 tip = new Tip { Label = "下一件成装", Title = item.Name, Reason = why, Highlight = true };
             }
 
@@ -89,15 +97,17 @@ namespace HexAssistant {
                 string role = hero.Roles[0];
                 bool tearAD = Is("Ezreal", "Jayce", "Smolder");
                 bool tearAP = Is("Ryze", "Anivia", "Cassiopeia", "Kassadin");
-                bool magic = Pick("物理转魔法") || Has(3802, 6655, 3003, 3040, 4645, 3089, 3135);
+                bool convertsMana = Pick("没法力，没问题");
+                bool magic = convertsMana || Pick("物理转魔法") || Has(3802, 6655, 3003, 3040, 4645, 3089, 3135);
+                bool kaisaMage = Is("Kaisa") && (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师"));
                 bool onHit = Pick("伤不过三", "双刀流", "虚幻武器", "火上浇油", "灵巧", "踢踏舞", "战争交响乐") ||
                              Has(3124, 3153, 3115, 6672);
                 if (Pick("艾卡西亚的陷落") && !Has(223069)) {
                     Offer(3068, 155, "任务要日炎和璀璨回响，补日炎");
                     Offer(6664, 154, "任务要两件献祭装，补璀璨回响");
                 }
-                if (Has(3070)) {
-                    if (magic && Is("Kaisa", "Varus", "KogMaw", "Ezreal")) Offer(3003, 115, "把泪的法力转成法强");
+                if (Has(3070) && !convertsMana) {
+                    if (kaisaMage || (magic && Is("Varus", "KogMaw", "Ezreal"))) Offer(3003, 115, "把泪的法力转成法强");
                     else if (tearAD || Is("Kaisa", "Varus", "Corki", "MissFortune", "Ashe")) Offer(3004, 115, "把泪的法力转成攻击力");
                     if (tearAP || (role == "mage" && !Is("Vladimir", "Kennen"))) Offer(3003, 115, "把泪的法力转成法强");
                     if (Is("Rell", "Leona", "Nautilus", "Maokai", "Amumu", "Sejuani", "Taric")) Offer(3119, 115, "泪叠满进化后，控人能拿盾");
@@ -106,8 +116,8 @@ namespace HexAssistant {
 
                 if (Is("Rell", "Taric", "Rakan", "Braum", "Thresh") || role == "tank") Tank();
                 else if (Is("Kaisa")) {
-                    if (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师")) {
-                        Offer(6655, 94, "补法强和法力，强化远程W消耗");
+                    if (kaisaMage) {
+                        Offer(6655, 94, convertsMana ? "装备法力转法强，强化远程W消耗" : "补法强和法力，强化远程W消耗");
                         if (!Pick("纯粹主义者 - 术师")) Offer(3115, 91, "法强强化W，攻速加快叠电浆");
                         Mage();
                     }
@@ -174,7 +184,7 @@ namespace HexAssistant {
                 if (attack && !Pick("纯粹主义者 - 术师")) Offer(3115, 96, "法强转成普攻伤害，攻速加快输出");
                 if (sustained) Offer(6653, 91, "持续命中续上灼烧，补生命值");
                 if (mana && !Has(3003, 3040, 3004, 3042, 2503, 3118, 6657))
-                    Offer(6655, 80, "补法力，技能命中追加爆发");
+                    Offer(6655, 80, Pick("没法力，没问题") ? "装备法力转法强，技能命中追加爆发" : "补法力，技能命中追加爆发");
                 Offer(4645, 74, "补法穿，强化低血量目标收割");
                 Offer(3089, 68, "提高总法强，放大技能伤害");
                 Offer(3135, p.Level >= 15 ? 78 : 60, "补百分比法穿，提高魔法伤害");

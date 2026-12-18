@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 namespace HexAssistant {
     // 仅接受调用方传入的局部位图。锚点在图内，调用方负责加回裁剪偏移。
     // 以下简中标签、相对位置均为离线输入假设，不能据此推断实局存在相同文本或按钮。
-    public sealed class RegionReader {
+    public sealed partial class RegionReader {
         // 系统内置 csc 无法将分散的 WinMetadata 与 GAC 引用的 Windows.winmd 统一。
         // 只在初始化时解析 WinRT 接口；语言包缺失时保持静默。
         private readonly object engine, bgra, ignore;
@@ -113,12 +113,14 @@ namespace HexAssistant {
             try {
                 if (engine == null || image == null || image.Width > 4096 || image.Height > 4096) return new Frame();
                 int width = image.Width, height = image.Height;
-                // 两次放大也只是同一帧，不能代替跨帧确认。完整命中不放大，不修猜测错字。
+                // 同一帧最多重采样两次。大图先缩到系统识别器常见的字号范围。
                 var raw = Parse(image, out visibleOwnedCount);
-                if (width > 900 || height > 480 || width < 100 || height < 26) return raw;
+                if (width < 100 || height < 26) return raw;
+                bool large = width > 900 || height > 480;
                 for (int pass = 0; pass < 2; pass++) {
                     if (raw.Phase != Phase.Quiet && (raw.Phase != Phase.Cards || raw.CanReroll != null)) break;
-                    double scale = pass == 0 ? 2.0 : Math.Min(4.0, Math.Min(1080.0/width,540.0/height));
+                    double scale = large ? (pass == 0 ? .75 : .5)
+                        : pass == 0 ? 2.0 : Math.Min(4.0, Math.Min(1080.0/width,540.0/height));
                     int w = (int)Math.Round(width*scale), h = (int)Math.Round(height*scale);
                     using (var copy = new Bitmap(w,h)) {
                         using (var g = Graphics.FromImage(copy)) {
@@ -144,6 +146,18 @@ namespace HexAssistant {
                         raw = next;
                     }
                 }
+                if (!large && (raw.Phase == Phase.Quiet || (raw.Phase == Phase.Cards && raw.CanReroll == null))) {
+                    var labels = RecoverLabels(image);
+                    if (labels != null) {
+                        int count;
+                        var recovered = Parse(image, labels, out count);
+                        if (raw.Phase == Phase.Quiet) { visibleOwnedCount = count; return recovered; }
+                        if (recovered.Phase != Phase.Quiet && (recovered.Phase != Phase.Cards ||
+                            !recovered.Names.SequenceEqual(raw.Names))) return new Frame();
+                        if (recovered.CanReroll != null && (raw.Remaining < 0 || recovered.Remaining == raw.Remaining))
+                            return recovered;
+                    }
+                }
                 return raw;
             } catch (Exception) {
                 // 无语言包、图像无效或系统 OCR 不可用时，不保留上次结果。
@@ -153,8 +167,11 @@ namespace HexAssistant {
         }
 
         Frame Parse(Bitmap image, out int visibleOwnedCount) {
+            return Parse(image, Recognize(image), out visibleOwnedCount);
+        }
+
+        Frame Parse(Bitmap image, List<Label> labels, out int visibleOwnedCount) {
             visibleOwnedCount = -1;
-            var labels = Recognize(image);
             var names = labels.Where(l => GameData.Augments.ContainsKey(l.Text)).ToArray();
             var owned = labels.Where(l => l.Text.StartsWith("已选") || l.Text.StartsWith("已获得")).ToArray();
             var choice = labels.Where(l => Regex.IsMatch(l.Text, "^选择(一个)?(海克斯|强化)(符文)?$")).ToArray();

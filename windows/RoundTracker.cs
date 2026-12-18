@@ -11,7 +11,8 @@ namespace HexAssistant {
         private string session, champion;
         private Snapshot previous;
         private string[] previousOwned;
-        private int previousCount, minimumCount;
+        private int previousCount = -1, minimumCount;
+        private bool following;
         private readonly List<string> seen = new List<string>();
         // 冲突后仅用旧记录检查包含关系，不把旧记录交给推荐层。
         private string[] confirmed = new string[0];
@@ -21,14 +22,15 @@ namespace HexAssistant {
         public void Interrupt() {
             previous = null;
             previousOwned = null;
+            previousCount = -1;
             paused = true;
         }
 
         public void Reset() {
             last = -1;
             session = champion = null;
-            previous = null;
-            previousOwned = null;
+            Interrupt();
+            following = false;
             minimumCount = 0;
             confirmed = new string[0];
             paused = false;
@@ -90,19 +92,32 @@ namespace HexAssistant {
             return Sample(panel, owned, player, visibleOwnedCount, timestampMs, true);
         }
 
-        private Snapshot Sample(Frame frame, Frame owned, Player player, int visibleOwnedCount, long timestampMs, bool dual) {
+        // 仅在独立数量可核实时用 null 表示本帧只有数量。非空的残缺名单仍是冲突。
+        public Snapshot Follow(Frame panel, Frame owned, Player player, int visibleOwnedCount, long timestampMs) {
+            return Sample(panel, owned, player, visibleOwnedCount, timestampMs, true, true);
+        }
+
+        private Snapshot Sample(Frame frame, Frame owned, Player player, int visibleOwnedCount, long timestampMs,
+                                bool dual, bool follow = false) {
+            // 不跨模式拼两帧，也不把单区模拟赛程当作独立数量证据。
+            if (following != follow) Interrupt();
             if (frame == null || player == null || String.IsNullOrWhiteSpace(player.Session)
                 || String.IsNullOrWhiteSpace(player.Champion)) {
                 Interrupt();
                 return new Snapshot();
             }
             if (timestampMs <= last) {
-                previous = null;
-                previousOwned = null;
+                if (follow) Interrupt();
+                else {
+                    previous = null;
+                    previousOwned = null;
+                }
                 return new Snapshot();
             }
             if (session != player.Session || champion != player.Champion) Reset();
             else if (last >= 0 && timestampMs - last > MaxGapMs) Interrupt();
+            if (follow && !following) paused = true;
+            following = follow;
             last = timestampMs;
             session = player.Session;
             champion = player.Champion;
@@ -116,18 +131,27 @@ namespace HexAssistant {
             bool complete = known && f.Phase != Phase.Chosen && Complete(f, count);
             bool stable = complete && previous != null && previousCount == count && Same(previous, result);
             previous = complete ? Copy(f, result.Player) : null;
-            previousCount = count;
-
-            // 面板和独立数量已稳定时，缺失的名单不能使后续读数退回较早轮次。
-            if (stable) minimumCount = count;
+            // 跟踪模式下即使面板静默或变化，连续两次可核实的数量也能防止轮次倒退。
+            if (stable || (follow && known && previousCount == count)) minimumCount = count;
+            previousCount = known ? count : -1;
             if (conflict || (count >= 0 && count != confirmed.Length)) paused = true;
-            if (dual || owned != null) {
+            bool checkOverlap = follow && complete && f.Phase == Phase.Cards;
+            if (follow && known && owned == null && count == 0) {
+                // 明确的零本身就是完整空名单，仍须连续两帧。
+                owned = new Frame { Phase = Phase.Chosen };
+            }
+            if (follow && owned == null) {
+                previousOwned = null;
+                if (!known || (checkOverlap && f.Names.Intersect(confirmed).Any())) paused = true;
+            } else if (dual || owned != null) {
                 var record = known && owned != null && owned.Phase == Phase.Chosen && owned.Names != null
                     ? Copy(owned, player).Current : null;
-                bool valid = record != null && Complete(record, count) && !confirmed.Except(record.Names).Any();
+                bool valid = record != null && Complete(record, count) && !confirmed.Except(record.Names).Any()
+                    && !(checkOverlap && f.Names.Intersect(record.Names).Any());
                 bool matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
                 previousOwned = valid ? record.Names : null;
-                paused = !matched;
+                bool unchanged = follow && valid && count == confirmed.Length && confirmed.SequenceEqual(record.Names);
+                paused = !matched && (paused || !unchanged);
                 if (matched) {
                     if (count != confirmed.Length) seen.Clear();
                     confirmed = record.Names;

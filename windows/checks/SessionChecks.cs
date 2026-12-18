@@ -1,0 +1,186 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace HexAssistant {
+    internal static class SessionChecks {
+        static void Check(bool ok, string msg) {
+            if (!ok) throw new InvalidOperationException("连续画布：" + msg);
+        }
+
+        static Bitmap Compose(Size client, Bitmap panel, Bitmap owned) {
+            var canvas = new Bitmap(client.Width, client.Height);
+            using (var g = Graphics.FromImage(canvas)) {
+                g.Clear(Color.SlateGray);
+                if (panel != null) g.DrawImageUnscaled(panel, (client.Width - panel.Width) / 2, 20);
+                g.DrawImageUnscaled(owned, 25, client.Height - owned.Height - 8);
+            }
+            return canvas;
+        }
+
+        static void Drain(SessionHost host) {
+            var timeout = Stopwatch.StartNew();
+            while (host.Busy && timeout.ElapsedMilliseconds < 5000) {
+                Application.DoEvents();
+                host.Poll();
+                if (host.Busy) System.Threading.Thread.Sleep(2);
+            }
+            Check(!host.Busy, "识别超时");
+        }
+
+        // 只在装备改变时把该条响应和原创商店、单项已选区组合两次，模拟保持。
+        // 只能验证接口适配、切换和出装约束，不能据此断言当时开过商店。
+        internal static int ReplayShop() {
+            Console.InputEncoding = new System.Text.UTF8Encoding(false);
+            var engine = new Analysis();
+            int total = 0, groups = 0, shown = 0, full = 0, different = 0;
+            string line, last = null;
+            long time = 0;
+            int[] previous = null;
+            using (var shop = RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
+            using (var one = RegionReaderChecks.Draw(640,210,32,false,"已选强化1","吞噬灵魂"))
+            using (var canvas = Compose(new Size(1440,810), shop, one)) {
+                while ((line = Console.ReadLine()) != null) {
+                    total++;
+                    var player = PlayerParser.Parse(line,"memory",true);
+                    Check(player != null, "无法读取对局响应");
+                    if (previous != null && previous.SequenceEqual(player.Items)) continue;
+                    groups++;
+                    previous = player.Items;
+                    if (previous.Length == 6) full++;
+                    Placement layout;
+                    var first = engine.Scan(line,"memory",canvas);
+                    Check(first != null && first.Panel.Phase == Phase.Shop && first.Count == 1, "未看到完整商店或已选");
+                    Check(engine.Commit(first, time += 100, 1, out layout).Tips.Length == 0, "背包变化未立即撤回");
+                    var second = engine.Scan(line,"memory",canvas);
+                    var advice = engine.Commit(second, time += 100, 1, out layout);
+                    if (advice.Tips.Length == 0) {
+                        Check(layout.Strips.Length == 0, "空建议仍有贴条");
+                        continue;
+                    }
+                    Check(advice.Tips.Length == 1 && layout.Strips.Length == 1, "装备建议超过一个");
+                    string title = advice.Tips[0].Title;
+                    Check(!previous.Any(id => GameData.Items[id].Name == title), "重复推荐已购买装备");
+                    if (last != null && title != last) different++;
+                    last = title; shown++;
+                }
+            }
+            Console.WriteLine("历史响应={0} 背包状态={1} 满栏={2} 单件建议={3} 静默={4} 目标变动={5}",
+                total,groups,full,shown,groups-shown,different);
+            return total > 0 && shown > 0 ? 0 : 1;
+        }
+
+        // 同一套新引擎从完整画布找区域；不使用旧演示宿主的布局提示或场景标签。
+        static void ResizeMatrix() {
+            var sizes = new[] { new Size(960,540), new Size(1024,576), new Size(1280,720), new Size(1366,768),
+                new Size(1440,810), new Size(1600,900), new Size(1920,1080), new Size(2560,1440),
+                new Size(3440,1440), new Size(3840,2160) };
+            var elapsed = new System.Collections.Generic.List<double>();
+            var engine = new Analysis();
+            string json = AnalysisChecks.Sample("芮尔");
+            long time = 0;
+            foreach (Size size in sizes) {
+                int px = Math.Min(64, size.Height / 30);
+                float dpi = size.Width >= 3000 ? 2f : size.Width >= 1800 ? 1.5f : size.Width >= 1280 ? 1.25f : 1f;
+                foreach (bool dark in new[] { true, false }) {
+                    using (var cards = RegionReaderChecks.Draw(px*30,px*12,px,dark,"选择强化","火上浇油|循环往复|坦克引擎",
+                        "金色刷新2次|刷新0次|刷新0次",""))
+                    using (var shop = RegionReaderChecks.Draw(px*22,px*10,px,dark,"装备商店","","出售|购买"))
+                    using (var owned = RegionReaderChecks.Draw(px*20,px*6,px,dark,"已选强化0"))
+                    foreach (var panel in new[] { cards, shop }) using (var canvas = Compose(size,panel,owned)) {
+                        var watch = Stopwatch.StartNew();
+                        int expected = panel == cards ? 3 : 1;
+                        var bounds = new Rectangle((size.Width-panel.Width)/2,20,panel.Width,panel.Height);
+                        string label = size + " px=" + px + " dark=" + dark + " tips=" + expected;
+                        Placement layout;
+                        for (int i = 0; i < 2; i++) {
+                            var input = engine.Scan(json,"resize",canvas);
+                            Check(input != null && input.Count == 0, "自动定位或空名单 " + label);
+                            var advice = engine.Commit(input,time+=100,dpi,out layout);
+                            Check(advice.Tips.Length == i*expected && layout.Strips.Length == i*expected, "双帧 " + label);
+                            Check(!layout.Strips.Any(r => bounds.IntersectsWith(r) || !new Rectangle(Point.Empty,size).Contains(r)),
+                                "贴条碰撞 " + label);
+                        }
+                        elapsed.Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                }
+            }
+            elapsed.Sort();
+            Console.WriteLine("自动定位与布局 {0} 组，双帧 P95={1:F1} ms",elapsed.Count,elapsed[(int)Math.Ceiling(elapsed.Count*.95)-1]);
+        }
+
+        internal static void Run() {
+            ResizeMatrix();
+            long now = 0;
+            var json = AnalysisChecks.Sample("芮尔");
+            var session = "first";
+            bool pool = true;
+            var watch = Stopwatch.StartNew();
+            using (var owner = new TestOwner { FormBorderStyle = FormBorderStyle.None, Opacity = 0,
+                StartPosition = FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new Rectangle(-24000,-23000,1440,810) })
+            using (var cards = RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|循环往复|坦克引擎",
+                "金色刷新2次|刷新0次|刷新0次",""))
+            using (var shop = RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
+            using (var zero = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+            using (var one = RegionReaderChecks.Draw(640,210,32,false,"已选强化1","火上浇油"))
+            using (var badge = RegionReaderChecks.Draw(640,120,32,false,"已选数量1"))
+            using (var broken = RegionReaderChecks.Draw(640,120,32,false,"已选强化1"))
+            using (var blank = new Bitmap(720,300)) {
+                Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
+                owner.Show();
+                using (var host = new SessionHost(owner, s => pool ? new[] { new[] { "巨像的勇气" }, null, null } : null, () => now)) {
+                    Action<Bitmap,Bitmap> submit = (panel, history) => {
+                        now += 100;
+                        using (var scene = Compose(owner.ClientSize, panel, history)) {
+                            Check(host.Submit(json, session, scene, 1f), "未接收画布");
+                            Check(!host.Submit(json, session, scene, 1f), "忙时积压画面");
+                        }
+                    };
+                    int frames = 0;
+                    Action<Bitmap,Bitmap,int> step = (panel, history, count) => {
+                        submit(panel, history);
+                        Drain(host);
+                        int actual = host.Current == null ? 0 : host.Current.Tips.Length;
+                        Check(actual == count && host.Visible == (count > 0) && !owner.ContainsFocus,
+                            "第" + (++frames) + "帧预期" + count + "条，实际" + actual);
+                    };
+                    step(cards,zero,0); step(cards,zero,3);
+                    Check(host.Current.Refresh.Contains("巨像的勇气"), "升阶目标");
+                    pool = false; step(cards,zero,3);
+                    Check(host.Current.Refresh == "", "池撤回");
+                    step(shop,one,0); step(shop,one,1);
+                    step(shop,badge,1);
+                    step(shop,broken,0); step(shop,badge,0); step(shop,badge,0);
+                    step(shop,one,0); step(shop,one,1);
+                    step(blank,one,0); step(shop,badge,0); step(shop,badge,1);
+                    step(blank,broken,0); step(shop,badge,0); step(shop,badge,0);
+                    step(null,one,0); step(null,one,0);
+                    step(shop,badge,0); step(shop,badge,1);
+                    step(null,badge,0);
+                    host.Interrupt();
+                    step(shop,one,0); step(shop,one,1);
+                    now += 751; host.Poll(); Check(!host.Visible, "输入停更");
+                    step(shop,badge,0); step(shop,badge,0);
+                    step(shop,one,0); step(shop,one,1);
+                    submit(shop,one); owner.ClientSize = new Size(1500,850);
+                    Check(!host.Visible, "缩放未立即隐藏"); Drain(host); Check(!host.Visible, "迟到任务重新绘制");
+                    step(shop,zero,0); step(shop,zero,0);
+                    session = "second";
+                    step(cards,zero,0); step(cards,zero,3);
+                    submit(shop,one); now += 900; Drain(host); Check(!host.Visible, "过期帧未失效");
+                    step(cards,zero,0); step(cards,zero,3);
+                    json = "{}"; step(cards,zero,0);
+                    json = AnalysisChecks.Sample("卡莎"); step(cards,zero,0); step(cards,zero,3);
+                    submit(cards,zero); session = "third";
+                    using (var scene = Compose(owner.ClientSize,cards,zero))
+                        Check(!host.Submit(json,session,scene,1f) && !host.Visible, "换局必须先撤销");
+                    Drain(host); Check(!host.Visible, "跨局串帧");
+                    Console.WriteLine("连续画布 {0} 帧，异步处理、缩放撤回、原生贴条验证通过，{1} ms", frames, watch.ElapsedMilliseconds);
+                }
+                owner.Close();
+            }
+        }
+    }
+}

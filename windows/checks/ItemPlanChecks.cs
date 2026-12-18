@@ -57,6 +57,15 @@ namespace HexAssistant {
             Check(Next(Shop("虚空之女"), 3124) == "纳什之牙", "攻速与攻击特效");
             Check(Next(Shop("卡莎", "物理转魔法"), 323070) == "大天使之杖", "泪配转法强");
             Check(Next(Shop("卡莎", "纯粹主义者 - 术师", "双刀流"), 6655) != "纳什之牙", "攻速转急速");
+            Check(Next(Shop("卡莎", "纯粹主义者 - 术师"), 3070) == "大天使之杖" &&
+                  Next(Shop("卡莎", "老练狙神"), 323070) == "大天使之杖", "泪的合成方向跟随卡莎法术路线");
+            var converted = Shop("卡莎", "没法力，没问题");
+            Check(Next(converted, 323070) != "魔宗", "装备法力转法强时不靠泪补攻击力");
+            foreach (string name in new[] { "卡莎", "拉克丝" }) {
+                converted = Shop(name, "没法力，没问题");
+                Check(Next(converted) == "卢登的回声" && ItemPlan.Shop(converted).Tips[0].Reason.Contains("法力转法强"),
+                    "装备法力转法强时不声称补法力");
+            }
             Check(Next(Shop("金克丝", "升级：无尽之刃")) == "无尽之刃", "升级联动");
             Check(Next(Shop("金克丝"), 3033, 6676, 6672, 3031, 3072) != "多米尼克领主的致意", "穿甲互斥");
             Check(Next(Shop("拉克丝"), 3137, 3089, 4645, 6655) != "虚空之杖", "法穿互斥");
@@ -67,6 +76,12 @@ namespace HexAssistant {
             Check(Next(Shop("芮尔"), 6665, 3084, 3065, 2502, 3111, 1006) == "", "满格有无关组件");
             Check(Next(Shop("拉克丝"), 6655, 3089, 4645, 3135, 3020, 1029) == "中娅沙漏", "满格经护臂合成中娅");
             Check(Next(Shop("芮尔"), 323050, 3084, 6665, 2502, 3111, 3067) != "基克的聚合", "模式装备不重买");
+            var stacking = Shop("芮尔", "吞噬灵魂");
+            Check(Next(stacking, 1011, 3801) == "千变者贾修", "一条腰带不能占两格");
+            Check(Next(stacking, 1011, 3801, 1011) == "心之钢" &&
+                ItemPlan.Shop(stacking).Tips[0].Reason.StartsWith("材料已齐"), "早期完整配方与部分配方的取舍");
+            Check(Next(stacking, 1028, 1031, 3047, 3067, 3083, 3084) == "无终恨意", "满栏下优先利用完整配方");
+            Check(Next(stacking, 2502, 3047, 3083, 3084) != "无终恨意", "成装到手后重算");
             var late = Shop("芮尔");
             late.Player.Level = 12;
             Check(Next(late, 6660) == "基克的聚合" && Next(late, 6660, 1031) == "日炎圣盾", "按已买组件调整优先级");

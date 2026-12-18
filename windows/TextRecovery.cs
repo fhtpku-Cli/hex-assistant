@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Linq;
+using System.Runtime.InteropServices;
+
+namespace HexAssistant {
+    public sealed partial class RegionReader {
+        // 只为纯底、小字号的离线面板补读。按空白带切行、分词，整词笔画必须逐像素一致。
+        static bool[,] Ink(Bitmap image) {
+            var ink = new bool[image.Width, image.Height];
+            var data = image.LockBits(new Rectangle(Point.Empty, image.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try {
+                var row = new int[data.Width];
+                int paper = Marshal.ReadInt32(data.Scan0);
+                for (int y = 0; y < data.Height; y++) {
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
+                    for (int x = 0; x < row.Length; x++) ink[x,y] = row[x] != paper;
+                }
+            } finally { image.UnlockBits(data); }
+            return ink;
+        }
+
+        static IEnumerable<Rectangle> Phrases(bool[,] ink) {
+            int w = ink.GetLength(0), h = ink.GetLength(1);
+            var columns = new bool[w];
+            int top = -1;
+            for (int y = 0; y <= h; y++) {
+                bool any = false;
+                if (y < h) for (int x = 0; x < w; x++) if (ink[x,y]) any = columns[x] = true;
+                if (any) { if (top < 0) top = y; continue; }
+                if (top < 0) continue;
+                int left = -1, right = 0;
+                for (int x = 0; x <= w; x++) {
+                    if (x < w && columns[x]) {
+                        if (left < 0) left = x;
+                        right = x + 1;
+                    } else if (left >= 0 && (x == w || x - right >= (y - top) / 2)) {
+                        int first = y, last = top;
+                        for (int i = left; i < right; i++) for (int j = top; j < y; j++) if (ink[i,j]) {
+                            first = Math.Min(first, j);
+                            last = Math.Max(last, j);
+                        }
+                        yield return Rectangle.FromLTRB(left, first, right, last + 1);
+                        left = -1;
+                    }
+                }
+                Array.Clear(columns, 0, w);
+                top = -1;
+            }
+        }
+
+        static string Shape(bool[,] ink, Rectangle r) {
+            var bits = new char[2 + (r.Width * r.Height + 15) / 16];
+            bits[0] = (char)r.Width;
+            bits[1] = (char)r.Height;
+            int n = 0;
+            for (int y = r.Top; y < r.Bottom; y++) for (int x = r.Left; x < r.Right; x++, n++)
+                if (ink[x,y]) bits[2 + n / 16] |= (char)(1 << (n % 16));
+            return new string(bits);
+        }
+
+        static IEnumerable<string> Vocabulary() {
+            foreach (string name in GameData.Augments.Keys) yield return name;
+            foreach (string text in new[] { "选择强化", "选择海克斯", "装备商店", "所有物品", "购买", "出售", "撤销",
+                "可刷新", "不可刷新", "已刷新" }) yield return text;
+            for (int i = 0; i <= 9; i++) {
+                foreach (string prefix in new[] { "已选强化", "已选海克斯", "已获得强化", "已获得海克斯" }) yield return prefix + i;
+                foreach (string prefix in new[] { "刷新", "金色刷新", "剩余刷新", "刷新次数" }) yield return prefix + i + "次";
+            }
+        }
+
+        static Dictionary<string,string> RenderWords(int px) {
+            var map = new Dictionary<string,string>();
+            var words = Vocabulary().Distinct().ToArray();
+            using (var font = new Font("Microsoft YaHei", px, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (var sheet = new Bitmap((words.Max(t => t.Length) + 2) * px, 2 * px))
+            using (var g = Graphics.FromImage(sheet)) {
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                foreach (string word in words) {
+                    g.Clear(Color.Black);
+                    g.DrawString(word, font, Brushes.White, 0, 0);
+                    var ink = Ink(sheet);
+                    var parts = Phrases(ink).ToArray();
+                    if (parts.Length == 0) continue;
+                    string key = Shape(ink, parts.Aggregate(Rectangle.Union));
+                    // 同形异词不能根据顺序选一个。
+                    map[key] = map.ContainsKey(key) ? null : word;
+                }
+            }
+            return map;
+        }
+
+        const int MinFont = 10, MaxFont = 30;
+        static readonly Lazy<Dictionary<string,string>>[] Fonts = Enumerable.Range(MinFont, MaxFont - MinFont + 1)
+            .Select(px => new Lazy<Dictionary<string,string>>(() => RenderWords(px))).ToArray();
+
+        static List<Label> RecoverLabels(Bitmap image) {
+            var ink = Ink(image);
+            var boxes = Phrases(ink).Take(9).ToArray();
+            if (boxes.Length == 0 || boxes.Length > 8) return null;
+            int height = boxes.Max(r => r.Height);
+            if (height < MinFont - 2 || height > MaxFont + 2) return null;
+            var keys = boxes.Select(r => Shape(ink,r)).ToArray();
+            List<Label> found = null;
+            for (int px = Math.Max(MinFont, height - 2); px <= Math.Min(MaxFont, height + 2); px++) {
+                var map = Fonts[px - MinFont].Value;
+                var labels = new List<Label>();
+                for (int i = 0; i < keys.Length; i++) {
+                    string word;
+                    if (!map.TryGetValue(keys[i], out word)) break;
+                    if (word == null) return null;
+                    labels.Add(new Label { Text = word, Box = boxes[i] });
+                }
+                if (labels.Count != boxes.Length) continue;
+                if (found != null && !labels.Select(l => l.Text).SequenceEqual(found.Select(l => l.Text))) return null;
+                found = labels;
+            }
+            return found;
+        }
+    }
+}

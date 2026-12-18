@@ -76,7 +76,42 @@ namespace HexAssistant {
             Check(run().Tips[0].Label == "可刷新", "并列时只可刷首槽也可保留其余同分项");
             f.Names[2] = n[5];
             Check(run().Tips.Length == 0, "已选与候选矛盾时隐藏");
+            Ties(n);
             Slots(n, silver);
+        }
+
+        static void Ties(string[] n) {
+            var f = new Frame { Phase = Phase.Cards, Names = new[] { n[0], n[2], n[1] },
+                Tier = "金色", CanReroll = new[] { true, true, true }, SlotRemaining = new[] { 2, 2, 2 } };
+            var s = new Snapshot { Phase = Phase.Cards, Ready = true, Current = f,
+                Player = new Player { Champion = "芮尔", Level = 12 } };
+            var scores = new[] { Score(80, 50), Score(70, 78), Score(70, 78), Score(96, 80), Score(96, 80) };
+            Func<Snapshot,string,Rating> rate = (state, name) => scores[Array.IndexOf(n, name)];
+            var pools = new string[][] { null, null, null };
+            Func<Advice> run = () => OfferPlan.BySlot(s, pools, rate);
+            Check(run().Tips[2].Label == "稳健", "稳健同分时按名称稳定选择");
+            f.Names = n.Take(3).ToArray();
+            Check(run().Tips[1].Label == "稳健", "同分稳健项不随位置改变");
+            scores[1] = Score(60, 45);
+            scores[2] = Score(50, 40);
+            pools[2] = new[] { n[4], n[3] };
+            var a = run();
+            Array.Reverse(pools[2]);
+            Check(a.Refresh.Contains(n[3]) && a.Refresh == run().Refresh, "等分目标不随池顺序改变");
+            scores[0] = scores[1] = Score(70, 50);
+            pools[0] = pools[2];
+            pools[2] = null;
+            a = run();
+            Check(a.Tips[0].Label == "可刷新" && a.Tips[1].Label == "推荐" && a.Tips[1].Highlight &&
+                !a.Tips[0].Highlight, "等价首选留一张，只有另一槽能找到提升");
+            scores[0] = Score(71, 50);
+            Check(run().Tips[0].Highlight && run().Refresh == "", "没有等价替代时保护首选");
+            scores[0] = Score(80, 50);
+            scores[1] = scores[2] = Score(70, 78);
+            pools[1] = pools[0];
+            a = run();
+            Check(a.Tips[0].Label == "上限" && a.Tips[1].Label == "可刷新" && a.Tips[2].Label == "稳健",
+                "等价稳健项也要保留一张");
         }
 
         static void Slots(string[] n, string silver) {

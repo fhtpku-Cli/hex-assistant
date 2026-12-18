@@ -64,7 +64,7 @@ namespace HexAssistant {
                 .ThenBy(available).ThenBy(i => names[i], StringComparer.Ordinal).First();
             int safe = slots.Where(i => scores[i].Value >= 70 && scores[best].Value - scores[i].Value <= 20)
                 .OrderByDescending(i => scores[i].Floor).ThenByDescending(i => scores[i].Value).ThenBy(available)
-                .DefaultIfEmpty(-1).First();
+                .ThenBy(i => names[i], StringComparer.Ordinal).DefaultIfEmpty(-1).First();
             // 先选最稳者，避免为凑分差推荐被另一张全面超过的卡。
             if (safe >= 0 && !IsAlternative(scores[best], scores[safe])) safe = -1;
             var tips = slots.Select(i => new Tip {
@@ -91,9 +91,19 @@ namespace HexAssistant {
             var cache = new Dictionary<string, Rating>();
             int swap = -1, bestGain = -1, bestFloor = -1;
             string target = null;
+            int replacement = -1;
             bool complete = true, considered = false;
             foreach (int i in slots) {
-                if (tips[i].Highlight || !available(i) || left(i) <= 0) continue;
+                if (!available(i) || left(i) <= 0) continue;
+                // 独立池的机会不同，仅在另一槽能完整保留同分、同保底的推荐时考虑换掉原槽。
+                int keep = -1;
+                if (tips[i].Highlight) {
+                    if (!separate) continue;
+                    keep = slots.Where(j => !tips[j].Highlight && scores[j].Value == scores[i].Value &&
+                        scores[j].Floor == scores[i].Floor).OrderBy(available)
+                        .ThenBy(j => names[j], StringComparer.Ordinal).DefaultIfEmpty(-1).First();
+                    if (keep < 0) continue;
+                }
                 var candidates = separate ? pools[i] : pool;
                 string tier = GameData.Augments[names[i]].Tier;
                 if (frame.Golden != null && frame.Golden[i]) tier = NextTier(tier);
@@ -121,8 +131,15 @@ namespace HexAssistant {
                     // 分差只用于比较，不能推断抽取概率。
                     int gain = candidate.Value - scores[best].Value - margin - cost;
                     if (candidate.Value < 70 || gain < 0 || gain < bestGain) continue;
-                    if (gain == bestGain && (candidate.Floor < bestFloor ||
-                        (candidate.Floor == bestFloor && scores[i].Value >= scores[swap].Value))) continue;
+                    if (gain == bestGain) {
+                        int order = candidate.Floor.CompareTo(bestFloor);
+                        if (order == 0) order = scores[swap].Value.CompareTo(scores[i].Value);
+                        if (order == 0) order = tips[swap].Highlight.CompareTo(tips[i].Highlight);
+                        if (order == 0) order = String.CompareOrdinal(target, name);
+                        if (order == 0) order = String.CompareOrdinal(names[swap], names[i]);
+                        if (order <= 0) continue;
+                    }
+                    replacement = keep;
                     swap = i;
                     bestGain = gain;
                     bestFloor = candidate.Floor;
@@ -132,6 +149,11 @@ namespace HexAssistant {
                 complete &= scored;
             }
             if (swap >= 0) {
+                if (replacement >= 0) {
+                    tips[replacement].Highlight = true;
+                    tips[replacement].Label = tips[swap].Label;
+                    tips[swap].Highlight = false;
+                }
                 tips[swap].Label = "可刷新";
                 string action = frame.Golden != null && frame.Golden[swap] ? "升阶" : "刷新";
                 advice.Refresh = "左中右"[swap] + "栏" + action + "找" + target;

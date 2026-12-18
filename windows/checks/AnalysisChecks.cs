@@ -10,7 +10,7 @@ namespace HexAssistant {
             if (!ok) throw new InvalidOperationException("集成检查：" + reason);
         }
 
-        static string Sample(string champion) {
+        internal static string Sample(string champion) {
             const string id = "测试#001";
             return new JavaScriptSerializer().Serialize(new {
                 gameData = new { gameMode = "KIWI" }, activePlayer = new { riotId = id, currentGold = 1260 },

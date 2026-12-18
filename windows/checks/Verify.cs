@@ -75,6 +75,7 @@ namespace HexAssistant {
         }
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            if(args.Length==1 && args[0]=="--shop-stream") return SessionChecks.ReplayShop();
             if(args.Length==1 && args[0]=="--stream") {
                 Console.InputEncoding=new System.Text.UTF8Encoding(false);
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
@@ -93,6 +94,8 @@ namespace HexAssistant {
             TacticsChecks.Run();
             RareEffectsChecks.Run();
             AnalysisChecks.Run();
+            PanelLocatorChecks.Run();
+            SessionChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;
             if (dir!=null) Directory.CreateDirectory(dir);
             Console.WriteLine("layout={0} evidence={1} advice={2}",LayoutChecks.Run(),EvidenceChecks.Run(),AdviceChecks.Run());
