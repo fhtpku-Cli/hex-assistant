@@ -47,7 +47,7 @@ namespace HexAssistant {
             return new Snapshot {
                 Phase = f.Phase,
                 Current = new Frame {
-                    Phase = f.Phase, Tier = f.Tier ?? "", Remaining = f.Remaining,
+                    Phase = f.Phase, Tier = f.Tier ?? "", Remaining = f.Remaining, HasAvailableSlot = f.HasAvailableSlot,
                     Names = (f.Names ?? new string[0]).Select(n => (n ?? "").Trim()).ToArray(),
                     Anchors = f.Anchors == null ? new Rectangle[0] : (Rectangle[])f.Anchors.Clone(),
                     Golden = f.Golden == null ? null : (bool[])f.Golden.Clone(),
@@ -70,7 +70,7 @@ namespace HexAssistant {
         private static bool Same(Snapshot a, Snapshot b) {
             var x = a.Current;
             var y = b.Current;
-            return x.Phase == y.Phase && x.Tier == y.Tier && x.Remaining == y.Remaining
+            return x.Phase == y.Phase && x.HasAvailableSlot == y.HasAvailableSlot && x.Tier == y.Tier && x.Remaining == y.Remaining
                 && x.Names.SequenceEqual(y.Names) && x.Anchors.SequenceEqual(y.Anchors)
                 && EqualSlots(x.CanReroll, y.CanReroll) && EqualSlots(x.Golden, y.Golden)
                 && EqualSlots(x.SlotRemaining, y.SlotRemaining)

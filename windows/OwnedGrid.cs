@@ -13,9 +13,10 @@ namespace HexAssistant {
         }
         readonly List<Symbol> symbols = new List<Symbol>();
         readonly Dictionary<string,List<Symbol>> states = new Dictionary<string,List<Symbol>>();
+        readonly Symbol available;
         const int Side = 12;
 
-        internal OwnedGrid(Func<string,Bitmap> reference, Func<string,bool,Bitmap> status = null) {
+        internal OwnedGrid(Func<string,Bitmap> reference, Func<string,bool,Bitmap> status = null, Func<Bitmap> available = null) {
             if (status!=null) foreach (var tier in GameData.Augments.Values.Select(a=>a.Tier).Distinct()) {
                 var pair=new List<Symbol>();
                 Add(pair,k=>status(tier,true),"picked",null);
@@ -24,6 +25,11 @@ namespace HexAssistant {
                 states.Add(tier,pair);
             }
             Add(symbols,reference, "", "");
+            // 就绪是独立样式。和所有已选图案、空槽一起竞争，重名或过于相似时拒绝。
+            if (available != null) {
+                Add(symbols,k=>available(),null,null);
+                this.available = symbols[symbols.Count-1];
+            }
             foreach (var group in GameData.Augments.Values.GroupBy(a => a.SmallIcon)) {
                 if (String.IsNullOrEmpty(group.Key)) throw new ArgumentException("缺少小图标来源");
                 // 同图多名仍加入比对，防止它被当成另一个相似图标。
@@ -101,12 +107,16 @@ namespace HexAssistant {
         // 228×159 面板、60×60 图标、9 像素间隔来自 KIWI。五格起点和空槽外观仍为实验假设。
         internal Frame Decode(Bitmap panel, Frame text = null) {
             string[] ignored;
-            return Decode(panel,text,out ignored);
+            bool pending;
+            var history = Decode(panel,text,out ignored,out pending);
+            // 没有同帧候选证据时，不能把待选格解释为空位。
+            return pending ? null : history;
         }
 
         // 能确认图案组、但不能独立确认名称时只保留键。文字冲突和空槽断开连键也不可用。
-        internal Frame Decode(Bitmap panel, Frame text, out string[] keys) {
+        internal Frame Decode(Bitmap panel, Frame text, out string[] keys, out bool pending) {
             keys=null;
+            pending=false;
             if (text!=null && (text.Phase!=Phase.Chosen || text.Names==null || text.Names.Length>5)) return null;
             if (panel==null || !Possible(new Rectangle(Point.Empty,panel.Size))) return null;
             var names=new List<string>();
@@ -119,6 +129,8 @@ namespace HexAssistant {
                 if (symbol==null) return null;
                 if (symbol.Key=="") { ended=true; continue; }
                 if (ended) return null;
+                // 只允许紧跟已选名单的一格就绪。余下每一格仍须独立匹配空槽。
+                if (symbol==available) { pending=true; ended=true; continue; }
                 string name=symbol.Name;
                 if (text!=null) {
                     if (i>=text.Names.Length) return null;

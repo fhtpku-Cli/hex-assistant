@@ -11,7 +11,7 @@ namespace HexAssistant {
         string[] row, prior, confirmed;
         Rectangle[] anchors;
         int pending = -1, expected = -1;
-        bool boxVisible;
+        bool boxVisible, readySlot;
         internal RandomGrant PendingGrant { get; private set; }
 
         internal void Clear() {
@@ -19,7 +19,7 @@ namespace HexAssistant {
             anchors = null;
             pending = expected = -1;
             last = readyAt = -1;
-            boxVisible = false;
+            boxVisible = readySlot = false;
             PendingGrant = RandomGrant.None;
         }
 
@@ -63,6 +63,9 @@ namespace HexAssistant {
                 string picked = row[input.Pick];
                 if (prior.Contains(picked)) return false;
                 var grant = RoundTracker.GrantFor(picked);
+                // 就绪标志可能晚于点击消失。只保留原排同一栏的约束，不计入选中或奖励证据。
+                if (input.Panel.HasAvailableSlot && (!readySlot || pending >= 0 ||
+                    grant != RandomGrant.None || !Matches(prior,input))) return false;
                 if (grant != RandomGrant.None) {
                     // 动画中可能还是旧图标。只核对原排同槽的选中态，独立名单另行验证。
                     // 追加类即使只看见一次，也要挡住残缺奖励。名字仍须从后续两帧完整图标独立取得。
@@ -112,6 +115,7 @@ namespace HexAssistant {
                 confirmed = state.Chosen.SequenceEqual(history.Names) ? (string[])state.Chosen.Clone() : null;
             } else if (state.Ready && state.Phase == Phase.Cards && Matches(state.Chosen,input)) {
                 readyAt = last;
+                readySlot = input.Panel.HasAvailableSlot;
                 row = (string[])state.Current.Names.Clone();
                 anchors = (Rectangle[])state.Current.Anchors.Clone();
                 prior = (string[])state.Chosen.Clone();

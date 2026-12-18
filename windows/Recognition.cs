@@ -51,13 +51,17 @@ namespace HexAssistant {
                 }
                 if (input != null && detached != null) {
                     input.Buttons = buttons;
+                    bool available = input.Panel.HasAvailableSlot;
                     input.Panel = reader.ReadSeparate(canvas, detached, buttons);
+                    input.Panel.HasAvailableSlot = available;
                     if (input.IconKeys!=null && grid.HasStates) {
                         if (input.Panel.Phase!=Phase.Cards) return null;
                         input.Pick=grid.Selection(canvas,detached,input.Panel);
                         if (input.Pick == -2) return null;
                     }
                 }
+                if (input != null && input.Panel.HasAvailableSlot &&
+                    (detached == null || !grid.HasStates || input.Panel.Phase != Phase.Cards)) return null;
                 return input;
             }
         }
@@ -77,7 +81,8 @@ namespace HexAssistant {
             if (text != null && !icons) return null;
             count = -1;
             string[] keys=null;
-            var history = icons ? grid.Decode(owned,text,out keys) : reader.Read(owned, out count);
+            bool available=false;
+            var history = icons ? grid.Decode(owned,text,out keys,out available) : reader.Read(owned, out count);
             if (icons) {
                 if (keys==null || (history==null && !grid.HasStates)) return null;
                 count=keys.Length;
@@ -86,6 +91,7 @@ namespace HexAssistant {
                 history = null; count = badge.IsEmpty ? -1 : reader.ReadBadge(owned);
             }
             if (f.Phase != Phase.Cards && f.Phase != Phase.Shop) f = new Frame();
+            f.HasAvailableSlot = available;
             for (int i = 0; i < f.Anchors.Length; i++) f.Anchors[i].Offset(offset);
             // 避让整个面板，不能把贴条盖在按钮或说明上。
             if (f.Phase == Phase.Shop) f.Anchors = new[] { new Rectangle(offset, panel.Size) };

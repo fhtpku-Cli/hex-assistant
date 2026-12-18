@@ -13,10 +13,10 @@ namespace HexAssistant {
             int count=GameData.Augments.Values.Select(a=>a.SmallIcon).Distinct().Count();
             int total=0;
             foreach (int size in new[]{30,60,90}) for (int slot=0;slot<5;slot++) {
-                var samples=new CardChanges[count+1];
+                var samples=new CardChanges[count+2];
                 var tiles=Enumerable.Range(1,slot+1).ToArray();
-                for (int i=0;i<=count;i++) {
-                    tiles[slot]=i;
+                for (int i=0;i<samples.Length;i++) {
+                    tiles[slot]=i<=count ? i : OpeningStream.AvailableTile;
                     using (var panel=GridChecks.Panel(size,tiles)) {
                         var area=new Rectangle(Point.Empty,panel.Size);
                         samples[i]=new CardChanges(panel,new[]{area},true);
@@ -28,7 +28,7 @@ namespace HexAssistant {
                     }
                 }
             }
-            Console.WriteLine("已选图案变化 {0} 对，含空格、五个位置与三档尺寸",total);
+            Console.WriteLine("已选图案变化 {0} 对，含空槽、待选、五个位置与三档尺寸",total);
         }
 
         internal static void Run() {
