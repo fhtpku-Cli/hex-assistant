@@ -19,7 +19,7 @@ namespace HexAssistant {
         Task<Analysis.Observation> pending;
         long sampled, displayed, lastTime = -1, lastResponse = -1, submitted;
         Player submittedPlayer;
-        Rectangle[] regions;
+        Rectangle[] regions, buttons;
         CardChanges cards, records, markers;
         readonly OwnedGrid grid;
         Frame row;
@@ -60,7 +60,7 @@ namespace HexAssistant {
         }
 
         internal void Interrupt() {
-            regions = null;
+            regions = buttons = null;
             cards = records = markers = null;
             row = null;
             Discard();
@@ -110,7 +110,8 @@ namespace HexAssistant {
             }
             if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
-            bool missing = regions != null && PanelPresence.Missing(canvas,regions);
+            bool missing = (regions != null && PanelPresence.Missing(canvas,regions)) ||
+                (buttons != null && PanelPresence.Missing(canvas,buttons));
             var next = missing || cards == null ? null : cards.Resample(canvas);
             var history = missing || records == null ? null : records.Resample(canvas);
             var status = missing || markers == null ? null : markers.Resample(canvas);
@@ -129,7 +130,7 @@ namespace HexAssistant {
                     }
                 } else {
                     Clear();
-                    if (missing) regions = null;
+                    if (missing) regions = buttons = null;
                     cards = next;
                     records = history;
                     markers = status;
@@ -187,6 +188,7 @@ namespace HexAssistant {
                 if (input == null || input.Client != owner.ClientSize) { Interrupt(); return; }
                 Placement placement;
                 regions = input.Regions;
+                buttons = input.Buttons;
                 cards = input.Changes;
                 records = input.Records;
                 markers = input.Markers;

@@ -22,6 +22,13 @@ namespace HexAssistant {
         }
 
         internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly, out Rectangle[] detached, out Rectangle proof, bool acceptGrid) {
+            Rectangle[] buttons;
+            return Locate(canvas,out panel,out owned,allowHistoryOnly,out detached,out proof,acceptGrid,out buttons);
+        }
+
+        internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly,
+            out Rectangle[] detached, out Rectangle proof, bool acceptGrid, out Rectangle[] buttons) {
+            buttons = null;
             proof = Rectangle.Empty;
             detached = null;
             panel = owned = Rectangle.Empty;
@@ -81,9 +88,7 @@ namespace HexAssistant {
             }
             // 选卡结束到开店之间可能只有已选区；完整名单仍由文字识别复核。
             if (allowHistoryOnly && matches.Count == 1 && (roles[0] & Role.Owned) != 0) {
-                if (shapes.Count > 0 && !Detached(shapes, canvas.Size, matches[0], out detached)) return false;
-                if (!proof.IsEmpty && detached != null) foreach (var c in detached)
-                    if (Rectangle.Union(c,Relative(c,147,611,78,48)).IntersectsWith(proof)) return false;
+                if (shapes.Count > 0 && !Detached(pixels,shapes,canvas.Size,matches[0],proof,out detached,out buttons)) return false;
                 owned = matches[0];
                 return true;
             }

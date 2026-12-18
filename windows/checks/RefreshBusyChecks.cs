@@ -26,9 +26,40 @@ namespace HexAssistant {
                 Scenario(owner,"分立三选换序",true,three,"坦克引擎|循环往复|火上浇油");
                 Scenario(owner,"空闲分立四选换名",false,four,three + "|急救用具");
                 Scenario(owner,"空闲整块四选换序",false,four,"吞噬灵魂|循环往复|坦克引擎|火上浇油",slots,slots);
+                foreach (bool busy in new[]{true,false}) foreach (int n in new[]{3,4})
+                    foreach (string fault in new[]{"错位","缺按钮"}) Button(owner,n,fault,busy);
                 owner.Close();
             }
-            Console.WriteLine("同框刷新：忙时 6 组、空闲 2 组，撤回及两帧恢复通过");
+            Console.WriteLine("同框刷新：忙时 6 组、空闲 2 组，另有按钮缺失或错位 8 组，撤回及两帧恢复通过");
+        }
+
+        static void Button(TestOwner owner,int n,string fault,bool busy) {
+            string label = n+"栏"+fault+(busy ? "忙时" : "空闲");
+            long now=0;
+            string json=SessionChecks.TimedSample(400,9);
+            using (var full=SeparateChecks.Draw(owner.ClientSize.Width,owner.ClientSize.Height,n,1,""))
+            using (var lost=SeparateChecks.Draw(full.Width,full.Height,n,1,fault))
+            using (var host=new SessionHost(owner,null,()=>now)) {
+                Func<Bitmap,bool> submit = image => {
+                    now+=70;
+                    return host.SubmitTimed(json,image,1,now,now);
+                };
+                Action confirm = () => {
+                    for (int i=0;i<2;i++) {
+                        Check(submit(full),label+"完整帧未接收");
+                        SessionChecks.Drain(host);
+                        Check(host.Visible==(i==1),label+"未按两帧确认");
+                    }
+                };
+                confirm();
+                Check(submit(full) && host.Visible,label+"原图闪烁");
+                if (!busy) SessionChecks.Drain(host);
+                Check(host.Visible && host.Busy==busy,label+"重复未保持");
+                Check(submit(lost)!=busy && !host.Visible && host.Current==null,label+"未及时撤回");
+                SessionChecks.Drain(host);
+                Check(!host.Visible && host.Current==null,label+"恢复了旧建议");
+                confirm();
+            }
         }
 
         static Bitmap Draw(Size size, string names, string buttons, string footer) {

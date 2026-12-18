@@ -16,7 +16,7 @@ namespace HexAssistant {
             internal int Pick = -1;
             internal Player Player;
             internal Rectangle Owned, Proof;
-            internal Rectangle[] Regions;
+            internal Rectangle[] Regions, Buttons;
 #if !RECOGNITION_ONLY
             internal CardChanges Changes, Records, Markers;
 #endif
@@ -32,9 +32,9 @@ namespace HexAssistant {
 
         internal Observation Scan(Player player, Bitmap canvas) {
             Rectangle panel, owned, proof;
-            Rectangle[] detached;
+            Rectangle[] detached, buttons;
             if (canvas == null || player == null || !GameData.Heroes.ContainsKey(player.Champion) ||
-                !PanelLocator.Locate(canvas, out panel, out owned, true, out detached, out proof, grid != null)) return null;
+                !PanelLocator.Locate(canvas, out panel, out owned, true, out detached, out proof, grid != null, out buttons)) return null;
             using (var section = panel.IsEmpty ? null : canvas.Clone(panel, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             using (var history = canvas.Clone(owned, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
@@ -50,7 +50,8 @@ namespace HexAssistant {
                     input.Regions = detached ?? (panel.IsEmpty || input.Panel.Phase == Phase.Quiet ? null : new[] { panel });
                 }
                 if (input != null && detached != null) {
-                    input.Panel = reader.ReadSeparate(canvas, detached);
+                    input.Buttons = buttons;
+                    input.Panel = reader.ReadSeparate(canvas, detached, buttons);
                     if (input.IconKeys!=null && grid.HasStates) {
                         if (input.Panel.Phase!=Phase.Cards) return null;
                         input.Pick=grid.Selection(canvas,detached,input.Panel);
