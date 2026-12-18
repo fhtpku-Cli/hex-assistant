@@ -143,7 +143,7 @@ namespace HexAssistant {
 
         // 兼容标题上移。范围止于下方标签之前，忙时撤回必须使用同一范围。
         internal static Rectangle TitleBand(Rectangle c) {
-            return Relative(c,38,232,288,62);
+            return Relative(c,38,210,288,84);
         }
 
         internal static Rectangle Relative(Rectangle c, int x, int y, int w, int h) {
@@ -199,9 +199,9 @@ namespace HexAssistant {
             return new string(bits);
         }
 
-        static Dictionary<string,string> ContrastWords(int px, bool half) {
+        static Dictionary<string,string> ContrastWords(int px, bool half, IEnumerable<string> words) {
             var map=new Dictionary<string,string>();
-            foreach (var group in GameData.Augments.Keys.GroupBy(s=>s.Length<=5))
+            foreach (var group in words.GroupBy(s=>s.Length<=5))
             using (var sheet=new Bitmap((group.Max(s=>s.Length)+2)*px,(px*3+1)/2))
             using (var format=new StringFormat { Alignment=StringAlignment.Center })
             using (var g=Graphics.FromImage(sheet)) {
@@ -228,19 +228,21 @@ namespace HexAssistant {
 
         // 以像素中心或边界为原点会改变笔画。各字号只在首次需要时渲染。
         static readonly Lazy<Dictionary<string,string>>[][] ContrastFonts=new[]{false,true}.Select(half=>
-            Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
-            .Select(px=>new Lazy<Dictionary<string,string>>(()=>ContrastWords(px,half))).ToArray()).ToArray();
+            Enumerable.Range(MinContrastFont,MaxTitleFont-MinContrastFont+1)
+            .Select(px=>new Lazy<Dictionary<string,string>>(()=>ContrastWords(px,half,GameData.Augments.Keys))).ToArray()).ToArray();
 
+        // 720p 窄卡下，按 16 个设计单位缩放后可能只有 9px。
+        const int MinContrastFont = 9, MinLabelFont = 7;
         static bool MatchTitle(string key, int size, out string word) {
             foreach (var fonts in ContrastFonts)
-                if (fonts[size-MinFont].Value.TryGetValue(key,out word)) return true;
+                if (fonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return true;
             word=null;
             return false;
         }
 
         // 单独卡名可能因全角冒号、空格或中英文混排被切成数段。
         // 对整个标题的所有笔画一次匹配，不删除标点，也不拼接已知词的子串。
-        static Label WholeTitle(Bitmap area, int px, int small) {
+        static Label WholeTitle(Bitmap area, int px, int small, int compact) {
             if (px < MinFont || px > MaxTitleFont) return null;
             var ink = Ink(area);
             var parts = Phrases(ink).ToArray();
@@ -255,7 +257,8 @@ namespace HexAssistant {
                 int first=px, second=small;
                 if (small>=MinFont && Math.Abs(box.Width-Math.Round((double)box.Width/small)*small)<
                     Math.Abs(box.Width-Math.Round((double)box.Width/px)*px)) { first=small; second=px; }
-                if (!MatchTitle(key,first,out word) && second>=MinFont) MatchTitle(key,second,out word);
+                if (!MatchTitle(key,first,out word) && (second<MinContrastFont || !MatchTitle(key,second,out word)) &&
+                    compact>=MinContrastFont && box.Height<=compact+2) MatchTitle(key,compact,out word);
             }
             if (word == null || !GameData.Augments.ContainsKey(word)) return null;
             return new Label { Text=word, Box=box };
@@ -287,6 +290,28 @@ namespace HexAssistant {
             return false;
         }
 
+        // 独立于卡名的“全新！”可能紧贴上沿。只允许设计位置上精确匹配的完整短语。
+        // 未识别的第二行仍需连同卡名一起核对，不直接抹去上方文字。
+        static bool NewLabel(Bitmap canvas, Rectangle band, Rectangle normal, Rectangle card) {
+            // 多核对一行分隔像素，防止小尺寸取整把标签末行恰好裁到边界。
+            var head=Rectangle.FromLTRB(band.Left,band.Top,band.Right,normal.Top+1);
+            using (var label=canvas.Clone(head,PixelFormat.Format32bppArgb)) {
+                Rectangle box;
+                string key=TitleShape(label,new int[head.Width*head.Height],false,out box);
+                int px=(18*card.Height+293)/586;
+                int x=head.Left+box.Left+box.Width/2-card.Left;
+                int y=head.Top+box.Top+box.Height/2-card.Top;
+                if (key==null || px<MinLabelFont || px>MaxTitleFont || box.Top<1 || box.Bottom>=head.Height ||
+                    Math.Abs(x-110*card.Width/364)>px/2+2 || Math.Abs(y-251*card.Height/586)>px/3+1 ||
+                    !IsolatedWord(label,box)) return false;
+                return NewLabels[px-MinLabelFont].Value.Contains(key);
+            }
+        }
+
+        static readonly Lazy<HashSet<string>>[] NewLabels=Enumerable.Range(MinLabelFont,MaxTitleFont-MinLabelFont+1)
+            .Select(px=>new Lazy<HashSet<string>>(()=>new HashSet<string>(new[]{false,true}
+            .SelectMany(half=>ContrastWords(px,half,new[]{"全新！"}).Keys)))).ToArray();
+
         // 正文只用来确认存在文字行。检测相邻像素边缘，缓慢变化的底色不能填满整行。
         static bool HasDetailLine(Bitmap area) {
             int w=area.Width, h=area.Height;
@@ -312,13 +337,14 @@ namespace HexAssistant {
                 }
                 var normal = PanelLocator.Relative(c,38,261,288,33);
                 bool raised = AboveTitle(canvas,title,normal.Top);
-                using (var area = canvas.Clone(raised ? title : normal,PixelFormat.Format32bppArgb)) {
+                bool labeled = raised && NewLabel(canvas,title,normal,c);
+                using (var area = canvas.Clone(raised && !labeled ? title : normal,PixelFormat.Format32bppArgb)) {
                     // 上方可能还出现新卡标志。原框以外出现笔画时，必须完整匹配单个名称，
                     // 不允许文字引擎只返回某一行或把原框里残留的下半截当成标题。
                     var words = raised ? null : Recognize(area);
                     if (raised || words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text) ||
                         !IsolatedWord(area,words[0].Box)) {
-                        var titleWord = WholeTitle(area,(24*c.Height+293)/586,(22*c.Height+293)/586);
+                        var titleWord = WholeTitle(area,(24*c.Height+293)/586,(22*c.Height+293)/586,(16*c.Height+293)/586);
                         if (titleWord == null) return new Frame();
                         words = new List<Label> { titleWord };
                     }

@@ -104,6 +104,7 @@ namespace HexAssistant {
                 TextureChecks.Run();
                 InkChecks.Run();
                 FontSceneChecks.Run();
+                ExtraLabelChecks.Run();
                 return 0;
             }
             if(args.Length==1 && args[0]=="--scale-stress") {
