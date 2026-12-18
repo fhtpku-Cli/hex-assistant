@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace HexAssistant {
+    // 只给下一个目标。没有即时合成价格或对手数据，不声称现在能买或针对某个对手。
+    public static class ItemPlan {
+        public static Advice Shop(Snapshot s) {
+            if (s == null || !s.Ready || s.Phase != Phase.Shop || s.Current == null ||
+                s.Current.Phase != Phase.Shop || s.Current.Anchors == null || s.Current.Anchors.Length != 1 ||
+                s.Current.Anchors[0].Width <= 0 || s.Current.Anchors[0].Height <= 0) return new Advice();
+
+            Player p = s.Player;
+            HeroInfo hero;
+            if (p == null || p.Level <= 0 || p.Gold < 0 || String.IsNullOrWhiteSpace(p.Champion) ||
+                !GameData.Heroes.TryGetValue(p.Champion, out hero) || String.IsNullOrEmpty(hero.Alias) ||
+                hero.Roles == null || hero.Roles.Length == 0 || p.Items == null || p.Items.Length > 6 ||
+                p.Items.Any(id => !GameData.Items.ContainsKey(id)) || s.Chosen == null ||
+                s.Chosen.Length != p.ExpectedPicks || s.Chosen.Distinct().Count() != s.Chosen.Length ||
+                s.Chosen.Any(a => String.IsNullOrEmpty(a) || !GameData.Augments.ContainsKey(a))) return new Advice();
+
+            return new Plan(p, hero, s.Chosen).Choose();
+        }
+
+        // 同名的模式专属装备有自己的配方。系列判重用基础编号，合成校验保留实际编号。
+        static int BaseId(int id) { return id >= 320000 && id < 330000 ? id - 320000 : id; }
+        static readonly int[][] Exclusive = {
+            new[] { 3003, 3004, 3119, 2526, 3040, 3042, 3121, 2530 }, // 法力积攒与进化形态
+            new[] { 3033, 3036, 6694, 3071, 3302 }, // 百分比穿甲与削甲
+            new[] { 3135, 3137, 3302, 8020 },
+            new[] { 3053, 3155, 3156, 6673 }, // 救主灵刃
+            new[] { 3078, 3100, 6662, 2510, 3508 }, // 咒刃
+            new[] { 3068, 6664 }
+        };
+
+        sealed class Plan {
+            readonly Player p;
+            readonly HeroInfo hero;
+            readonly HashSet<string> chosen;
+            readonly HashSet<int> owned;
+            int best;
+            Tip tip;
+
+            public Plan(Player player, HeroInfo h, string[] picks) {
+                p = player;
+                hero = h;
+                chosen = new HashSet<string>(picks);
+                owned = new HashSet<int>(p.Items.Select(BaseId));
+            }
+
+            bool Has(params int[] ids) { return owned.Overlaps(ids); }
+            bool Pick(params string[] names) { return chosen.Overlaps(names); }
+            bool Is(params string[] aliases) { return aliases.Contains(hero.Alias, StringComparer.OrdinalIgnoreCase); }
+
+            // 一个组件只抵一条分支。已持有中间件时不再重复计算其下的基础件。
+            static bool Match(int id, List<int> bag, HashSet<int> path, ref int progress) {
+                ItemInfo item;
+                if (!GameData.Items.TryGetValue(id, out item) || !path.Add(id)) return false;
+                if (bag.Remove(id)) progress += item.From != null && item.From.Length > 0 ? 16 : 6;
+                else if (item.From != null) {
+                    foreach (int part in item.From) if (!Match(part, bag, path, ref progress)) return false;
+                }
+                path.Remove(id);
+                return true;
+            }
+
+            // 先按机制给出优先级，再以配方进度调整。每个基础件加 6、中间件加 16，最多加 32。
+            // 这些分数只比较当前可行路线，不是胜率或金币估计。
+            void Offer(int id, int priority, string why) {
+                bool flame = id == 3068 || id == 6664;
+                if (Has(id) || (flame && Has(223069))) return;
+                if (!(flame && Pick("艾卡西亚的陷落")) && Exclusive.Any(group => group.Contains(id) && Has(group))) return;
+                if (Has(228002) && (id == 3089 || id == 3157)) return;
+                if (id == 3071 && Has(3035)) return;
+                ItemInfo item;
+                bool baseTear = p.Items.Contains(3070) && Exclusive[0].Contains(id);
+                if ((baseTear || !GameData.Items.TryGetValue(320000 + id, out item)) && !GameData.Items.TryGetValue(id, out item)) return;
+                if (!item.Finished || item.From == null || item.From.Length == 0 || String.IsNullOrEmpty(item.Name)) return;
+                var bag = new List<int>(p.Items);
+                int progress = 0;
+                if (!Match(item.Id, bag, new HashSet<int>(), ref progress) || bag.Count >= 6) return;
+                int score = priority + Math.Min(progress, 32);
+                if (score <= best) return;
+                best = score;
+                tip = new Tip { Label = "下一件成装", Title = item.Name, Reason = why, Highlight = true };
+            }
+
+            public Advice Choose() {
+                string role = hero.Roles[0];
+                bool tearAD = Is("Ezreal", "Jayce", "Smolder");
+                bool tearAP = Is("Ryze", "Anivia", "Cassiopeia", "Kassadin");
+                bool magic = Pick("物理转魔法") || Has(3802, 6655, 3003, 3040, 4645, 3089, 3135);
+                bool onHit = Pick("伤不过三", "双刀流", "虚幻武器", "火上浇油", "灵巧", "踢踏舞", "战争交响乐") ||
+                             Has(3124, 3153, 3115, 6672);
+                if (Pick("艾卡西亚的陷落") && !Has(223069)) {
+                    Offer(3068, 155, "任务要日炎和璀璨回响，补日炎");
+                    Offer(6664, 154, "任务要两件献祭装，补璀璨回响");
+                }
+                if (Has(3070)) {
+                    if (magic && Is("Kaisa", "Varus", "KogMaw", "Ezreal")) Offer(3003, 115, "把泪的法力转成法强");
+                    else if (tearAD || Is("Kaisa", "Varus", "Corki", "MissFortune", "Ashe")) Offer(3004, 115, "把泪的法力转成攻击力");
+                    if (tearAP || (role == "mage" && !Is("Vladimir", "Kennen"))) Offer(3003, 115, "把泪的法力转成法强");
+                    if (Is("Rell", "Leona", "Nautilus", "Maokai", "Amumu", "Sejuani", "Taric")) Offer(3119, 115, "泪叠满进化后，控人能拿盾");
+                    if (Is("Sona", "Soraka", "Lulu", "Janna", "Nami", "Milio")) Offer(2526, 115, "利用已买的泪，补辅助续航");
+                }
+
+                if (Is("Rell", "Taric", "Rakan", "Braum", "Thresh") || role == "tank") Tank();
+                else if (Is("Kaisa")) {
+                    if (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师")) {
+                        Offer(6655, 94, "补法强和法力，强化远程W消耗");
+                        if (!Pick("纯粹主义者 - 术师")) Offer(3115, 91, "法强强化W，攻速加快叠电浆");
+                        Mage();
+                    }
+                    if ((!magic || onHit) && !Pick("纯粹主义者 - 术师", "物理转魔法")) {
+                        Offer(3124, onHit ? 106 : 79, "叠满后额外触发攻击特效，加快叠电浆");
+                        Offer(3115, Has(3124) ? 99 : 74, "攻速叠电浆，法强也能强化普攻");
+                        Offer(6672, 85, "攻速叠电浆，连续普攻补伤害");
+                        Marksman(onHit);
+                    }
+                }
+                else if (Is("Kayle", "Azir", "Gwen", "Diana", "Teemo", "Akali", "Fizz", "Lillia",
+                            "Mordekaiser", "Rumble", "Gragas", "Ekko", "Katarina", "Shyvana", "Morgana", "Zilean") ||
+                         role == "mage" || (role == "assassin" && hero.Roles.Contains("mage")) ||
+                         (magic && Is("Varus", "KogMaw", "Ezreal", "Twitch"))) Mage();
+                else if (Is("Pyke", "Jayce") || role == "assassin") Assassin();
+                else if (role == "marksman" || Is("Senna", "Yasuo", "Yone", "Nilah", "Tryndamere")) Marksman(onHit);
+                else if (role == "fighter") Fighter(onHit);
+                else if (role == "support") Support();
+
+                // 首轮叠泪只限明确依赖法力的路线。400 金是本地资料中的泪价格。
+                if ((tearAD || tearAP) && p.Level <= 6 && p.Gold >= 400 && p.Items.Length < 6 &&
+                    !Has(3070) && !Has(Exclusive[0]) && !p.Items.Any(id => GameData.Items[id].Finished) &&
+                    !Pick("物理转魔法", "魔法转物理", "没法力，没问题")) {
+                    ItemInfo tear, target;
+                    int line = tearAD ? 3004 : 3003;
+                    if ((GameData.Items.TryGetValue(320000 + line, out target) || GameData.Items.TryGetValue(line, out target)) &&
+                        target.Finished && target.From != null && target.From.Any(id => BaseId(id) == 3070) &&
+                        GameData.Items.TryGetValue(target.From.First(id => BaseId(id) == 3070), out tear))
+                        tip = new Tip { Label = "提前买", Title = tear.Name, Reason = "趁早用技能叠法力，提前进化", Highlight = true };
+                }
+                return tip == null ? new Advice() : new Advice { Tips = new[] { tip } };
+            }
+
+            void Tank() {
+                if (Pick("钢化你心")) Offer(3084, 150, "任务需要心之钢，尽早开始叠层");
+                if (Pick("升级：献祭")) Offer(3068, 142, "贴身触发献祭，额外赚金币");
+                if (Pick("黎明使者的坚决")) Offer(3065, 114, "放大低血量时的持续回复");
+                if (Pick("不动如山")) Offer(2502, 108, "余震扛第一波，贴身久战靠回血");
+                if (Pick("吞噬灵魂", "坦克引擎") || Has(3084, 3083))
+                    Offer(6665, 100, "已有生命成长，补双抗扛集火");
+                if (Is("Rell")) {
+                    if (Pick("面包和黄油")) Offer(6665, 96, "补双抗，争取再打一次Q眩晕");
+                    if (Pick("面包和果酱", "巨像的勇气")) Offer(3065, 96, "补魔抗，放大进场时的护盾");
+                    if (!Pick("回归基本功")) Offer(3050, 77, "开大聚人，贴身减速留人");
+                }
+                if (p.Level <= 10) Offer(3084, 80, "趁早贴身蓄力，普攻叠生命");
+                if (Pick("升级：耀光")) Offer(6662, 119, "技能接普攻触发咒刃治疗");
+                Offer(6665, 72, "补双抗，扛住进场集火");
+                Offer(2502, 69, "贴身持续回血，撑到下轮技能");
+                Offer(3190, 64, "补双抗，开盾护住身边队友");
+                Offer(3065, Has(2502) ? 78 : 53, Has(2502) ? "补魔抗，放大无终恨意的回复" : "补魔抗，增加受到的治疗和护盾");
+                Offer(3068, 57, "靠近敌人持续灼烧，补护甲");
+            }
+
+            void Mage() {
+                bool sustained = Is("Brand", "Malzahar", "Swain", "Teemo", "Karthus", "Zyra", "Cassiopeia", "Lillia", "Rumble", "Mordekaiser");
+                bool attack = Is("Kayle", "Azir", "Gwen", "Diana", "Katarina") || Has(1043);
+                bool mana = !Is("Akali", "Kennen", "Mordekaiser", "Vladimir", "Rumble", "Katarina", "Shyvana");
+                if (Pick("升级：中娅")) Offer(3157, 142, "进场后开金身，凝滞期间还能走位");
+                if (Pick("升级：风暴狂涌")) Offer(4646, 142, "让风啸稳定打出范围爆发");
+                if (Pick("升级：耀光")) Offer(3100, 124, "技能后接普攻，触发咒刃治疗");
+                if (Pick("老练狙神")) Offer(4628, 101, "远程命中显形，急速方便继续消耗");
+                if (Pick("超凡邪恶", "物理转魔法") || Has(3115, 4645, 3157)) Offer(3089, 90, "放大总法强，提高技能伤害");
+                if (attack && !Pick("纯粹主义者 - 术师")) Offer(3115, 96, "法强转成普攻伤害，攻速加快输出");
+                if (sustained) Offer(6653, 91, "持续命中续上灼烧，补生命值");
+                if (mana && !Has(3003, 3040, 3004, 3042, 2503, 3118, 6657))
+                    Offer(6655, 80, "补法力，技能命中追加爆发");
+                Offer(4645, 74, "补法穿，强化低血量目标收割");
+                Offer(3089, 68, "提高总法强，放大技能伤害");
+                Offer(3135, p.Level >= 15 ? 78 : 60, "补百分比法穿，提高魔法伤害");
+                Offer(3157, 54, "金身避开集火，等下一轮技能");
+                Offer(4628, 49, "补技能急速，远程命中显形");
+            }
+
+            void Marksman(bool onHit) {
+                bool crit = Has(1018, 3032, 3046, 3094, 3508, 6673, 6676) || Pick("珠光护手", "易损");
+                bool attacks = !Is("Jhin", "Smolder") && !Pick("纯粹主义者 - 术师");
+                if (Pick("升级：无尽之刃")) Offer(3031, 145, "激活无尽升级，放大暴击收益");
+                if (Pick("升级：收集者")) Offer(6676, 145, "越早触发处决，越早提高斩杀线");
+                if (Is("Ezreal", "Smolder", "Corki") || Pick("升级：耀光"))
+                    Offer(3078, 102, "技能衔接普攻，反复触发咒刃");
+                if (attacks && (onHit || Is("Vayne", "KogMaw", "Kalista", "Varus"))) {
+                    Offer(3124, Has(3153, 6672) || onHit ? 98 : 91, "叠满后每第三击额外触发攻击特效");
+                    Offer(3153, 93, "攻速配合普攻，按当前生命值打伤害");
+                }
+                if (crit || Is("Yasuo", "Yone")) Offer(3031, 94, "补暴击率，同时提高暴击伤害");
+                if (attacks && !Is("Samira", "Nilah", "MissFortune")) Offer(6672, 78, "连续普攻，每第三击追加伤害");
+                Offer(6676, 74, "补暴击和穿甲，收掉残血目标");
+                Offer(3036, p.Level >= 15 ? 84 : 62, "补百分比穿甲，提高物理伤害");
+                Offer(3072, 60, "提高攻击力，普攻吸血续航");
+                if (attacks) Offer(3046, 58, "补攻速和暴击，移速方便走位");
+                Offer(6673, 55, "低血量触发护盾，争取继续输出");
+            }
+
+            void Fighter(bool onHit) {
+                if (Pick("升级：焚天")) Offer(6610, 142, "激活焚天升级，首击回血");
+                if (Pick("升级：死亡之舞")) Offer(6333, 142, "激活死亡之舞升级，延后承伤");
+                if (Pick("升级：耀光") || Is("Jax", "Camille", "Nasus", "Irelia", "Trundle"))
+                    Offer(3078, 101, "技能接普攻，反复触发咒刃");
+                if (!Pick("纯粹主义者 - 术师") && (onHit || Is("MasterYi", "Belveth", "Viego", "Irelia", "Warwick")))
+                    Offer(3153, 109, "攻速配合吸血，普攻持续压低血线");
+                Offer(6610, 80, "切换目标打出首击暴击和治疗");
+                Offer(3071, 75, "多段物理伤害叠削甲，补生命值");
+                Offer(3053, Has(3071, 6610, 3084) ? 78 : 65, "额外生命撑起低血量护盾");
+                Offer(6333, 69, "延后部分承伤，参与击杀回血");
+                Offer(3161, 59, "补基础技能急速，缩短输出间隔");
+                Offer(3065, 50, "补魔抗，提升受到的治疗和护盾");
+            }
+
+            void Assassin() {
+                if (Pick("升级：收集者")) Offer(6676, 145, "触发处决，逐步提高斩杀线");
+                Offer(3142, 81, "补穿甲，开加速切入后排");
+                Offer(6692, 75, "连续命中拿盾，方便近身换血");
+                Offer(6694, 69, "补百分比穿甲，提高技能伤害");
+                if (!Pick("回归基本功")) Offer(6696, 66, "参与击杀，加快大招周转");
+                Offer(3814, 60, "法术护盾挡技能，方便进场");
+                Offer(6333, 52, "延后部分承伤，参与击杀回血");
+            }
+
+            void Support() {
+                if (Pick("急救用具", "全心为你", "风语者的祝福")) Offer(3107, 102, "范围治疗，团战同时照顾多名队友");
+                Offer(6617, 81, "让治疗或护盾覆盖更多队友");
+                Offer(3107, 75, "预判团战位置，范围治疗队友");
+                Offer(3504, 71, "治疗或护盾为队友补攻速和特效");
+                Offer(3190, 64, "群体护盾，帮队友挡住第一波爆发");
+                Offer(6616, 58, "治疗或护盾为队友补法强");
+                Offer(2065, 51, "群体加速，帮助队友拉开距离");
+            }
+        }
+    }
+}

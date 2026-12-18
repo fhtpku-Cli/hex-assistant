@@ -80,6 +80,15 @@ namespace HexAssistant {
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
             Console.WriteLine("player={0}",PlayerChecks.Run());
+            RoundTrackerChecks.Run();
+            RegionReaderChecks.Run();
+            OfferPlanChecks.Run();
+            ItemPlanChecks.Run();
+            SynergyChecks.Run();
+            SkillEffectsChecks.Run();
+            TacticsChecks.Run();
+            RareEffectsChecks.Run();
+            AnalysisChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;
             if (dir!=null) Directory.CreateDirectory(dir);
             Console.WriteLine("layout={0} evidence={1} advice={2}",LayoutChecks.Run(),EvidenceChecks.Run(),AdviceChecks.Run());

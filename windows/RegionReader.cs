@@ -1,0 +1,213 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace HexAssistant {
+    // 仅接受调用方传入的局部位图。锚点在图内，调用方负责加回裁剪偏移。
+    // 以下简中标签、相对位置均为离线输入假设，不能据此推断实局存在相同文本或按钮。
+    public sealed class RegionReader {
+        // 系统内置 csc 无法将分散的 WinMetadata 与 GAC 引用的 Windows.winmd 统一。
+        // 只在初始化时解析 WinRT 接口；语言包缺失时保持静默。
+        private readonly object engine, bgra, ignore;
+        private readonly MethodInfo asBuffer, createBitmap, recognize, asTask;
+        private readonly PropertyInfo lines, words, text, bounds, result;
+
+        private static Type Win(string name) {
+            return Type.GetType(name + ", Windows.Foundation, ContentType=WindowsRuntime", true);
+        }
+
+        public RegionReader() {
+            try {
+                var rt = Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+                var language = Activator.CreateInstance(Win("Windows.Globalization.Language"), "zh-Hans-CN");
+                var ocr = Win("Windows.Media.Ocr.OcrEngine");
+                var output = Win("Windows.Media.Ocr.OcrResult");
+                recognize = ocr.GetMethod("RecognizeAsync");
+                lines = output.GetProperty("Lines");
+                words = Win("Windows.Media.Ocr.OcrLine").GetProperty("Words");
+                var word = Win("Windows.Media.Ocr.OcrWord");
+                text = word.GetProperty("Text");
+                bounds = word.GetProperty("BoundingRect");
+                bgra = Enum.Parse(Win("Windows.Graphics.Imaging.BitmapPixelFormat"), "Bgra8");
+                ignore = Enum.Parse(Win("Windows.Graphics.Imaging.BitmapAlphaMode"), "Ignore");
+                createBitmap = Win("Windows.Graphics.Imaging.SoftwareBitmap").GetMethods()
+                    .Single(m => m.Name == "CreateCopyFromBuffer" && m.GetParameters().Length == 5);
+                asBuffer = rt.GetType("System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions")
+                    .GetMethod("AsBuffer", new[] { typeof(byte[]) });
+                asTask = rt.GetType("System.WindowsRuntimeSystemExtensions").GetMethods()
+                    .Single(m => m.Name == "AsTask" && m.GetGenericArguments().Length == 1 &&
+                        m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType.Name == "IAsyncOperation`1")
+                    .MakeGenericMethod(output);
+                result = asTask.ReturnType.GetProperty("Result");
+                engine = ocr.GetMethod("TryCreateFromLanguage").Invoke(null, new[] { language });
+            } catch (Exception) { engine = null; }
+        }
+
+
+        sealed class Label {
+            public string Text;
+            public Rectangle Box;
+            public int X { get { return Box.Left + Box.Width / 2; } }
+            public int Y { get { return Box.Top + Box.Height / 2; } }
+        }
+
+        static double Coordinate(object rect, string name) {
+            return Convert.ToDouble(rect.GetType().GetProperty(name).GetValue(rect));
+        }
+
+        // Windows OCR 会拆开汉字并丢失词内空格，只有归一化后唯一时才还原标题。
+        static readonly Dictionary<string,string> Canonical = GameData.Augments.Keys
+            .GroupBy(n => String.Concat(n.Where(c => !Char.IsWhiteSpace(c))))
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
+
+        List<Label> Recognize(Bitmap image) {
+            int w = image.Width, h = image.Height;
+            var bytes = new byte[w * h * 4];
+            var bits = image.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try {
+                for (int y = 0; y < h; y++)
+                    Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), bytes, y * w * 4, w * 4);
+            } finally { image.UnlockBits(bits); }
+
+            var buffer = asBuffer.Invoke(null, new object[] { bytes });
+            using (var bitmap = (IDisposable)createBitmap.Invoke(null, new[] { buffer, bgra, w, h, ignore })) {
+                var operation = recognize.Invoke(engine, new object[] { bitmap });
+                var task = (Task)asTask.Invoke(null, new[] { operation });
+                task.GetAwaiter().GetResult();
+                var labels = new List<Label>();
+                foreach (object line in (IEnumerable)lines.GetValue(result.GetValue(task))) {
+                    Label current = null;
+                    foreach (object word in (IEnumerable)words.GetValue(line)) {
+                        var value = new string(((string)text.GetValue(word)).Where(c => !char.IsWhiteSpace(c)).ToArray());
+                        if (value.Length == 0) continue;
+                        var rect = bounds.GetValue(word);
+                        var box = new Rectangle((int)Coordinate(rect, "X"), (int)Coordinate(rect, "Y"),
+                            (int)Coordinate(rect, "Width"), (int)Coordinate(rect, "Height"));
+                        // 合并同一短语的分词，但保留被 OCR 排成同一行的独立列。
+                        if (current == null || box.Left - current.Box.Right > Math.Max(current.Box.Height, box.Height)) {
+                            current = new Label { Text = value, Box = box };
+                            labels.Add(current);
+                        } else {
+                            current.Text += value;
+                            current.Box = Rectangle.Union(current.Box, box);
+                        }
+                    }
+                }
+                foreach (var label in labels) {
+                    string original;
+                    if (Canonical.TryGetValue(label.Text, out original)) label.Text = original;
+                }
+                return labels;
+            }
+        }
+
+        public Frame Read(Bitmap image, out int visibleOwnedCount) {
+            visibleOwnedCount = -1;
+            try {
+                if (engine == null || image == null || image.Width > 4096 || image.Height > 4096) return new Frame();
+                var labels = Recognize(image);
+                var names = labels.Where(l => GameData.Augments.ContainsKey(l.Text)).ToArray();
+                var owned = labels.Where(l => l.Text.StartsWith("已选") || l.Text.StartsWith("已获得")).ToArray();
+                var choice = labels.Where(l => Regex.IsMatch(l.Text, "^选择(一个)?(海克斯|强化)(符文)?$")).ToArray();
+                var shops = labels.Where(l => l.Text == "装备商店" || l.Text == "所有物品").ToArray();
+                // 冲突时不在多个面板中任选一个。已选列表必须独占这块区域。
+                if (owned.Length != 0) {
+                    if (owned.Length != 1 || choice.Length + shops.Length != 0) return new Frame();
+                    int count = Count(owned[0].Text, "^(?:已选|已获得的?)(?:强化|海克斯)(?:符文)?[:：]?([0-9])(?:个)?$");
+                    if (count < 0 || names.Length != count || labels.Count != count + 1 ||
+                        names.Select(n => n.Text).Distinct().Count() != count || names.Any(n => n.Box.Top < owned[0].Box.Bottom))
+                        return new Frame();
+                    visibleOwnedCount = count;
+                    return new Frame { Phase = Phase.Chosen, Names = names.OrderBy(n => n.Y).ThenBy(n => n.X).Select(n => n.Text).ToArray() };
+                }
+                if (shops.Length != 0) {
+                    if (choice.Length != 0 || names.Length != 0) return new Frame();
+                    var buttons = labels.Where(l => l.Text == "购买" || l.Text == "出售" || l.Text == "撤销").ToArray();
+                    if (buttons.Length < 2 || buttons.Select(b => b.Text).Distinct().Count() < 2 ||
+                        buttons.Min(b => b.Box.Top) < shops.Max(s => s.Box.Bottom) + shops[0].Box.Height ||
+                        buttons.Max(b => b.Y) - buttons.Min(b => b.Y) > buttons.Max(b => b.Box.Height)) return new Frame();
+                    return new Frame { Phase = Phase.Shop, Anchors = new[] { Extent(shops.Concat(buttons), image.Size) } };
+                }
+                // 仅一处字形拆分或误读时，按同排坐标重读该短语一次，仍要求整词精确命中。
+                if (choice.Length == 1 && names.Length == 2) {
+                    int lineHeight = names.Max(n => n.Box.Height);
+                    var missing = labels.Where(l => !names.Contains(l) && l != choice[0] &&
+                        Math.Abs(l.Y - names[0].Y) <= lineHeight / 2).ToArray();
+                    if (missing.Length == 1) {
+                        var area = Extent(missing, image.Size);
+                        if (area.Width <= 1024 && area.Height <= 256) {
+                            using (var enlarged = new Bitmap(area.Width * 2, area.Height * 2)) {
+                                using (var g = Graphics.FromImage(enlarged))
+                                    g.DrawImage(image, new Rectangle(Point.Empty, enlarged.Size), area, GraphicsUnit.Pixel);
+                                var retry = Recognize(enlarged);
+                                if (retry.Count == 1 && GameData.Augments.ContainsKey(retry[0].Text)) {
+                                    missing[0].Text = retry[0].Text;
+                                    names = names.Concat(missing).ToArray();
+                                }
+                            }
+                        }
+                    }
+                }
+                if (choice.Length != 1 || names.Length != 3 || names.Select(n => n.Text).Distinct().Count() != 3) return new Frame();
+                return Cards(labels, names.OrderBy(n => n.X).ToArray(), choice[0], image.Size);
+            } catch (Exception) {
+                // 无语言包、图像无效或系统 OCR 不可用时，不保留上次结果。
+                visibleOwnedCount = -1;
+                return new Frame();
+            }
+        }
+
+        static int Count(string value, string pattern) {
+            Match m = Regex.Match(value, pattern);
+            return m.Success ? m.Groups[1].Value[0] - '0' : -1;
+        }
+
+        // 可见文本外接矩形加半行留白，非面板像素级边界。
+        static Rectangle Extent(IEnumerable<Label> group, Size size) {
+            var box = group.Select(l => l.Box).Aggregate(Rectangle.Union);
+            int pad = group.Max(l => l.Box.Height) / 2;
+            box.Inflate(pad, pad);
+            return Rectangle.Intersect(new Rectangle(Point.Empty, size), box);
+        }
+
+        static Frame Cards(List<Label> labels, Label[] row, Label title, Size size) {
+            int height = row.Max(n => n.Box.Height);
+            int gap = Math.Min(row[1].X - row[0].X, row[2].X - row[1].X);
+            if (row.Min(n => n.Box.Top) < title.Box.Bottom || Math.Abs(title.X - row[1].X) > gap / 2 ||
+                row.Max(n => n.Y) - row.Min(n => n.Y) > height / 2 || gap < 3 * height ||
+                row[2].X - row[0].X > 2.45 * gap || row.Any(n => n.Box.Width + height > gap)) return new Frame();
+            string tier = GameData.Augments[row[0].Text].Tier;
+            if (row.Any(n => GameData.Augments[n.Text].Tier != tier)) return new Frame();
+            var frame = new Frame { Phase = Phase.Cards, Tier = tier, Names = row.Select(n => n.Text).ToArray(),
+                Anchors = new Rectangle[3] };
+            // 总次数与每列可用性独立取证。无数字、模糊、相互矛盾时不补零。
+            var counters = labels.Where(l => l.Text.StartsWith("剩余刷新") || l.Text.StartsWith("刷新次数")).ToArray();
+            if (counters.Length == 1 && Math.Abs(counters[0].X - row[1].X) < gap / 2)
+                frame.Remaining = Count(counters[0].Text, "^(?:剩余刷新|刷新次数)[:：]?([0-9])次?$");
+            var enabled = new bool[3];
+            bool complete = true;
+            for (int i = 0; i < row.Length; i++) {
+                Label n = row[i];
+                var column = labels.Where(l => l.Box.Top >= n.Box.Bottom && Math.Abs(l.X - n.X) < gap * .45 && !counters.Contains(l)).ToArray();
+                var controls = column.Where(l => l.Text == "可刷新" || l.Text == "已刷新" || l.Text == "不可刷新").ToArray();
+                if (controls.Length != 1) complete = false;
+                else enabled[i] = controls[0].Text == "可刷新";
+                var extent = Extent(column.Concat(new[] { n }), size);
+                int half = Math.Min(Math.Min(n.X, size.Width - n.X), gap / 2);
+                frame.Anchors[i] = new Rectangle(n.X - half, extent.Top, half * 2, extent.Height);
+            }
+            if (complete) {
+                if (frame.Remaining == 0 && enabled.Any(x => x)) frame.Remaining = -1;
+                else frame.CanReroll = enabled;
+            }
+            return frame;
+        }
+    }
+}

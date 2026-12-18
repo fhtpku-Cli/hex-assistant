@@ -1,0 +1,99 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Web.Script.Serialization;
+
+namespace HexAssistant {
+    public static class AnalysisChecks {
+        static void Check(bool ok, string reason) {
+            if (!ok) throw new InvalidOperationException("集成检查：" + reason);
+        }
+
+        static string Sample(string champion) {
+            const string id = "测试#001";
+            return new JavaScriptSerializer().Serialize(new {
+                gameData = new { gameMode = "KIWI" }, activePlayer = new { riotId = id, currentGold = 1260 },
+                allPlayers = new[] { new { riotId = id, championName = champion, level = 9,
+                    items = new[] { new { slot = 0, itemID = 3084 } } } }
+            });
+        }
+
+        // 只量代码覆盖与输出形状。笛卡尔积不代表游戏可能抽出这些组合。
+        static void Matrix() {
+            int pairs = 0, rated = 0, heroes = 0, shop = 0;
+            var covered = new System.Collections.Generic.HashSet<string>();
+            var names = GameData.Augments.Keys.ToArray();
+            foreach (var h in GameData.Heroes.Values.Distinct()) {
+                var s = new Snapshot { Ready=true, Phase=Phase.Shop,
+                    Current=new Frame { Phase=Phase.Shop, Anchors=new[]{new Rectangle(1,1,200,220)} },
+                    Player=new Player { Champion=h.Title, Level=9, Gold=650 } };
+                heroes++;
+                var items = ItemPlan.Shop(s);
+                Check(items.Tips.Length <= 1, "成装只能一条");
+                shop += items.Tips.Length;
+                s.Current.Phase = s.Phase = Phase.Cards;
+                foreach (var name in names) {
+                    pairs++;
+                    var r = Synergy.Rate(s,name);
+                    if (r == null) continue;
+                    rated++; covered.Add(name);
+                    Check(r.Value >= 0 && r.Value <= 100 && r.Floor >= 0 && r.Floor <= 100 &&
+                        !String.IsNullOrWhiteSpace(r.Reason) && r.Reason.Length <= 17, name + "：评分或理由越界");
+                }
+            }
+            Console.WriteLine("matrix heroes={0} shop={1} rated={2}/{3} names={4}/{5}",heroes,shop,rated,pairs,covered.Count,names.Length);
+            Console.WriteLine("未覆盖：" + String.Join("、", names.Except(covered)));
+        }
+
+        public static void Run() {
+            Matrix();
+            Check(GameData.Heroes["芮尔"] == GameData.Heroes["镕铁少女"] && GameData.Heroes["Kaisa"].Name == "卡莎", "中文称号和代号");
+            Check(GameData.Augments["吞噬灵魂"].Id == 1375 && GameData.Augments["火上浇油"].Id == 1036 &&
+                GameData.Augments["循环往复"].Id == 1068, "真实候选模式编号");
+            Check(GameData.Items[322526].Finished && GameData.Items[322526].From.Contains(323070), "特殊进化前成装");
+            var system = new Analysis();
+            var json = Sample("镕铁少女");
+            long t = 0;
+            var client = new Size(1440,810);
+            var position = new Point(240,110);
+            Placement layout = null;
+            Func<Bitmap,Bitmap,Advice> next = (panel,owned) => system.Read(json,"one",t+=100,client,1f,
+                panel,position,owned,null,out layout);
+            var timer = Stopwatch.StartNew();
+            using (var panel = RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|循环往复|坦克引擎","可刷新|已刷新|可刷新","剩余刷新2次"))
+            using (var shop = RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
+            using (var zero = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+            using (var pick = RegionReaderChecks.Draw(640,210,32,false,"已选强化1","火上浇油"))
+            using (var blank = new Bitmap(400,180)) {
+                Check(next(panel,blank).Tips.Length == 0 && next(panel,blank).Tips.Length == 0, "未知数量不等于零");
+                Check(next(panel,zero).Tips.Length == 0, "首次观察");
+                var cards = next(panel,zero);
+                Check(cards.Tips.Length == 3 && cards.Tips.Any(x=>x.Highlight) && cards.Refresh == "" && layout.Summary.IsEmpty, "不使用全量目录冒充本轮合法池");
+                Check(layout.Strips.Length == 3 && layout.Strips[1].Contains(720,layout.Strips[1].Top) && layout.Strips[0].Top >= 350, "局部偏移还原");
+                using (var canvas = new Bitmap(client.Width,client.Height)) {
+                    using (var g = Graphics.FromImage(canvas)) StripOverlay.Paint(g,layout,cards,1f);
+                    var rect = layout.Strips[0];
+                    Check(canvas.GetPixel(rect.X+rect.Width/2,rect.Y+rect.Height/2).A > 0,"贴条实际绘制");
+                }
+                position.X += 35;
+                Check(next(panel,zero).Tips.Length == 0 && next(panel,zero).Tips.Length == 3, "区域移动先隐藏再恢复");
+                Check(next(blank,pick).Tips.Length == 0 && next(blank,pick).Tips.Length == 0, "选完不弹装备");
+                Check(next(shop,pick).Tips.Length == 0 && next(shop,pick).Tips.Length == 1 && layout.Strips.Length == 1, "商店和完整已选");
+                Check(next(blank,pick).Tips.Length == 0 && layout.Strips.Length == 0, "关店立刻隐藏");
+                Check(next(shop,zero).Tips.Length == 0 && next(shop,zero).Tips.Length == 0, "已选倒退");
+                json = "{}";
+                Check(next(shop,zero).Tips.Length == 0, "接口丢失即隐藏");
+                json = Sample("镕铁少女");
+                position.X -= 10;
+                Check(next(shop,zero).Tips.Length == 0 && next(shop,zero).Tips.Length == 0, "接口恢复和缩放不清空已选");
+                json = Sample("未登记的英雄");
+                Check(next(shop,pick).Tips.Length == 0 && next(shop,pick).Tips.Length == 0, "未知英雄不借用上局建议");
+                json = Sample("芮尔");
+                position = new Point(-1, 0);
+                Check(next(panel,zero).Tips.Length == 0 && next(panel,zero).Tips.Length == 0, "越界隐藏");
+            }
+            Console.WriteLine("双区域 OCR → 接口合并 → 贴条绘制与关店检查通过，耗时 {0} ms",timer.ElapsedMilliseconds);
+        }
+    }
+}

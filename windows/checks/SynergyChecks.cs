@@ -1,0 +1,67 @@
+using System;
+
+namespace HexAssistant {
+    public static class SynergyChecks {
+        static Snapshot State(string alias, int level = 6) {
+            return new Snapshot { Ready = true, Player = new Player { Champion = alias, Level = level } };
+        }
+
+        static Rating Get(Snapshot s, string name) {
+            var r = Synergy.Rate(s, name);
+            if (r == null || r.Value > 100 || r.Floor < 0 || r.Floor > r.Value ||
+                String.IsNullOrWhiteSpace(r.Reason) || r.Reason.Length > 17)
+                throw new Exception("强化评分或理由异常：" + name);
+            return r;
+        }
+
+        static void Better(string name, Snapshot strong, Snapshot weak) {
+            if (Get(strong, name).Value <= Get(weak, name).Value)
+                throw new Exception("未区分构筑条件：" + name);
+        }
+
+        public static void Run() {
+            var lux = State("Lux");
+            if (Synergy.Rate(null, "易损") != null || Synergy.Rate(State("未知英雄"), "易损") != null ||
+                Synergy.Rate(lux, "未知强化") != null || Synergy.Rate(lux, "鞭挞") != null || Synergy.Rate(lux, "全能龙魂") != null)
+                throw new Exception("证据不足时应放弃评分");
+            var rell = State("Rell");
+            rell.Chosen = new[] { "吞噬灵魂" };
+            Better("面包和黄油", rell, State("Rell"));
+            if (Synergy.Rate(lux,"弹球") != null) throw new Exception("缺少雪球证据时不推荐");
+            lux.Player.HasSnowball = true;
+            Get(lux,"弹球"); Get(lux,"冰雪爆裂");
+            lux.Player.HasSnowball = false;
+            Better("老练狙神", lux, State("Garen"));
+            Better("残忍", State("Leona"), State("MasterYi"));
+            Better("天音爆", State("Soraka"), State("Brand"));
+            Better("灵巧", State("Jinx"), State("Jhin"));
+            Better("全凭身法", State("Riven"), State("Ashe"));
+            Better("仆从大师", State("Zyra"), lux);
+            Better("超凡邪恶", lux, State("Lux", 16));
+            Better("狙神飞星", lux, State("Lux", 16));
+            Better("面包和黄油", State("Ezreal"), State("Jinx"));
+            Better("面包和果酱", State("Ashe"), State("Jinx"));
+            Better("面包和奶酪", State("Veigar"), State("Jinx"));
+            var burn = State("Lux");
+            burn.Chosen = new[] { "炼狱导管" };
+            Better("易损", burn, lux);
+            if (Synergy.Rate(burn, "炼狱导管") != null) throw new Exception("不应重复评价已选强化");
+            burn.Chosen = new[] { "回归基本功" };
+            Better("终极刷新", lux, burn);
+            burn.Chosen = new[] { "未识别" };
+            if (Synergy.Rate(burn, "易损") != null) throw new Exception("未确认的已选项不能参与评分");
+            var equipped = State(GameData.Heroes["Lux"].Title);
+            equipped.Player.Items = new[] { 6653 };
+            Better("易损", equipped, lux);
+            equipped.Player.Items = new[] { 3115 };
+            Better("虚幻武器", equipped, lux);
+            equipped.Player.Items = new[] { 3157, 3089 };
+            Better("沃格勒特的巫师帽", equipped, lux);
+            var carry = State("Jinx");
+            carry.Player.Items = new[] { 3031 };
+            Better("升级：无尽之刃", carry, State("Jinx"));
+            if (Get(carry, "升级：无尽之刃").Floor <= Get(State("Jinx"), "升级：无尽之刃").Floor)
+                throw new Exception("已有对应装备应减少成型风险");
+        }
+    }
+}

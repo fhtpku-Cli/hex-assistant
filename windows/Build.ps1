@@ -11,7 +11,9 @@ try {
         node windows/art.mjs
         if ($LASTEXITCODE) { throw 'Art build failed.' }
     }
-    $options = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001','/langversion:5','/win32manifest:windows/app.manifest','/r:System.Web.Extensions.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Core.dll')
+    node windows/catalog.mjs
+    if ($LASTEXITCODE) { throw 'Catalog build failed.' }
+    $options = @('/resource:.cache/cd16/catalog.json,catalog.json','/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001','/langversion:5','/win32manifest:windows/app.manifest','/r:System.Web.Extensions.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll','/r:System.Core.dll')
     foreach ($icon in @('bridge','rell','soul','fire','cycle','heart','armor','shield','bolt','tear')) {
         $options += "/resource:.cache/windows-art/$icon.png,$icon.png"
     }

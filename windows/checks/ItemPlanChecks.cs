@@ -1,0 +1,89 @@
+using System;
+using System.Drawing;
+using System.Linq;
+
+namespace HexAssistant {
+    public static class ItemPlanChecks {
+        static Snapshot Shop(string hero, params string[] picks) {
+            return new Snapshot { Ready = true, Phase = Phase.Shop, Chosen = picks,
+                Current = new Frame { Phase = Phase.Shop, Anchors = new[] { new Rectangle(1, 1, 150, 100) } },
+                Player = new Player { Champion = hero, Level = 9, Gold = 400, ExpectedPicks = picks.Length } };
+        }
+
+        static void Check(bool ok, string detail) {
+            if (!ok) throw new InvalidOperationException("出装检查失败：" + detail);
+        }
+
+        static string Next(Snapshot s, params int[] items) {
+            s.Player.Items = items;
+            Advice a = ItemPlan.Shop(s);
+            Check(a.Refresh == "" && a.Tips.Length <= 1, "只出单条");
+            if (a.Tips.Length == 0) return "";
+            Tip t = a.Tips.Single();
+            Check(t.Highlight && t.Reason.Length > 0 && t.Reason.Length <= 21, t.Title + "短理由");
+            Check(t.Title == "女神之泪" ? t.Label == "提前买" : t.Label == "下一件成装" &&
+                  GameData.Items.Values.Any(i => i.Finished && i.Name == t.Title), t.Title + "不是成装");
+            Check(!items.Any(id => GameData.Items[id].Name == t.Title), "重复装备");
+            return t.Title;
+        }
+
+        public static void Run() {
+            var s = Shop("芮尔");
+            Check(Next(s) == "心之钢", "前期叠血");
+            s.Player.Level = 16;
+            Check(Next(s) != "心之钢", "后期缩短叠层窗口");
+            s.Current.Phase = Phase.Quiet;
+            Check(Next(s) == "", "商店消失");
+            s.Current.Phase = Phase.Shop;
+            s.Current.Anchors[0] = Rectangle.Empty;
+            Check(Next(s) == "", "缺商店锚点");
+            s = Shop("芮尔");
+            s.Ready = false;
+            Check(Next(s) == "", "不稳定");
+            s.Ready = true;
+            s.Player.ExpectedPicks = 1;
+            Check(Next(s) == "" && Next(Shop("芮尔", "不明强化")) == "", "已选缺失或未知");
+            Check(Next(Shop("不明英雄")) == "" && Next(Shop("芮尔"), 999999) == "", "英雄或装备未知");
+
+            Check(Next(Shop("Rell", "坦克引擎")) == "千变者贾修", "生命配双抗");
+            Check(Next(Shop("镕铁少女", "黎明使者的坚决")) == "振奋盔甲", "放大回复");
+            Check(Next(Shop("芮尔", "升级：献祭"), 6664) != "日炎圣盾", "献祭互斥");
+            Check(Next(Shop("芮尔", "艾卡西亚的陷落"), 3068) == "璀璨回响", "任务允许补第二件献祭装备");
+            Check(Next(Shop("芮尔", "艾卡西亚的陷落"), 6664) == "日炎圣盾", "逆序补齐任务");
+            Check(Next(Shop("芮尔", "艾卡西亚的陷落"), 223069) != "日炎圣盾", "任务完成不重买");
+            Check(Next(Shop("卡莎", "双刀流")) == "鬼索的狂暴之刃", "普攻路线");
+            Check(Next(Shop("卡莎", "老练狙神")) == "视界专注", "远程消耗");
+            Check(Next(Shop("Kaisa"), 3802) == "卢登的回声", "章节引导法术路线");
+            Check(Next(Shop("虚空之女"), 3124) == "纳什之牙", "攻速与攻击特效");
+            Check(Next(Shop("卡莎", "物理转魔法"), 323070) == "大天使之杖", "泪配转法强");
+            Check(Next(Shop("卡莎", "纯粹主义者 - 术师", "双刀流"), 6655) != "纳什之牙", "攻速转急速");
+            Check(Next(Shop("金克丝", "升级：无尽之刃")) == "无尽之刃", "升级联动");
+            Check(Next(Shop("金克丝"), 3033, 6676, 6672, 3031, 3072) != "多米尼克领主的致意", "穿甲互斥");
+            Check(Next(Shop("拉克丝"), 3137, 3089, 4645, 6655) != "虚空之杖", "法穿互斥");
+            Check(Next(Shop("盖伦"), 3156, 6610, 3071) != "斯特拉克的挑战护手", "护盾互斥");
+            Check(Next(Shop("伊泽瑞尔"), 3508) != "三相之力", "咒刃互斥");
+            Check(Next(Shop("芮尔"), 6665, 3084, 3065, 2502, 3111, 3075) == "", "满格无组件");
+            Check(Next(Shop("芮尔"), 6665, 3084, 3065, 2502, 3111, 6660) == "日炎圣盾", "满格可合成");
+            Check(Next(Shop("芮尔"), 6665, 3084, 3065, 2502, 3111, 1006) == "", "满格有无关组件");
+            Check(Next(Shop("拉克丝"), 6655, 3089, 4645, 3135, 3020, 1029) == "中娅沙漏", "满格经护臂合成中娅");
+            Check(Next(Shop("芮尔"), 323050, 3084, 6665, 2502, 3111, 3067) != "基克的聚合", "模式装备不重买");
+            var late = Shop("芮尔");
+            late.Player.Level = 12;
+            Check(Next(late, 6660) == "基克的聚合" && Next(late, 6660, 1031) == "日炎圣盾", "按已买组件调整优先级");
+
+            s = Shop("伊泽瑞尔");
+            s.Player.Level = 4;
+            Check(Next(s) == "女神之泪", "早叠泪");
+            s.Player.Gold = 399;
+            Check(Next(s) != "女神之泪", "不够买泪");
+            s.Player.Gold = 400;
+            Check(Next(s, 323070) == "魔宗" && Next(s, 3070) == "魔宗", "两种泪配方");
+            Check(Next(s, 323042) == "三相之力", "魔切不再叠泪");
+            Check(Next(Shop("瑞兹"), 323070) == "大天使之杖", "法术泪路线");
+            Check(Next(Shop("芮尔"), 323070) == "凛冬之临", "控制泪路线");
+            Check(Next(Shop("娑娜"), 323070) == "耳语头环", "辅助泪路线");
+            foreach (string name in new[] { "金克丝", "盖伦", "劫", "拉克丝", "娑娜", "芮尔" })
+                Check(Next(Shop(name)) != "", "职业覆盖 " + name);
+        }
+    }
+}

@@ -13,7 +13,7 @@ namespace HexAssistant {
             return map != null && map.TryGetValue(key, out value) ? value : null;
         }
 
-        public static Player Parse(string json, string session) {
+        public static Player Parse(string json, string session, bool strictInventory = false) {
             if (String.IsNullOrEmpty(json) || json.Length > Limit || String.IsNullOrWhiteSpace(session)) return null;
             object root;
             try {
@@ -47,13 +47,27 @@ namespace HexAssistant {
             double amount = Convert.ToDouble(gold);
             if (!(amount >= 0 && amount <= Int32.MaxValue)) return null;
 
+            // 历史统计可容忍不完整槽位；为装备建议服务时，不把残缺背包当作空背包。
+            if (strictInventory) {
+                var seen = new bool[7];
+                foreach (var item in items) {
+                    int slot = Get(item, "slot") as int? ?? -1;
+                    int itemId = Get(item, "itemID") as int? ?? -1;
+                    if (slot < 0 || slot > 6 || seen[slot] || itemId <= 0 ||
+                        (slot != 6 && !GameData.Items.ContainsKey(itemId))) return null;
+                    seen[slot] = true;
+                }
+            }
             // 缺槽位的条目保留输入顺序，排在已知槽位之后。
             var inventory = items.OfType<Map>()
                 .Select(i => new { Id = Get(i, "itemID") as int?,
                                    Slot = i.ContainsKey("slot") ? i["slot"] as int? ?? -1 : (int?)null })
                 .Where(i => i.Id > 0 && (!i.Slot.HasValue || i.Slot >= 0 && i.Slot < 6))
                 .OrderBy(i => i.Slot ?? 6).Select(i => i.Id.Value).ToArray();
-            return new Player { Session = session, Champion = champion, Level = level.Value,
+            var spells = Get(self, "summonerSpells") as Map;
+            bool snow = spells != null && new[] { "summonerSpellOne", "summonerSpellTwo" }.Any(slot =>
+                Get(Get(spells, slot), "rawDisplayName") as string == "GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName");
+            return new Player { Session = session, Champion = champion, Level = level.Value, HasSnowball = snow,
                                 Gold = (int)amount, Items = inventory, ExpectedPicks = -1 };
         }
     }

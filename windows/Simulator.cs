@@ -310,7 +310,7 @@ namespace HexAssistant {
                     names.Add(name);
                 }
             }
-            return new Frame { Phase=phase, Anchors=panels.ToArray(), Names=names.ToArray(), Remaining=remaining };
+            return new Frame { Phase=phase, Anchors=panels.ToArray(), Names=names.ToArray(), Remaining=remaining, Tier="金色" };
         }
     }
 }

@@ -8,7 +8,7 @@ namespace HexAssistant {
 
         static Snapshot Board(string[] names, params string[] picks) {
             var player = new Player { Champion = "芮尔", Level = 9, Items = new[] { 3084, 1031 }, ExpectedPicks = picks.Length };
-            var frame = new Frame { Phase = Phase.Cards, Names = names, Remaining = 2 };
+            var frame = new Frame { Phase = Phase.Cards, Names = names, Remaining = 2, Tier = "金色" };
             return new Snapshot { Phase = frame.Phase, Current = frame, Player = player, Ready = true, Chosen = picks };
         }
 

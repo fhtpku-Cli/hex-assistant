@@ -9,13 +9,16 @@ namespace HexAssistant {
         public Rectangle[] Anchors = new Rectangle[0];
         public string[] Names = new string[0];
         public int Remaining = -1;
-        public string Tier = "金色";
+        public string Tier = "";
+        public bool[] CanReroll; // 无独立可刷新证据时不假定三个槽位均可用。
+        public string[] Seen = new string[0];
     }
     public sealed class Player {
         public string Session = "";
         public string Champion = "";
         public int Level;
         public int Gold;
+        public bool HasSnowball; // 只接受本人当前召唤师技能明确显示的标记。
         public int[] Items = new int[0];
         public int ExpectedPicks; // 模拟赛程提供，实战不能仅凭等级推断已选。
     }
