@@ -230,7 +230,7 @@ namespace HexAssistant {
 
         internal static string TimedSample(double seconds, int level, int gold = 500) {
             return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {
-                gameData = new { gameMode = "KIWI", gameTime = seconds }, events = new { Events = new object[0] },
+                gameData = new { gameMode = "KIWI", mapNumber = 12, gameTime = seconds }, events = new { Events = new object[0] },
                 activePlayer = new { riotId = "测试#1", currentGold = gold },
                 allPlayers = new[] { new { riotId = "测试#1", championName = "芮尔", level, items = new object[0] } }
             });
@@ -358,6 +358,16 @@ namespace HexAssistant {
                         Check(!host.Submit(json,"retired",old,1f,now-150,now-130), "旧局采样倒序");
                     }
                     step(cards,zero,0); step(cards,zero,0);
+                    step(shop,one,0); step(shop,one,1);
+                    submit(shop,one);
+                    using (var scene = Compose(owner.ClientSize,shop,one)) {
+                        now += 40;
+                        string otherMap = json.Replace(@"""mapNumber"":12", @"""mapNumber"":11");
+                        Check(otherMap != json && !host.Submit(otherMap,session,scene,1f,now,now) && !host.Visible,
+                            "地图变化时立即撤回商店建议");
+                    }
+                    Drain(host); Check(!host.Visible, "上一张地图的迟到识别重新绘制");
+                    step(shop,badge,0); step(shop,badge,0);
                     step(shop,one,0); step(shop,one,1);
                     submit(shop,one); owner.ClientSize = new Size(1500,850);
                     Check(!host.Visible, "缩放未立即隐藏"); Drain(host); Check(!host.Visible, "迟到任务重新绘制");

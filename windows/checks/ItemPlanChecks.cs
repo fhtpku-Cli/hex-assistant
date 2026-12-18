@@ -22,7 +22,7 @@ namespace HexAssistant {
             Tip t = a.Tips.Single();
             Check(t.Highlight && t.Reason.Length > 0 && t.Reason.Length <= 21, t.Title + "短理由");
             Check(t.Title == "女神之泪" ? t.Label == "提前买" : t.Label == "下一件成装" &&
-                  GameData.Items.Values.Any(i => i.Finished && i.Name == t.Title), t.Title + "不是成装");
+                  GameData.Items.Values.Any(i => i.Finished && i.KiwiRecipe && i.Name == t.Title), t.Title + "不是成装");
             Check(!items.Any(id => GameData.Items[id].Name == t.Title), "重复装备");
             return t.Title;
         }
@@ -43,10 +43,99 @@ namespace HexAssistant {
             }
             Console.WriteLine("成装判重 英雄={0} 物品={1} 有建议={2} 静默={3}",heroes.Length,items.Length,shown,heroes.Length*items.Length-shown);
             Check(shown > 0, "全部静默");
+            FullBags(heroes.OrderBy(h=>h.Alias, StringComparer.Ordinal).ToArray());
             return 0;
         }
 
+        static bool HasPart(ItemInfo item, int id) {
+            return item.From.Any(part => part == id || (item.Id == 3157 && part == 2420 && id == 2421) ||
+                HasPart(GameData.Items[part], id));
+        }
+
+        // 有放回抽样刻意包含重复件及本来就冲突的背包，只检验建议没有新增冲突。
+        static void FullBags(HeroInfo[] heroes) {
+            var rng = new Random(7356);
+            var pool = GameData.Items.Values.Where(i=>i.KiwiRecipe || i.UsedArmguard).OrderBy(i=>i.Id).ToArray();
+            var augments = GameData.Augments.Values.OrderBy(i=>i.Id).ToArray();
+            int shown = 0;
+            for (int i = 0; i < 20000; i++) {
+                var bag = Enumerable.Range(0, 6).Select(k=>pool[rng.Next(pool.Length)].Id).ToArray();
+                string pick = augments[rng.Next(augments.Length)].Name;
+                var s = Shop(heroes[i % heroes.Length].Alias, pick);
+                s.Player.Level = rng.Next(3,19);
+                string name = Next(s, bag);
+                if (name.Length == 0) continue;
+                var item = pool.Single(t=>t.KiwiRecipe && t.Finished && t.Name == name);
+                Check(bag.Any(id=>HasPart(item,id)), "满栏没有可用材料 " + name);
+                var left = bag.ToList();
+                foreach (int part in item.From) left.Remove(part);
+                foreach (int id in left.Intersect(item.Conflicts)) {
+                    bool quest = pick == "艾卡西亚的陷落" &&
+                        ((id == 3068 && item.Id == 6664) || (id == 6664 && item.Id == 3068));
+                    Check(quest, "满栏装备互斥 " + name + " " + id);
+                }
+                shown++;
+            }
+            Check(shown > 0 && shown < 20000, "满栏未覆盖建议与静默两种结果");
+            Console.WriteLine("满栏抽测=20000 建议={0} 静默={1} 抽样物品数={2}", shown, 20000-shown, pool.Length);
+        }
+
+        static void MapRecipes() {
+            foreach (int id in new[] { 3070, 3003, 3004, 3119, 2526, 3050, 3190, 3107, 6617, 3504, 6616, 2065 })
+                Check(GameData.Items[id].KiwiRecipe && !GameData.Items[id+320000].KiwiRecipe, "同名配方不能跨地图 " + id);
+            var ezreal = Shop("伊泽瑞尔");
+            Check(Next(ezreal, 3070, 3133, 1036) == "魔宗" && ItemPlan.Shop(ezreal).Tips[0].Reason.StartsWith("材料已齐"),
+                "只认本图配方中的女神之泪");
+            Check(Next(ezreal, 323070, 3133, 1036) == "魔宗" && !ItemPlan.Shop(ezreal).Tips[0].Reason.StartsWith("材料已齐"),
+                "同名异图泪不抵魔宗材料");
+            var lux = Shop("拉克丝");
+            Check(!GameData.Items[2421].KiwiRecipe && GameData.Items[2421].UsedArmguard, "碎裂形态只抵材料");
+            foreach (int arm in new[] { 2420, 2421 }) {
+                Check(Next(lux, 6655, 3089, 4645, 3135, 3020, arm) == "中娅沙漏" &&
+                    !ItemPlan.Shop(lux).Tips[0].Reason.StartsWith("材料已齐"), "满栏护臂可腾位，仍缺大棒");
+                Check(Next(lux, 6655, 3089, 4645, 3135, 1058, arm) == "中娅沙漏" &&
+                    ItemPlan.Shop(lux).Tips[0].Reason.StartsWith("材料已齐") && lux.Player.Items[5] == arm,
+                    "已用和未用护臂都能抵扣一次，背包不变");
+            }
+            Check(Next(lux, 6655, 3089, 4645, 3135, 3020, 773191) == "", "同名其他配方的护臂不抵扣");
+            foreach (string hero in new[] { "娑娜", "索拉卡" }) {
+                var help = Shop(hero, "急救用具");
+                Check(Next(help, 3067, 1028, 3114) == "救赎" && !ItemPlan.Shop(help).Tips[0].Reason.StartsWith("材料已齐"),
+                    "燃烧宝石、红水晶和禁忌雕像不够合成救赎");
+                Check(Next(help, 3108, 3114) == "救赎" && ItemPlan.Shop(help).Tips[0].Reason.StartsWith("材料已齐"),
+                    "恶魔法典和禁忌雕像已经配齐");
+                Check(Next(help, 3067, 4642) == "月石再生器" && ItemPlan.Shop(help).Tips[0].Reason.StartsWith("材料已齐"),
+                    "月石再生器不再要求额外红水晶");
+                Check(Next(help, 3084, 6665, 3083, 3047, 3065, 1028) == "月石再生器",
+                    "满栏时红水晶可用于月石，不能为救赎腾格");
+                Check(Next(help, 323107, 3108, 3114) != "救赎", "现有异图同名装备仍判重");
+            }
+        }
+
+        static void ModeLimits() {
+            var lux = Shop("拉克丝");
+            lux.Player.Level = 15;
+            Check(!GameData.Items[773070].KiwiRecipe && !GameData.Items[223084].KiwiRecipe,
+                "同一地图其他玩法的泪和心之钢不可作为候选");
+            Check(Next(lux, 8010, 3089, 4645, 6655) != "虚空之杖", "放血者的诅咒已占法穿组");
+            Check(Next(lux, 8020, 3089, 4645, 6655) == "虚空之杖", "深渊面具未占法穿组");
+            Check(Next(lux, 4630, 3089, 4645, 6655) == "虚空之杖", "合成会用掉枯萎珠宝");
+            Check(Next(lux, 4630, 4630, 3089, 4645, 6655) != "虚空之杖", "每次合成只能抵扣一颗枯萎珠宝");
+            foreach (int shield in new[] { 3155, 3156, 2525, 3053, 6673 })
+                Check(Next(lux, 3070, shield) != "大天使之杖", "大天使与救主灵刃同组 " + shield);
+            var ryze = Shop("瑞兹");
+            ryze.Player.Level = 4;
+            Check(Next(ryze, 3155) != "女神之泪", "不能为已冲突的成装提前买泪");
+            Check(Next(Shop("伊泽瑞尔"), 3057) == "三相之力", "耀光可合成同组咒刃");
+            Check(Next(Shop("盖伦"), 3040, 6610, 3071) != "斯特拉克的挑战护手", "进化后仍占救主灵刃组");
+            foreach (var item in GameData.Items.Values)
+                foreach (int other in item.Conflicts)
+                    Check(other != item.Id && GameData.Items[other].Conflicts.Contains(item.Id), "互斥关系必须双向");
+        }
+
         public static void Run() {
+            ModeLimits();
+            MapRecipes();
             var s = Shop("芮尔");
             Check(Next(s) == "心之钢", "前期叠血");
             s.Player.HighHealth = true;
@@ -160,7 +249,7 @@ namespace HexAssistant {
             s.Player.Gold = 399;
             Check(Next(s) != "女神之泪", "不够买泪");
             s.Player.Gold = 400;
-            Check(Next(s, 323070) == "魔宗" && Next(s, 3070) == "魔宗", "两种泪配方");
+            Check(Next(s, 323070) == "魔宗" && Next(s, 3070) == "魔宗", "同系列泪识别构筑方向");
             Check(Next(s, 323042) == "三相之力", "魔切不再叠泪");
             Check(Next(Shop("瑞兹"), 323070) == "大天使之杖", "法术泪路线");
             Check(Next(Shop("芮尔"), 323070) == "凛冬之临", "控制泪路线");

@@ -10,7 +10,9 @@ namespace HexAssistant {
 
         internal static bool EarlyTear(Player p) {
             HeroInfo hero;
-            return p.Level <= 6 && p.Gold >= 400 && p.Items != null && p.Items.Length < 6 &&
+            ItemInfo tear;
+            return p.Level <= 6 && p.Items != null && p.Items.Length < 6 &&
+                GameData.Items.TryGetValue(3070, out tear) && tear.KiwiRecipe && tear.Price > 0 && p.Gold >= tear.Price &&
                 !String.IsNullOrEmpty(p.Champion) && GameData.Heroes.TryGetValue(p.Champion, out hero) &&
                 hero.CanUseMana(p) && (EarlyAD(hero.Alias) || EarlyAP(hero.Alias));
         }
@@ -32,16 +34,10 @@ namespace HexAssistant {
             return new Plan(p, hero, s.Chosen).Choose();
         }
 
-        // 同名的模式专属装备有自己的配方。系列判重用基础编号，合成校验保留实际编号。
+        // 仅对已有物品做系列判重。候选和配方均按地图 12 的具体编号核对。
         static int BaseId(int id) { return id >= 320000 && id < 330000 ? id - 320000 : id; }
-        static readonly int[][] Exclusive = {
-            new[] { 3003, 3004, 3119, 2526, 3040, 3042, 3121, 2530 }, // 法力积攒与进化形态
-            new[] { 3033, 3036, 6694, 3071, 3302 }, // 百分比穿甲与削甲
-            new[] { 3135, 3137, 3302, 8020 },
-            new[] { 3053, 3155, 3156, 6673 }, // 救主灵刃
-            new[] { 3078, 3100, 6662, 2510, 3508 }, // 咒刃
-            new[] { 3068, 6664 }
-        };
+        // 进化形态和另外的泪系成装不重复规划。
+        static readonly int[] TearLine = { 3003, 3004, 3119, 2526, 3040, 3042, 3121, 2530 };
 
         sealed class Plan {
             readonly Player p;
@@ -67,10 +63,22 @@ namespace HexAssistant {
             bool Pick(params string[] names) { return chosen.Overlaps(names); }
             bool Is(params string[] aliases) { return aliases.Contains(hero.Alias, StringComparer.OrdinalIgnoreCase); }
 
+            // 先扣除实际合成会消耗的组件，再看剩余格是否和目标同属限持一件的组。
+            bool Blocked(ItemInfo target, IEnumerable<int> remaining) {
+                foreach (int id in target.Conflicts) {
+                    if ((target.Id == 3068 && id == 6664 || target.Id == 6664 && id == 3068) &&
+                        Pick("艾卡西亚的陷落")) continue;
+                    if (remaining.Contains(id)) return true;
+                    // 已购的同名变体仍用于判重，但不把异图组件当成本图材料。
+                    if (!target.From.Contains(id) && Has(id)) return true;
+                }
+                return false;
+            }
+
             // 一个组件只抵一条分支。已持有中间件时不再重复计算其下的基础件。
             static bool Match(int id, List<int> bag, HashSet<int> path, ref int progress) {
                 ItemInfo item;
-                if (!GameData.Items.TryGetValue(id, out item) || !path.Add(id)) return false;
+                if (!GameData.Items.TryGetValue(id, out item) || !item.KiwiRecipe || !path.Add(id)) return false;
                 if (bag.Remove(id)) progress += item.From != null && item.From.Length > 0 ? 16 : 6;
                 else if (item.From != null) {
                     foreach (int part in item.From) if (!Match(part, bag, path, ref progress)) return false;
@@ -80,27 +88,26 @@ namespace HexAssistant {
             }
 
             // 直接配方需要逐个消耗，两个相同的材料不能由同一格代替。
-            bool ReadyToCombine(ItemInfo item) {
-                var slots = new List<int>(p.Items);
+            static bool ReadyToCombine(ItemInfo item, List<int> slots) {
                 return item.From.Length >= 2 && item.From.All(id => slots.Remove(id));
             }
 
             // 基础件加 6、中间件加 16，未凑齐时最多加 32。齐全时再计一次合成释放格子的价值。
             // 这些分数只比较当前可行路线，不是胜率或金币估计。
             void Offer(int id, int priority, string why) {
-                bool flame = id == 3068 || id == 6664;
-                if (Has(id) || (flame && Has(223069))) return;
-                if (!(flame && Pick("艾卡西亚的陷落")) && Exclusive.Any(group => group.Contains(id) && Has(group))) return;
-                if (Has(228002) && (id == 3089 || id == 3157)) return;
-                if (id == 3071 && Has(3035)) return;
+                if (Has(id) || (TearLine.Contains(id) && Has(TearLine))) return;
                 ItemInfo item;
-                bool baseTear = p.Items.Contains(3070) && Exclusive[0].Contains(id);
-                if ((baseTear || !GameData.Items.TryGetValue(320000 + id, out item)) && !GameData.Items.TryGetValue(id, out item)) return;
+                if (!GameData.Items.TryGetValue(id, out item)) return;
                 if (!item.Finished || item.From == null || item.From.Length == 0 || String.IsNullOrEmpty(item.Name)) return;
+                // 只在评估中娅时折算已用护臂。保留原始背包，不能直接推荐购买碎裂形态。
                 var bag = new List<int>(p.Items);
+                if (id == 3157) {
+                    for (int i = 0; i < bag.Count; i++)
+                        if (GameData.Items[bag[i]].UsedArmguard) bag[i] = 2420;
+                }
+                bool complete = ReadyToCombine(item, new List<int>(bag));
                 int progress = 0;
-                if (!Match(item.Id, bag, new HashSet<int>(), ref progress) || bag.Count >= 6) return;
-                bool complete = ReadyToCombine(item);
+                if (!Match(item.Id, bag, new HashSet<int>(), ref progress) || bag.Count >= 6 || Blocked(item, bag)) return;
                 // 满栏时，两件合一腾一格已计入齐件奖励。每多腾一格按一个基础件计，仍受原上限约束。
                 int extraSlots = complete && p.Items.Length == 6 ? item.From.Length - 2 : 0;
                 int score = priority + (complete ? Math.Min(48, progress + 6 * extraSlots) + 16 : Math.Min(progress, 32));
@@ -125,12 +132,13 @@ namespace HexAssistant {
                     Offer(3068, 155, "任务要日炎和璀璨回响，补日炎");
                     Offer(6664, 154, "任务要两件献祭装，补璀璨回响");
                 }
+                // 同名泪只能提示路线，材料进度仍按精确编号核算。
                 if (Has(3070) && canMana && !convertsMana) {
-                    if (kaisaMage || (magic && Is("Varus", "KogMaw", "Ezreal"))) Offer(3003, 115, "把泪的法力转成法强");
-                    else if (tearAD || Is("Kaisa", "Varus", "Corki", "MissFortune", "Ashe")) Offer(3004, 115, "把泪的法力转成攻击力");
-                    if (tearAP || role == "mage") Offer(3003, 115, "把泪的法力转成法强");
+                    if (kaisaMage || (magic && Is("Varus", "KogMaw", "Ezreal"))) Offer(3003, 115, "额外法力提升法强，叠满进化");
+                    else if (tearAD || Is("Kaisa", "Varus", "Corki", "MissFortune", "Ashe")) Offer(3004, 115, "提高法力与攻击力，叠满进化");
+                    if (tearAP || role == "mage") Offer(3003, 115, "额外法力提升法强，叠满进化");
                     if (Is("Rell", "Leona", "Nautilus", "Maokai", "Amumu", "Sejuani", "Taric")) Offer(3119, 115, "泪叠满进化后，控人能拿盾");
-                    if (Is("Sona", "Soraka", "Lulu", "Janna", "Nami", "Milio")) Offer(2526, 115, "利用已买的泪，补辅助续航");
+                    if (Is("Sona", "Soraka", "Lulu", "Janna", "Nami", "Milio")) Offer(2526, 115, "补治疗和护盾强度，进化后持续回血");
                 }
 
                 if (Is("Rell", "Taric", "Rakan", "Braum", "Thresh") || role == "tank") Tank();
@@ -157,15 +165,15 @@ namespace HexAssistant {
                 else if (role == "fighter") Fighter(onHit);
                 else if (role == "support") Support();
 
-                // 首轮叠泪只限明确依赖法力的路线。400 金是本地资料中的泪价格。
+                // 首轮叠泪只限明确依赖法力且成装路线可行的英雄。
                 if (EarlyTear(p) &&
-                    !Has(3070) && !Has(Exclusive[0]) && !p.Items.Any(id => GameData.Items[id].Finished) &&
+                    !Has(3070) && !Has(TearLine) && !p.Items.Any(id => GameData.Items[id].Finished) &&
                     !Pick("物理转魔法", "魔法转物理", "没法力，没问题")) {
                     ItemInfo tear, target;
                     int line = tearAD ? 3004 : 3003;
-                    if ((GameData.Items.TryGetValue(320000 + line, out target) || GameData.Items.TryGetValue(line, out target)) &&
-                        target.Finished && target.From != null && target.From.Any(id => BaseId(id) == 3070) &&
-                        GameData.Items.TryGetValue(target.From.First(id => BaseId(id) == 3070), out tear))
+                    if (GameData.Items.TryGetValue(line, out target) && target.KiwiRecipe && target.Finished &&
+                        target.From != null && target.From.Contains(3070) && !Blocked(target, p.Items) &&
+                        GameData.Items.TryGetValue(3070, out tear) && tear.KiwiRecipe)
                         tip = new Tip { Label = "提前买", Title = tear.Name, Reason = "趁早用技能叠法力，提前进化", Highlight = true };
                 }
                 return tip == null ? new Advice() : new Advice { Tips = new[] { tip } };

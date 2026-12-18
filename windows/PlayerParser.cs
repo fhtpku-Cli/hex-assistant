@@ -39,7 +39,10 @@ namespace HexAssistant {
               catch (FormatException) { return null; }
               catch (OverflowException) { return null; }
 
-            if (Get(Get(root, "gameData"), "gameMode") as string != "KIWI") return null;
+            var game = Get(root, "gameData") as Map;
+            // 本版只核实过 KIWI 的地图 12 配方。缺少地图或编号与名称矛盾，不能套用。
+            if (Get(game, "gameMode") as string != "KIWI" || !Object.Equals(Get(game, "mapNumber"), 12) ||
+                (game.ContainsKey("mapName") && game["mapName"] as string != "Map12")) return null;
             var active = Get(root, "activePlayer");
             var id = Get(active, "riotId") as string;
             var players = Get(root, "allPlayers") as object[];
@@ -90,7 +93,7 @@ namespace HexAssistant {
             var kind = Get(stats, "resourceType") as string;
             var resource = String.IsNullOrWhiteSpace(kind) ? ResourceKind.Unknown :
                 kind == "MANA" ? ResourceKind.Mana : ResourceKind.Other;
-            object time = Get(Get(root, "gameData"), "gameTime");
+            object time = Get(game, "gameTime");
             if (time is int || time is double || time is decimal) {
                 double value = Convert.ToDouble(time);
                 if (value >= 0 && value <= Int32.MaxValue) seconds = value;

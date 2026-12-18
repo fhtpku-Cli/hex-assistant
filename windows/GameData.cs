@@ -19,8 +19,9 @@ namespace HexAssistant {
     public sealed class ItemInfo {
         public string Name;
         public int Id;
-        public int[] From;
-        public bool Finished, GrantsMana;
+        public int[] From, Conflicts;
+        public int Price;
+        public bool Finished, GrantsMana, KiwiRecipe, UsedArmguard;
     }
     public static class GameData {
         public sealed class Catalog {

@@ -4,7 +4,7 @@ using System.Linq;
 namespace HexAssistant {
     public static class PlayerChecks {
         public static int Run() {
-            const string start = @"{""gameData"":{""gameMode"":""KIWI""},""activePlayer"":{""riotId"":""测试#001"",""currentGold"":215.9},""allPlayers"":[";
+            const string start = @"{""gameData"":{""gameMode"":""KIWI"",""mapNumber"":12,""mapName"":""Map12""},""activePlayer"":{""riotId"":""测试#001"",""currentGold"":215.9},""allPlayers"":[";
             const string other = @"{""riotId"":""测试#002"",""championName"":""其他"",""level"":4,""items"":[]}";
             const string mine = @"{""riotId"":""测试#001"",""championName"":""镕铁少女"",""level"":12,""items"":[
                 {""slot"":3,""itemID"":1031},{""slot"":6,""itemID"":999},{""slot"":0,""itemID"":3084},
@@ -20,6 +20,9 @@ namespace HexAssistant {
             }
             foreach (string input in new[] { null, "", "{}", "{", start + other + "]}",
                 start + mine + "," + mine + "]}", valid.Replace("KIWI", "OTHER"),
+                valid.Replace("mapNumber", "unknown"), valid.Replace("Map12", "Map11"),
+                valid.Replace(@"""mapNumber"":12", @"""mapNumber"":11"),
+                valid.Replace(@"""mapNumber"":12", @"""mapNumber"":""12"""),
                 valid.Replace("测试#001", ""), valid.Replace("测试#001", "测试"),
                 valid.Replace("currentGold", "missing"), new string(' ', 1048576) + valid }) {
                 if (PlayerParser.Parse(input, "demo") != null) throw new InvalidOperationException("误接收无效数据");

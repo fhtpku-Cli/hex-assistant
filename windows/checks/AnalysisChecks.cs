@@ -13,7 +13,7 @@ namespace HexAssistant {
         internal static string Sample(string champion, object stats = null) {
             const string id = "测试#001";
             return new JavaScriptSerializer().Serialize(new {
-                gameData = new { gameMode = "KIWI" }, activePlayer = new { riotId = id, currentGold = 1260, championStats = stats },
+                gameData = new { gameMode = "KIWI", mapNumber = 12 }, activePlayer = new { riotId = id, currentGold = 1260, championStats = stats },
                 allPlayers = new[] { new { riotId = id, championName = champion, level = 9,
                     items = new[] { new { slot = 0, itemID = 3084 } } } }
             });

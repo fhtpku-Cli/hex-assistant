@@ -7,10 +7,13 @@ function load(name) {
   const file = dir + name + ".json";
   if (!existsSync(file)) {
     const rel = name === "kiwi" ? "game/maps/modespecificdata/kiwi.bin" :
+      name === "map12" ? "game/data/maps/shipping/map12/map12.bin" :
+      name === "item-groups" ? "game/items.cdtb.bin" :
       name === "messages" ? "game/zh_cn/data/menu/en_us/lol.stringtable" :
       "plugins/rcp-be-lol-game-data/global/zh_cn/v1/" + name;
     const url = name === "resources"
       ? `https://ddragon.leagueoflegends.com/cdn/${version}.1/data/en_US/champion.json`
+      : name === "map-items" ? `https://ddragon.leagueoflegends.com/cdn/${version}.1/data/zh_CN/item.json`
       : `https://raw.communitydragon.org/${version}/${rel}.json`;
     const data = execFileSync("curl.exe", ["-fsS", "--max-time", "90", "--retry", "2", url], { maxBuffer:64*1024*1024 });
     JSON.parse(data);
@@ -78,8 +81,55 @@ const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles
     throw Error("英雄资源信息不符："+x.alias);
   return { Alias:x.alias, Name:x.description, Title:x.name, Roles:x.roles, UsesMana:hero.partype === "Mana" };
 });
+// 同一地图上的 ARAM、KIWI、KIWI_JADE 分别引用不同的表。按模式解析，不按编号前缀推断。
+const map = load("map12");
+const mode = map["Maps/Shipping/Map12/Modes/KIWI"];
+if (mode?.mModeName !== "Kiwi" || !mode.itemLists?.length) throw Error("缺失 KIWI 物品表");
+const records = load("item-groups");
+const byGroup = new Map();
+const conflicts = new Map();
+for (const key of mode.itemLists) {
+  const list = map[key];
+  if (list?.__type !== "GameModeItemList") throw Error("无法解析模式物品表："+key);
+  for (const ref of list.mItems) {
+    const entry = records[ref];
+    if (entry?.__type !== "ItemData" || ref !== "Items/"+entry.itemID) throw Error("物品引用不符："+ref);
+    const id = entry.itemID;
+    if (conflicts.has(id)) continue;
+    conflicts.set(id, new Set());
+    for (const group of entry.mItemGroups) {
+      if (records[group]?.__type !== "ItemGroup") throw Error("缺失物品组："+group);
+      if (records[group].mMaxGroupOwnable !== 1) continue;
+      if (!byGroup.has(group)) byGroup.set(group, []);
+      const peers = byGroup.get(group);
+      for (const other of peers) {
+        conflicts.get(id).add(other);
+        conflicts.get(other).add(id);
+      }
+      peers.push(id);
+    }
+  }
+}
+// 地图和模式仅限定候选范围，不能证明本局一定上架。重复材料必须按数量核对。
+const mapItems = load("map-items");
+if (mapItems.version !== version+".1" || mapItems.type !== "item") throw Error("地图物品版本不符");
+function mapRecipe(x) {
+  const entry = mapItems.data[x.id];
+  if (!conflicts.has(x.id) || !entry || entry.maps?.[12] !== true || entry.gold?.purchasable !== true ||
+      entry.inStore === false || entry.hideFromAll || entry.requiredChampion || entry.requiredAlly ||
+      !x.inStore || x.requiredChampion || x.requiredAlly || x.requiredBuffCurrencyName) return false;
+  const parts = (entry.from ?? []).map(Number).sort((a,b)=>a-b);
+  const actual = [...x.from].sort((a,b)=>a-b);
+  return entry.name === x.name.trim() && x.priceTotal === entry.gold.total &&
+    parts.length === actual.length && parts.every((id,i)=>id===actual[i]);
+}
+// 碎裂的护臂属于已用状态。中娅正向配方只列未使用编号，需反查两套升级去向。
+const broken = mapItems.data[2421];
 const Items = load("items").filter(x=>x.id>0 && x.name.trim()).map(x=>({
-  Id:x.id, Name:x.name.trim(), From:x.from,
+  Id:x.id, Name:x.name.trim(), From:x.from, KiwiRecipe:mapRecipe(x), Price:x.priceTotal,
+  Conflicts:[...(conflicts.get(x.id) ?? [])],
+  UsedArmguard:x.id===2421 && conflicts.has(x.id) && broken?.maps?.[12]===true && broken.into?.includes("3157")===true &&
+    x.to.includes(3157) && broken.name===x.name && broken.description.includes("仍然可以用于升级"),
   // 同名不同编号可能有不同属性。排除只回蓝、随机属性和没有明确法力值的条目。
   GrantsMana:x.categories.includes("Mana") && /[0-9]+法力(?!回复)/.test(
     (x.description.match(/<stats>(.*?)<\/stats>/s)?.[1] ?? "").replace(/<[^>]*>|\s/g,"")),
@@ -87,4 +137,4 @@ const Items = load("items").filter(x=>x.id>0 && x.name.trim()).map(x=>({
 }));
 if (!Heroes.length || !Items.length || !Augments.length || Augments.some(x=>!x.Tier) || new Set(Augments.map(x=>x.Name)).size!==Augments.length) throw Error("版本目录不完整或强化名冲突");
 writeFileSync(dir+"catalog.json", JSON.stringify({Heroes, Items, Augments}));
-console.log(`KIWI ${version}: heroes=${Heroes.length} records=${keys.size} disabled=${disabled} named=${Augments.length} descriptions=${Augments.filter(x=>x.Text).length} items=${Items.length}`);
+console.log(`KIWI ${version}: heroes=${Heroes.length} records=${keys.size} disabled=${disabled} named=${Augments.length} descriptions=${Augments.filter(x=>x.Text).length} items=${Items.length} kiwiItems=${conflicts.size} recipes=${Items.filter(i=>i.KiwiRecipe).length}`);

@@ -11,7 +11,7 @@ namespace HexAssistant {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             var app = new Analysis();
             var data = new JavaScriptSerializer().Serialize(new {
-                gameData = new { gameMode = "KIWI" },
+                gameData = new { gameMode = "KIWI", mapNumber = 12 },
                 activePlayer = new { riotId = "测试#样本", currentGold = 1000 },
                 allPlayers = new[] { new { riotId = "测试#样本", championName="芮尔", level=9,
                     items = new[]{new { slot=0, itemID=3084 }} } }
