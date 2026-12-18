@@ -1,0 +1,97 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace HexAssistant {
+    internal static class RefreshBusyChecks {
+        static void Check(bool ok, string message) {
+            if (!ok) throw new InvalidOperationException("同框刷新：" + message);
+        }
+
+        internal static void Run() {
+            const string three = "火上浇油|循环往复|坦克引擎";
+            const string four = three + "|吞噬灵魂";
+            const string slots = "刷新2次|刷新1次|刷新0次|刷新1次";
+            const string shared = "可刷新|已刷新|可刷新";
+            using (var owner = new TestOwner { FormBorderStyle = FormBorderStyle.None, Opacity = 0,
+                StartPosition = FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new Rectangle(-24000,-23000,1920,1080) }) {
+                Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
+                owner.Show();
+                Scenario(owner,"整块三选换名",true,three,"火上浇油|急救用具|坦克引擎",shared,shared,"剩余刷新2次","剩余刷新2次");
+                Scenario(owner,"共享次数",true,three,three,shared,shared,"剩余刷新2次","剩余刷新1次");
+                Scenario(owner,"第四栏次数",true,four,four,slots,"刷新2次|刷新1次|刷新0次|刷新0次");
+                Scenario(owner,"第一栏升阶",true,four,four,slots,"金色" + slots);
+                Scenario(owner,"分立四选换名",true,four,three + "|急救用具");
+                Scenario(owner,"分立三选换序",true,three,"坦克引擎|循环往复|火上浇油");
+                Scenario(owner,"空闲分立四选换名",false,four,three + "|急救用具");
+                Scenario(owner,"空闲整块四选换序",false,four,"吞噬灵魂|循环往复|坦克引擎|火上浇油",slots,slots);
+                owner.Close();
+            }
+            Console.WriteLine("同框刷新：忙时 6 组、空闲 2 组，撤回及两帧恢复通过");
+        }
+
+        static Bitmap Draw(Size size, string names, string buttons, string footer) {
+            var titles = names.Split('|');
+            if (buttons == null) return SeparateChecks.Draw(size.Width,size.Height,titles.Length,1,"",titles);
+            using (var panel = RegionReaderChecks.Draw(320*titles.Length,380,32,false,"选择强化",names,buttons,footer))
+            using (var owned = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+                return SessionChecks.Compose(size,panel,owned);
+        }
+
+        static void Scenario(TestOwner owner, string label, bool busy, string before, string after,
+            string oldButtons = null, string newButtons = null, string oldFooter = "", string newFooter = "") {
+            long now = 0;
+            string json = SessionChecks.TimedSample(400,9);
+            using (var old = Draw(owner.ClientSize,before,oldButtons,oldFooter))
+            using (var next = Draw(owner.ClientSize,after,newButtons,newFooter))
+            using (var host = new SessionHost(owner,null,() => now)) {
+                Func<Bitmap,bool> submit = scene => {
+                    now += 100;
+                    return host.SubmitTimed(json,scene,1f,now,now);
+                };
+                Action<string> hidden = stage => Check(!host.Visible && host.Current == null,label + stage);
+                Action<Bitmap,string> confirm = (scene,names) => {
+                    Check(submit(scene),label + "未接收第二帧");
+                    SessionChecks.Drain(host);
+                    Check(host.Visible && host.Current != null && host.Current.Tips.Select(t => t.Title).SequenceEqual(names.Split('|')),
+                        label + "两帧后建议或顺序错误 " + names);
+                };
+                Check(submit(old),label + "未接收初始帧");
+                SessionChecks.Drain(host);
+                hidden("首帧提前展示");
+                confirm(old,before);
+                if (busy) {
+                    // 暂不处理 UI 消息，让旧帧一直等待提交。
+                    var original = host.Current;
+                    Check(submit(old) && host.Busy && host.Visible && host.Current == original,label + "重复帧中断展示");
+                    Check(!submit(old) && host.Busy && host.Visible && host.Current == original,label + "忙时同图闪烁");
+                }
+                Check(submit(next) == !busy,label + "接收状态错误");
+                hidden("变化当下未撤下旧建议");
+                if (!busy) Check(!submit(next),label + "重复变化帧进入队列");
+                SessionChecks.Drain(host);
+                hidden(busy ? "旧回调恢复过期建议" : "变化首帧提前展示");
+                if (busy) {
+                    Check(submit(next),label + "未接收变化首帧");
+                    SessionChecks.Drain(host);
+                    hidden("被拒帧参与确认");
+                }
+                confirm(next,after);
+                if (busy) {
+                    // 同一位置连续反向刷新。两次忙时都夹入冲突帧，不得把隔开的两帧合并。
+                    foreach (var current in new[]{next,old}) {
+                        Check(submit(current),label + "交替首帧未接收");
+                        Check(!submit(current==next ? old : next),label + "中间冲突帧进入队列");
+                        SessionChecks.Drain(host);
+                        hidden("交替过程中恢复过期建议");
+                    }
+                    Check(submit(old),label + "交替后首帧未接收");
+                    SessionChecks.Drain(host);
+                    hidden("跨冲突拼接两帧");
+                    confirm(old,before);
+                }
+            }
+        }
+    }
+}

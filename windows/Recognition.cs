@@ -17,6 +17,9 @@ namespace HexAssistant {
             internal Player Player;
             internal Rectangle Owned, Proof;
             internal Rectangle[] Regions;
+#if !RECOGNITION_ONLY
+            internal CardChanges Changes;
+#endif
             internal int Count;
             internal Point Origin;
             internal Size Client;

@@ -20,6 +20,7 @@ namespace HexAssistant {
         long sampled, displayed, lastTime = -1, lastResponse = -1, submitted;
         Player submittedPlayer;
         Rectangle[] regions;
+        CardChanges cards;
         string session;
         float scale;
         bool discarded, disposed, committing;
@@ -56,8 +57,13 @@ namespace HexAssistant {
         }
 
         internal void Interrupt() {
-            discarded = true;
             regions = null;
+            cards = null;
+            Discard();
+        }
+
+        void Discard() {
+            discarded = true;
             analyzer.Interrupt();
             Clear();
         }
@@ -100,9 +106,18 @@ namespace HexAssistant {
             if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             bool missing = regions != null && PanelPresence.Missing(canvas,regions);
-            if (missing || !RoundTracker.SameBuild(parsed,submittedPlayer)) {
-                if (Busy) Interrupt();
-                else { Clear(); if (missing) regions = null; }
+            var next = missing || cards == null ? null : new CardChanges(canvas,regions);
+            bool changed = next != null && cards.Differs(next);
+            if (missing || changed || !RoundTracker.SameBuild(parsed,submittedPlayer)) {
+                // 同框连续换卡时，保留定位与撤回用的比较基准。拒绝的帧绝不进入确认。
+                if (Busy && changed) Discard();
+                else if (Busy) Interrupt();
+                else {
+                    Clear();
+                    if (missing) regions = null;
+                    // 忙时比较的基准必须是正在识别的这帧，而非已撤下的前一排。
+                    cards = next;
+                }
             }
             if (Busy) return false;
             submittedPlayer = parsed;
@@ -113,7 +128,12 @@ namespace HexAssistant {
             var copy = (Bitmap)canvas.Clone();
             pending = Task.Run(() => {
                 using (copy) {
-                    try { return analyzer.Scan(parsed, copy); }
+                    try {
+                        var result = analyzer.Scan(parsed, copy);
+                        if (result != null && result.Panel.Phase == Phase.Cards)
+                            result.Changes = new CardChanges(copy,result.Regions);
+                        return result;
+                    }
                     catch (Exception) { return null; }
                 }
             });
@@ -132,13 +152,15 @@ namespace HexAssistant {
             if (pending == null || !pending.IsCompleted) return;
             var done = pending;
             pending = null;
-            if (discarded || !overlay.CanShow() || now < sampled || now - sampled > LifetimeMs) { Interrupt(); return; }
+            if (!overlay.CanShow() || now < sampled || now - sampled > LifetimeMs) { Interrupt(); return; }
+            if (discarded) return;
             try {
                 committing = true;
                 var input = done.GetAwaiter().GetResult();
                 if (input == null || input.Client != owner.ClientSize) { Interrupt(); return; }
                 Placement placement;
                 regions = input.Regions;
+                cards = input.Changes;
                 var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);
                 if (advice.Tips.Length == 0) { Clear(); return; }
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
