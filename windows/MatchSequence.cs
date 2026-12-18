@@ -6,6 +6,10 @@ namespace HexAssistant {
         double seconds, pendingTime;
         string hero, pendingHero;
         int sequence;
+        internal long RestartedAt { get; private set; }
+
+        // 未通过宿主时序检查的输入不能用于拼接两次加载证据。保留已确认的局次。
+        internal void CancelPending() { pendingHero = null; }
 
         internal Player Read(string json, long stamp) {
             if (stamp < 0 || stamp <= lastRead) { pendingHero = null; return null; }
@@ -27,11 +31,15 @@ namespace HexAssistant {
                 // 上局已开始，采样停顿后，连续两份独立响应呈现同一英雄的加载态。
                 bool restart = loading && seconds >= 1 && current < seconds;
                 bool second = restart && pendingHero == p.Champion && interval <= 750 && current >= pendingTime;
-                pendingHero = restart && interval > 2000 ? p.Champion : null;
+                // 首对相隔太远时，以后一个读数重新起算；不跨英雄、无效响应或时钟倒退拼接。
+                bool retry = interval > 750 && p.Champion == pendingHero && current >= pendingTime;
+                pendingHero = restart && (interval > 2000 || retry) ? p.Champion : null;
                 pendingTime = current;
                 if (!second) return null;
+                RestartedAt = stamp;
                 sequence++;
-            } else if (current - seconds > (stamp - accepted) / 1000.0 + 1) {
+            } else if (current - seconds > (stamp - accepted) / 1000.0 + (seconds < 1 ? 0.25 : 1)) {
+                // 首秒容差收紧到 250 毫秒，避免把相近的旧进度提前写入新局。
                 // 已重置后迟到的上局响应，不能大幅跳回上一局的进度。
                 pendingHero = null;
                 return null;

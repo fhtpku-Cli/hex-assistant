@@ -82,6 +82,19 @@ namespace HexAssistant {
         }
 
         internal bool SubmitTimed(string response, Bitmap canvas, float dpi, long responseMs, long imageMs) {
+            // 加载时可能只有接口响应。它只能推进局次，不能充当画面、刷新展示有效期或排队。
+            if (canvas==null) {
+                if (disposed) return false;
+                Interrupt();
+                long now=clock();
+                if (responseMs<0 || responseMs>now || now-responseMs>LifetimeMs || responseMs<=lastResponse) {
+                    sequence.CancelPending();
+                    return false;
+                }
+                lastResponse=responseMs;
+                sequence.Read(response,responseMs);
+                return false;
+            }
             return SubmitCore(response,null,canvas,dpi,responseMs,imageMs,true);
         }
 
@@ -100,7 +113,7 @@ namespace HexAssistant {
             lastTime = imageMs;
             lastResponse = responseMs;
             Player parsed = timed ? sequence.Read(response,responseMs) : PlayerParser.Parse(response,key,true);
-            if (parsed == null) { Interrupt(); return false; }
+            if (parsed == null || (timed && imageMs < sequence.RestartedAt)) { Interrupt(); return false; }
             key = parsed.Session;
             if (key != session) {
                 Interrupt();
