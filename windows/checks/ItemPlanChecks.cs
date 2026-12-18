@@ -27,6 +27,25 @@ namespace HexAssistant {
             return t.Title;
         }
 
+        internal static int AllFinished() {
+            var heroes = GameData.Heroes.Values.Distinct().ToArray();
+            var items = GameData.Items.Values.Where(i => i.Finished).ToArray();
+            int shown = 0;
+            Check(heroes.Length > 0 && items.Length > 0, "缺少测试目录");
+            foreach (var hero in heroes) {
+                var s = Shop(hero.Alias);
+                foreach (var item in items) {
+                    try { if (Next(s, item.Id).Length > 0) shown++; }
+                    catch (InvalidOperationException ex) {
+                        throw new InvalidOperationException(hero.Alias + " / " + item.Id + " / " + ex.Message, ex);
+                    }
+                }
+            }
+            Console.WriteLine("成装判重 英雄={0} 物品={1} 有建议={2} 静默={3}",heroes.Length,items.Length,shown,heroes.Length*items.Length-shown);
+            Check(shown > 0, "全部静默");
+            return 0;
+        }
+
         public static void Run() {
             var s = Shop("芮尔");
             Check(Next(s) == "心之钢", "前期叠血");
@@ -90,6 +109,10 @@ namespace HexAssistant {
             Check(Next(Shop("芮尔"), 6665, 3084, 3065, 2502, 3111, 1006) == "", "满格有无关组件");
             Check(Next(Shop("拉克丝"), 6655, 3089, 4645, 3135, 3020, 1029) == "中娅沙漏", "满格经护臂合成中娅");
             Check(Next(Shop("芮尔"), 323050, 3084, 6665, 2502, 3111, 3067) != "基克的聚合", "模式装备不重买");
+            Check(Next(Shop("Annie"), 226655) == Next(Shop("Annie"), 6655), "同名变体不重复推荐");
+            Check(Next(Shop("凯尔"), 773115) == Next(Shop("凯尔"), 3115), "77 段同名变体不重复推荐");
+            Check(Next(Shop("金克丝"), 667666) == Next(Shop("金克丝"), 6676), "收集者变体不重复推荐");
+            Check(Next(Shop("盖伦"), 223084) == Next(Shop("盖伦"), 3084), "22 段心之钢变体不重复推荐");
             var stacking = Shop("芮尔", "吞噬灵魂");
             Check(Next(stacking, 1011, 3801) == "千变者贾修", "一条腰带不能占两格");
             Check(Next(stacking, 1011, 3801, 1011) == "心之钢" &&

@@ -38,6 +38,7 @@ namespace HexAssistant {
             readonly HeroInfo hero;
             readonly HashSet<string> chosen;
             readonly HashSet<int> owned;
+            readonly HashSet<string> ownedNames;
             int best;
             Tip tip;
 
@@ -46,9 +47,13 @@ namespace HexAssistant {
                 hero = h;
                 chosen = new HashSet<string>(picks);
                 owned = new HashSet<int>(p.Items.Select(BaseId));
+                ownedNames = new HashSet<string>(p.Items.Select(id => GameData.Items[id].Name));
             }
 
-            bool Has(params int[] ids) { return owned.Overlaps(ids); }
+            // 同名变体（220000段、77xxxx 等）编号不等于基础编号，按名字补齐判重。
+            bool Has(params int[] ids) {
+                return owned.Overlaps(ids) || ids.Any(id => GameData.Items.ContainsKey(id) && ownedNames.Contains(GameData.Items[id].Name));
+            }
             bool Pick(params string[] names) { return chosen.Overlaps(names); }
             bool Is(params string[] aliases) { return aliases.Contains(hero.Alias, StringComparer.OrdinalIgnoreCase); }
 

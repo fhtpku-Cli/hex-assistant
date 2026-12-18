@@ -37,6 +37,68 @@ namespace HexAssistant {
             return panel;
         }
 
+        static int Combined(OwnedGrid grid, Dictionary<string,int> ids) {
+            var app = new Analysis(grid);
+            var data = AnalysisChecks.Sample("芮尔");
+            var words = new[] { "火上浇油", "循环往复", "坦克引擎", "面包和黄油" };
+            int missing=0, wrong=0, count=0, blocked=0;
+            long time=0;
+            using (var src=Panel(60,ids[GameData.Augments["吞噬灵魂"].SmallIcon]))
+            using (var shared=Panel(60,ids[GameData.Augments["吵闹鬼"].SmallIcon]))
+            foreach (int width in new[] { 960,1024,1152,1280,1366,1440,1536,1600,1680,1920,2048,2240,2560,2880,3200,3440,3840 })
+            foreach (int n in new[] { 3,4 }) {
+                int height=width==3440 ? 1440 : width==1024 ? 768 : width==1680 ? 1050 : (int)Math.Round(width*9.0/16);
+                double scale=Math.Min(width/1920.0,height/1080.0);
+                var box=new Rectangle(10,height-(int)Math.Round(159*scale)-10,(int)Math.Round(228*scale),(int)Math.Round(159*scale));
+                using (var canvas=SeparateChecks.Draw(width,height,n,scale,"缺名单",words)) {
+                    count++;
+                    app.Reset();
+                    using (var g=Graphics.FromImage(canvas)) g.DrawImage(src,box);
+                    for (int k=0;k<2;k++) {
+                        Placement p;
+                        var input=app.Scan(data,"scaled",canvas);
+                        var reply=app.Commit(input,time+=100,1,out p);
+                        if (input==null || input.Panel.Phase!=Phase.Cards || reply.Tips.Length!=k*n) {
+                            Console.WriteLine("漏读 {0}x{1}/{2} 栏：{3}",width,height,n,input==null?"定位或图标":input.Panel.Phase.ToString());
+                            missing++; break;
+                        }
+                        if (input.Count!=1 || input.History==null || input.History.Names.Single()!="吞噬灵魂" ||
+                            !input.Panel.Names.SequenceEqual(words.Take(n)) || p.Strips.Length!=k*n ||
+                            p.Strips.Any(r=>r.IntersectsWith(box) || input.Panel.Anchors.Any(r.IntersectsWith)) ||
+                            !String.IsNullOrEmpty(reply.Refresh)) wrong++;
+                    }
+                    using (var g=Graphics.FromImage(canvas)) g.DrawImage(shared,box);
+                    Placement hidden;
+                    var conflict=app.Scan(data,"scaled",canvas);
+                    if (app.Commit(conflict,time+=100,1,out hidden).Tips.Length!=0 || hidden.Strips.Length!=0 || conflict!=null) wrong++;
+                    else blocked++;
+                }
+            }
+            Console.WriteLine("联合缩放 {0} 组 漏读={1} 误判={2} 歧义撤下={3}",count,missing,wrong,blocked);
+            return missing+wrong;
+        }
+
+        internal static int Scaled() {
+            var ids = GameData.Augments.Values.Select(v=>v.SmallIcon).Distinct().Select((k,i)=>new { k, id=i+1 }).ToDictionary(r=>r.k,r=>r.id);
+            var grid = new OwnedGrid(k=>Tile(k==""?0:ids[k],60,false));
+            var expected=new[] { "吞噬灵魂", "循环往复", "坦克引擎", "火上浇油" };
+            int miss=0, wrong=0, invalid=0;
+            using (var source=Panel(60,expected.Select(n=>ids[GameData.Augments[n].SmallIcon]).ToArray()))
+            using (var shared=Panel(60,ids[GameData.Augments["吵闹鬼"].SmallIcon]))
+            for (int w=114;w<=684;++w) {
+                using (var scaled=new Bitmap(w,(int)Math.Round(w*159.0/228))) {
+                    using (var g=Graphics.FromImage(scaled)) g.DrawImage(source,0,0,w,scaled.Height);
+                    var chosen=grid.Decode(scaled);
+                    if (chosen==null) miss++;
+                    else if (!chosen.Names.SequenceEqual(expected)) wrong++;
+                    using (var g=Graphics.FromImage(scaled)) g.DrawImage(shared,0,0,w,scaled.Height);
+                    if (grid.Decode(scaled)!=null) invalid++;
+                }
+            }
+            Console.WriteLine("图标缩放 571 档 漏读={0} 错认={1} 歧义误报={2}",miss,wrong,invalid);
+            return miss+wrong+invalid+Combined(grid,ids)==0?0:1;
+        }
+
         internal static void Run() {
             var groups = GameData.Augments.Values.GroupBy(a=>a.SmallIcon).ToArray();
             var ids = groups.Select((g,i)=>new { g.Key, Id=i+1 }).ToDictionary(r=>r.Key,r=>r.Id);

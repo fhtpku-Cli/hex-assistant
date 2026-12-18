@@ -1,4 +1,4 @@
-param([switch]$Test, [string]$RenderDir = "", [switch]$ReuseArt)
+param([switch]$Test, [switch]$RecognitionOnly, [string]$RenderDir = "", [switch]$ReuseArt)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -7,6 +7,20 @@ try {
     if (!(Test-Path $compiler)) { throw 'Windows x64 .NET Framework 4.8 compiler required.' }
     $out = '.cache/windows-bin'
     $null = New-Item -ItemType Directory -Path $out -Force
+    if ($RecognitionOnly) {
+        node windows/catalog.mjs
+        if ($LASTEXITCODE) { throw 'Catalog build failed.' }
+        $parts = @('Model','GameData','PlayerParser','PanelLocator','OwnedGrid','OwnedBadge','RegionReader',
+            'TextRecovery','SeparateCards','Recognition','checks/RecognitionFixtures','recognition/RecognitionOnly')
+        $source = @($parts | ForEach-Object { (Resolve-Path "windows/$_.cs").Path })
+        & $compiler /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 /langversion:5 /define:RECOGNITION_ONLY `
+            /resource:.cache/cd16/catalog.json,catalog.json /r:System.Web.Extensions.dll /r:System.Drawing.dll `
+            /r:System.Core.dll "/out:$out/RecognitionOnly.exe" @source
+        if ($LASTEXITCODE) { throw 'Recognition build failed.' }
+        & "$out/RecognitionOnly.exe"
+        if ($LASTEXITCODE) { throw 'Recognition checks failed.' }
+        return
+    }
     if (!$ReuseArt) {
         node windows/art.mjs
         if ($LASTEXITCODE) { throw 'Art build failed.' }

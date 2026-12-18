@@ -28,6 +28,7 @@ namespace HexAssistant {
         public int[] Items = new int[0];
         public int ExpectedPicks; // 模拟赛程提供，实战不能仅凭等级推断已选。
     }
+#if !RECOGNITION_ONLY
     public sealed class Snapshot {
         public Phase Phase;
         public string[] Chosen = new string[0];
@@ -58,4 +59,5 @@ namespace HexAssistant {
         public int Remaining = -1;
         public Player Player;
     }
+#endif
 }

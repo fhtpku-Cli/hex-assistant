@@ -163,7 +163,7 @@ namespace HexAssistant {
                 bool unchanged = follow && valid && count == confirmed.Length && confirmed.SequenceEqual(record.Names);
                 paused = !matched && (paused || !unchanged);
                 if (matched) {
-                    if (count != confirmed.Length) seen.Clear();
+                    // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
                     confirmed = record.Names;
                     minimumCount = count;
                 }

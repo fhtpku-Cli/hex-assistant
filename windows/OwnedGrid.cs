@@ -34,12 +34,13 @@ namespace HexAssistant {
         }
 
         // 比较相对亮度，允许同一图案在亮暗两种状态下出现。
-        static double[] Read(Bitmap image, Rectangle cell) {
+        static double[] Read(Bitmap image, RectangleF cell) {
             double[] values = new double[Side*Side];
             for (int j=0; j<Side; j++) for (int i=0; i<Side; i++) {
                 double total=0;
-                for (int x=1; x<=3; x+=2) for (int y=1; y<=3; y+=2) {
-                    Color c=image.GetPixel(cell.Left+(4*i+x)*cell.Width/(4*Side),cell.Top+(4*j+y)*cell.Height/(4*Side));
+                // 采样点收在小格中部，减小缩图时相邻图案的插值污染。
+                for (int x=3; x<=5; x+=2) for (int y=3; y<=5; y+=2) {
+                    Color c=image.GetPixel((int)(cell.Left+(8*i+x)*cell.Width/(8*Side)),(int)(cell.Top+(8*j+y)*cell.Height/(8*Side)));
                     if (c.A != 255) return null;
                     total += .299*c.R + .587*c.G + .114*c.B;
                 }
@@ -74,11 +75,11 @@ namespace HexAssistant {
             if (panel==null || !Possible(new Rectangle(Point.Empty,panel.Size))) return null;
             var names = new List<string>();
             bool ended = false;
-            int side=(60*panel.Width+114)/228;
+            // 分别按面板宽高映射采样点，避免起点和宽度各自取整导致末格偏移。
+            float sx=panel.Width/228f, sy=panel.Height/159f;
             for (int i=0; i<5; ++i) {
-                int left=((15+69*(i%3))*panel.Width+114)/228;
-                int top=((12+69*(i/3))*panel.Height+79)/159;
-                string name=Match(Read(panel,new Rectangle(left,top,side,side)));
+                var cell=new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy);
+                string name=Match(Read(panel,cell));
                 if (name==null || names.Contains(name)) return null;
                 if (name.Length==0) ended=true;
                 else if (ended) return null;

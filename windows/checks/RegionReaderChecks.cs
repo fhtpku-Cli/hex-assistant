@@ -1,28 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Text;
 using System.Linq;
 
 namespace HexAssistant {
-    public static class RegionReaderChecks {
-        internal static Bitmap Draw(int width, int height, int pixels, bool dark, params string[] rows) {
-            var bitmap = new Bitmap(width, height);
-            using (var g = Graphics.FromImage(bitmap))
-            using (var font = new Font("Microsoft YaHei", pixels, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (var format = new StringFormat { Alignment = StringAlignment.Center }) {
-                g.Clear(dark ? Color.MidnightBlue : Color.Ivory);
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                for (int y = 0; y < rows.Length; y++) {
-                    var cells = rows[y].Split('|');
-                    for (int x = 0; x < cells.Length; x++)
-                        g.DrawString(cells[x], font, dark ? Brushes.White : Brushes.Black,
-                            width * (x + .5f) / cells.Length, (y + .5f) * height / rows.Length - pixels * .65f, format);
-                }
-            }
-            return bitmap;
-        }
-
+    public static partial class RegionReaderChecks {
         static void Check(bool success, string reason) {
             if (!success) throw new Exception("局部识别失败：" + reason);
         }

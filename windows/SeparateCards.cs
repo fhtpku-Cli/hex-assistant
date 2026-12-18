@@ -49,6 +49,25 @@ namespace HexAssistant {
     }
 
     public sealed partial class RegionReader {
+        // 3840×2160 的自绘卡名为 48px。独立卡框按高度推算字体，只构造对应字号的整词表。
+        const int MaxTitleFont = 48;
+        static readonly Lazy<Dictionary<string,string>>[] CenteredFonts = Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
+            .Select(px=>new Lazy<Dictionary<string,string>>(()=>RenderWords(px,true))).ToArray();
+
+        // 单独卡名可能因全角冒号、空格或中英文混排被切成数段。
+        // 对整个标题的所有笔画一次匹配，不删除标点，也不拼接已知词的子串。
+        static Label WholeTitle(Bitmap area, int px) {
+            if (px < MinFont || px > MaxTitleFont) return null;
+            var ink = Ink(area);
+            var parts = Phrases(ink).ToArray();
+            if (parts.Length == 0) return null;
+            Rectangle box = parts.Aggregate(Rectangle.Union);
+            string word;
+            if (!CenteredFonts[px-MinFont].Value.TryGetValue(Shape(ink,box),out word) ||
+                word == null || !GameData.Augments.ContainsKey(word)) return null;
+            return new Label { Text=word, Box=box };
+        }
+
         internal Frame ReadSeparate(Bitmap canvas, Rectangle[] slots) {
             if (engine == null) return new Frame();
             var names = new List<string>();
@@ -61,7 +80,11 @@ namespace HexAssistant {
                 }
                 using (var area = canvas.Clone(title,PixelFormat.Format32bppArgb)) {
                     var words = Recognize(area);
-                    if (words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text)) words = RecoverLabels(area);
+                    if (words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text)) {
+                        var titleWord = WholeTitle(area,(24*c.Height+293)/586);
+                        if (titleWord == null) return new Frame();
+                        words = new List<Label> { titleWord };
+                    }
                     if (words == null || words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text) ||
                         Math.Abs(words[0].X - area.Width / 2) > area.Width / 8 || names.Contains(words[0].Text)) return new Frame();
                     names.Add(words[0].Text);

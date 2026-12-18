@@ -167,6 +167,8 @@ namespace HexAssistant {
         }
 
         static Role Classify(int[] p, int w, Rectangle box, bool textured = false) {
+            // 已选标题至少容纳数个汉字。回、目等字形内圈也可能形成闭合边界。
+            if (box.Width < 36 || box.Height < 12) return Role.None;
             int padding = textured ? 5 : 0;
             int bg = p[box.Top * w + box.Left];
             var vertical = new bool[box.Height];

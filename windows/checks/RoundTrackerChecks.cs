@@ -56,7 +56,7 @@ namespace HexAssistant {
             Check(step(chosen,1).Chosen.Length == 0 && step(chosen,1).Chosen.Single() == "甲", "完整记录两帧");
             Check(!pair(cards,1).Ready, "候选与已选重叠");
             cards.Names[0] = "戊";
-            Check(pair(cards,1).Current.Seen.SequenceEqual(cards.Names), "下一轮清除历史");
+            Check(pair(cards,1).Current.Seen.SequenceEqual(new[] { "甲", "乙", "丙", "丁", "戊" }), "已选增加不丢同局已见");
             Check(!pair(shop,-1).Ready && pair(shop,1).Ready, "商店也需明确数量");
             Check(!step(new Frame(),1).Ready, "关店即隐藏");
             chosen.Names[0] = "冲突";
@@ -136,6 +136,37 @@ namespace HexAssistant {
             tracker.Reset();
             Check(!step(cards,0).Ready && step(cards,0).Player.ExpectedPicks == 0, "单区输出可信数量");
             CheckFollow();
+            CheckSeenColumns();
+        }
+
+        // 三栏与四栏都要按“同局曾见整局保留、新局清零”处理：已选增加不清历史，也不由 Seen 反推已选。
+        private static void CheckSeenColumns() {
+            for (int n = 3; n <= 4; n++) {
+                string tag = n == 3 ? "三栏" : "四栏";
+                var tracker = new RoundTracker();
+                var player = new Player { Session = "槽" + n, Champion = "演示", ExpectedPicks = -1 };
+                var names = n == 3 ? new[] { "甲", "乙", "丙" } : new[] { "甲", "乙", "丙", "丁" };
+                var anchors = new Rectangle[n];
+                for (int i = 0; i < n; i++) anchors[i] = new Rectangle(1 + i * 6, 1, 5, 5);
+                var cards = new Frame { Phase = Phase.Cards, Names = names, Anchors = anchors, Remaining = 1 };
+                long t = 0;
+                Func<Frame,Frame,int,Snapshot> follow = (f,o,c) => tracker.Follow(f,o,player,c,++t);
+                Check(!follow(cards,null,0).Ready && follow(cards,null,0).Ready, tag + "首轮两帧");
+                Check(follow(cards,null,0).Current.Seen.SequenceEqual(names), tag + "空构筑见到全部候选");
+                var one = new Frame { Phase = Phase.Chosen, Names = new[] { "甲" } };
+                cards.Names = n == 3 ? new[] { "戊", "己", "庚" } : new[] { "戊", "己", "庚", "辛" };
+                Check(!follow(cards,one,1).Ready && follow(cards,one,1).Ready, tag + "已选增加后重读");
+                var after = follow(cards,one,1);
+                Check(after.Current.Seen.SequenceEqual(names.Concat(cards.Names)), tag + "已选增加不清同局已见");
+                Check(after.Chosen.SequenceEqual(one.Names), tag + "已选只由已选记录给出");
+                tracker.Interrupt();
+                Check(!follow(cards,one,1).Ready && follow(cards,one,1).Ready, tag + "中断后重读");
+                Check(follow(cards,one,1).Current.Seen.Contains("乙"), tag + "中断仍保留已见");
+                player.Session = "下一局" + n;
+                follow(cards,null,0);
+                var fresh = follow(cards,null,0);
+                Check(fresh.Ready && !fresh.Current.Seen.Contains("乙"), tag + "新局清空已见");
+            }
         }
 
         private static void CheckFollow() {
@@ -210,7 +241,7 @@ namespace HexAssistant {
             two.Names = new[] { "甲", "戊" };
             Check(!follow(cards,two,2).Ready && follow(cards,two,2).Chosen.Length == 0, "冲突名单不能写进下一轮历史");
             two.Names[1] = "乙";
-            Check(!follow(cards,two,2).Ready && follow(cards,two,2).Ready && !follow(cards,null,2).Current.Seen.Contains("乙"), "新一轮清空已见");
+            Check(!follow(cards,two,2).Ready && follow(cards,two,2).Ready && follow(cards,null,2).Current.Seen.Contains("乙"), "已选增加不清同局已见");
             player.Session = "二";
             Check(!follow(cards,null,2).Ready && !follow(cards,null,2).Ready, "新局不得复用");
             Check(!follow(cards,null,0).Ready && !follow(cards,null,0).Ready, "新局已知两项不得回退为空");

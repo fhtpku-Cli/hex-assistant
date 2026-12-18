@@ -6,6 +6,7 @@
 
 - [首版产品假设](HYPOTHESIS.md)
 - [阶段任务及验收](docs/PLAN.md)
+- [国服功能与公开协议核对](docs/国服功能与协议.md)
 
 ## Windows 识别和决策开发分支
 

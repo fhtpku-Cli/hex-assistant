@@ -72,16 +72,18 @@ namespace HexAssistant {
             }
         }
 
-        static Dictionary<string,string> RenderWords(int px) {
+        static Dictionary<string,string> RenderWords(int px, bool centered = false) {
             var map = new Dictionary<string,string>();
             var words = Vocabulary().Distinct().ToArray();
             using (var font = new Font("Microsoft YaHei", px, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var sheet = new Bitmap((words.Max(t => t.Length) + 2) * px, 2 * px))
+            using (var format = new StringFormat { Alignment=StringAlignment.Center })
             using (var g = Graphics.FromImage(sheet)) {
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 foreach (string word in words) {
                     g.Clear(Color.Black);
-                    g.DrawString(word, font, Brushes.White, 0, 0);
+                    if (centered) g.DrawString(word,font,Brushes.White,sheet.Width/2,0,format);
+                    else g.DrawString(word, font, Brushes.White, 0, 0);
                     var ink = Ink(sheet);
                     var parts = Phrases(ink).ToArray();
                     if (parts.Length == 0) continue;
