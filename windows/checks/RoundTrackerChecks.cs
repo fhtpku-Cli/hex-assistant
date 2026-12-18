@@ -39,6 +39,10 @@ namespace HexAssistant {
             Check(pair(cards,0).Player.HighHealth, "最大生命跨区间要重新确认");
             p.HighHaste = true;
             Check(pair(cards,0).Player.HighHaste, "急速跨区间要重新确认");
+            p.Resource = ResourceKind.Mana;
+            Check(pair(cards,0).Player.Resource == ResourceKind.Mana, "资源类型改变要重新确认");
+            p.HighMana = true;
+            Check(pair(cards,0).Player.HighMana, "最大法力变化要重新确认");
             p.HasFlash = true;
             Check(pair(cards,0).Player.HasFlash, "闪现重现要重新确认");
             p.Gold++;

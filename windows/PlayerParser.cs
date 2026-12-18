@@ -87,6 +87,9 @@ namespace HexAssistant {
             var names = new[] { "summonerSpellOne", "summonerSpellTwo" }.Select(slot =>
                 Get(Get(spells, slot), "rawDisplayName") as string).ToArray();
             var stats = Get(active, "championStats");
+            var kind = Get(stats, "resourceType") as string;
+            var resource = String.IsNullOrWhiteSpace(kind) ? ResourceKind.Unknown :
+                kind == "MANA" ? ResourceKind.Mana : ResourceKind.Other;
             object time = Get(Get(root, "gameData"), "gameTime");
             if (time is int || time is double || time is decimal) {
                 double value = Convert.ToDouble(time);
@@ -97,6 +100,8 @@ namespace HexAssistant {
             return new Player { Session = session, Champion = champion, Level = level.Value,
                                 HasSnowball = names.Contains("GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName"),
                                 HasFlash = names.Contains("GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"),
+                                Resource = resource,
+                                HighMana = resource == ResourceKind.Mana && AtLeast(stats, "resourceMax", 1200),
                                 HighHealth = AtLeast(stats, "maxHealth", 5000),
                                 HighPower = AtLeast(stats, "abilityPower", 200),
                                 HighHaste = AtLeast(stats, "abilityHaste", 40),

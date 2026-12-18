@@ -41,11 +41,22 @@ namespace HexAssistant {
                     throw new InvalidOperationException("属性不足或格式错误时误判");
                 count++;
             }
-            return count+3;
+            Func<string,string,Player> parsed = (resource,max) => PlayerParser.Parse(valid.Replace("\"currentGold\"",
+                "\"championStats\":{\"resourceType\":\"" + resource + "\",\"resourceMax\":" + max +
+                ",\"resourceValue\":0},\"currentGold\""), "demo");
+            if (parsed("MANA", "1200").Resource != ResourceKind.Mana || !parsed("MANA", "1200").HighMana ||
+                parsed("ENERGY", "2400").Resource != ResourceKind.Other || parsed("ENERGY", "2400").HighMana ||
+                parsed("", "2400").Resource != ResourceKind.Unknown || parsed("", "2400").HighMana)
+                throw new InvalidOperationException("只能凭本人明确的法力上限判断储备");
+            foreach (string maxMana in new[] { "1199.99", "-2", "true", "null", "\"1200\"", "3000000000" }) {
+                if (parsed("MANA", maxMana).HighMana) throw new InvalidOperationException("法力上限格式或范围异常");
+                count++;
+            }
+            return count+4;
         }
 
         public static int CheckStream() {
-            int health = 0, power = 0, haste = 0, flash = 0;
+            int health = 0, power = 0, haste = 0, flash = 0, mana = 0, highMana = 0;
             int ranked = 0, snow = 0, total = 0, success = 0, changes = 0, min = Int32.MaxValue, max = 0;
             int[] previous = null;
             string line;
@@ -54,6 +65,8 @@ namespace HexAssistant {
                 var player = PlayerParser.Parse(line, "stream", true);
                 if (player == null) continue;
                 success++;
+                if (player.Resource == ResourceKind.Mana) mana++;
+                if (player.HighMana) highMana++;
                 if (player.HighHealth) health++;
                 if (player.HighPower) power++;
                 if (player.HighHaste) haste++;
@@ -69,6 +82,7 @@ namespace HexAssistant {
                 total, success, changes, success == 0 ? "无" : min + "-" + max);
             Console.WriteLine("本人标记可见={0} 四技能等级齐全={1}", snow, ranked);
             Console.WriteLine("闪现可见={0} 高生命={1} 高法强={2} 高急速={3}",flash,health,power,haste);
+            Console.WriteLine("本人法力类型={0} 高法力={1}",mana,highMana);
             return success == total ? success : 0;
         }
     }

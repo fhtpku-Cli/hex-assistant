@@ -57,6 +57,7 @@ namespace HexAssistant {
                 Player = new Player {
                     Session = p.Session, Champion = p.Champion, ExpectedPicks = p.ExpectedPicks,
                     AbilityRanks = p.AbilityRanks == null ? null : (int[])p.AbilityRanks.Clone(),
+                    Resource = p.Resource, HighMana = p.HighMana,
                     HasFlash = p.HasFlash, HighHealth = p.HighHealth, HighPower = p.HighPower, HighHaste = p.HighHaste,
                     Level = p.Level, Gold = p.Gold, HasSnowball = p.HasSnowball, Items = p.Items == null ? new int[0] : (int[])p.Items.Clone()
                 }
@@ -81,6 +82,7 @@ namespace HexAssistant {
         internal static bool SameBuild(Player a, Player b) {
             return a != null && b != null && a.Session == b.Session && a.Champion == b.Champion
                 && EqualSlots(a.AbilityRanks,b.AbilityRanks) && a.HighHealth == b.HighHealth && a.HighPower == b.HighPower
+                && a.Resource == b.Resource && a.HighMana == b.HighMana
                 && a.HighHaste == b.HighHaste && a.HasFlash == b.HasFlash && a.HasSnowball == b.HasSnowball
                 && a.Level == b.Level && a.ExpectedPicks == b.ExpectedPicks && EqualSlots(a.Items,b.Items)
                 && ItemPlan.EarlyTear(a) == ItemPlan.EarlyTear(b);

@@ -9,8 +9,10 @@ function load(name) {
     const rel = name === "kiwi" ? "game/maps/modespecificdata/kiwi.bin" :
       name === "messages" ? "game/zh_cn/data/menu/en_us/lol.stringtable" :
       "plugins/rcp-be-lol-game-data/global/zh_cn/v1/" + name;
-    const data = execFileSync("curl.exe", ["-fsS", "--max-time", "90", "--retry", "2",
-      `https://raw.communitydragon.org/${version}/${rel}.json`], { maxBuffer:64*1024*1024 });
+    const url = name === "resources"
+      ? `https://ddragon.leagueoflegends.com/cdn/${version}.1/data/en_US/champion.json`
+      : `https://raw.communitydragon.org/${version}/${rel}.json`;
+    const data = execFileSync("curl.exe", ["-fsS", "--max-time", "90", "--retry", "2", url], { maxBuffer:64*1024*1024 });
     JSON.parse(data);
     writeFileSync(file, data);
   }
@@ -66,11 +68,21 @@ for (const x of load("cherry-augments")) {
   Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,desc)});
 }
 if (remaining.size) throw Error("缺失模式强化："+[...remaining].join("、"));
-const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles.length).map(x=>({
-  Alias:x.alias, Name:x.description, Title:x.name, Roles:x.roles
-}));
+// Riot 英文资源类型有固定枚举名称。仅匹配同版编号和别名，不按中文名猜英雄。
+const resources = load("resources");
+if (resources.version !== version+".1") throw Error("英雄资源信息版本不符");
+const byId = new Map(Object.values(resources.data).map(h=>[Number(h.key),h]));
+const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles.length).map(x=>{
+  const hero = byId.get(x.id);
+  if (!hero || hero.id.toLowerCase() !== x.alias.toLowerCase() || typeof hero.partype !== "string")
+    throw Error("英雄资源信息不符："+x.alias);
+  return { Alias:x.alias, Name:x.description, Title:x.name, Roles:x.roles, UsesMana:hero.partype === "Mana" };
+});
 const Items = load("items").filter(x=>x.id>0 && x.name.trim()).map(x=>({
   Id:x.id, Name:x.name.trim(), From:x.from,
+  // 同名不同编号可能有不同属性。排除只回蓝、随机属性和没有明确法力值的条目。
+  GrantsMana:x.categories.includes("Mana") && /[0-9]+法力(?!回复)/.test(
+    (x.description.match(/<stats>(.*?)<\/stats>/s)?.[1] ?? "").replace(/<[^>]*>|\s/g,"")),
   Finished:!!(x.inStore && (!x.to.length || [2526,322526].includes(x.id)) && x.priceTotal>=1800 && !x.isEnchantment && !x.requiredChampion && !x.requiredAlly && !x.requiredBuffCurrencyName)
 }));
 if (!Heroes.length || !Items.length || !Augments.length || Augments.some(x=>!x.Tier) || new Set(Augments.map(x=>x.Name)).size!==Augments.length) throw Error("版本目录不完整或强化名冲突");

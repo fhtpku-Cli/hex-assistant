@@ -99,6 +99,32 @@ namespace HexAssistant {
                 Check(Next(converted) == "卢登的回声" && ItemPlan.Shop(converted).Tips[0].Reason.Contains("法力转法强"),
                     "装备法力转法强时不声称补法力");
             }
+            // 资源类型不是法力时，不提前叠泪，持泪或法力装也不再用补法力/转法力作理由。
+            var noMana = Shop("拉克丝");
+            noMana.Player.Resource = ResourceKind.Other;
+            Check(Next(noMana) != "卢登的回声" && !ItemPlan.Shop(noMana).Tips[0].Reason.Contains("法力"), "非法力资源不补法力");
+            Check(Next(noMana, 3070) != "大天使之杖" && !ItemPlan.Shop(noMana).Tips[0].Reason.Contains("法力"), "非法力资源持泪不转法力");
+            var noManaTear = Shop("凯南");
+            Check(Next(noManaTear, 3070) != "大天使之杖" && !ItemPlan.Shop(noManaTear).Tips[0].Reason.Contains("法力"), "非蓝条英雄持泪不转法力");
+            var noManaEarly = Shop("伊泽瑞尔");
+            noManaEarly.Player.Level = 4;
+            noManaEarly.Player.Resource = ResourceKind.Other;
+            Check(Next(noManaEarly) != "女神之泪", "非法力资源不提前叠泪");
+            var noManaKaisa = Shop("卡莎");
+            noManaKaisa.Player.Resource = ResourceKind.Other;
+            Check(Next(noManaKaisa, 3070) != "魔宗" && !ItemPlan.Shop(noManaKaisa).Tips[0].Reason.Contains("法力"), "非法力资源卡莎持泪不转攻击力");
+            Check(Next(noManaKaisa, 3802) == "卢登的回声" && !ItemPlan.Shop(noManaKaisa).Tips[0].Reason.Contains("法力"), "非法力资源卡莎仍可用不加法力的法强理由");
+            // 蓝条英雄在本人资源字段缺失时仍按版本资料评估。
+            var hasMana = Shop("拉克丝");
+            hasMana.Player.Resource = ResourceKind.Mana;
+            Check(Next(hasMana) == "卢登的回声" && ItemPlan.Shop(hasMana).Tips[0].Reason.Contains("补法力"), "蓝条英雄仍补法力");
+            Check(Next(Shop("拉克丝"), 3070) == "大天使之杖", "资源缺失按英雄资料保持原有建议");
+            // “没法力，没问题”的装备法力转法强路线对非蓝条英雄同样有效。
+            var convertedNoMana = Shop("凯南", "没法力，没问题");
+            Check(Next(convertedNoMana) == "卢登的回声" && ItemPlan.Shop(convertedNoMana).Tips[0].Reason.Contains("法力转法强"), "非法力英雄也能把装备法力转成法强");
+            var convertedOther = Shop("拉克丝", "没法力，没问题");
+            convertedOther.Player.Resource = ResourceKind.Other;
+            Check(Next(convertedOther) == "卢登的回声" && ItemPlan.Shop(convertedOther).Tips[0].Reason.Contains("法力转法强"), "非法力资源仍可走装备法力转法强");
             Check(Next(Shop("金克丝", "升级：无尽之刃")) == "无尽之刃", "升级联动");
             Check(Next(Shop("金克丝"), 3033, 6676, 6672, 3031, 3072) != "多米尼克领主的致意", "穿甲互斥");
             Check(Next(Shop("拉克丝"), 3137, 3089, 4645, 6655) != "虚空之杖", "法穿互斥");

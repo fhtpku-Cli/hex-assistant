@@ -58,8 +58,35 @@ namespace HexAssistant {
             Better("精怪魔法", mage, held);
         }
 
+        static void ManaItems() {
+            var s = State("Lux");
+            foreach (int item in new[]{1004,6032,220000}) {
+                s.Player.Items=new[]{item};
+                if (GameData.Items[item].GrantsMana || Get(s,"没法力，没问题").Value >= 70)
+                    throw new Exception("回复和随机属性不能当作固定法力");
+            }
+            foreach (int item in new[]{3070,323070,3110,323110,6655}) {
+                s.Player.Items=new[]{item};
+                if (!GameData.Items[item].GrantsMana || Get(s,"没法力，没问题").Value < 70)
+                    throw new Exception("漏掉固定法力属性");
+            }
+            s.Chosen=new[]{"没法力，没问题"};
+            if (Get(s,"由心及物").Value>=70) throw new Exception("转成法强后重复计算装备法力");
+            s.Player.Resource=ResourceKind.Mana; s.Player.HighMana=true;
+            if (Get(s,"由心及物").Value<70) throw new Exception("忽略已知的实际法力上限");
+            s.Chosen=new[]{"溢流"};
+            var ordinary = State("Lux"); ordinary.Player.Resource=ResourceKind.Mana; ordinary.Player.HighMana=true;
+            Better("蓝色屏障",s,ordinary);
+            s = State("Kennen"); s.Player.Items=new[]{3802};
+            Better("没法力，没问题",s,State("Kennen"));
+            s.Chosen=new[]{"蓝色屏障"};
+            if (Get(s,"强力护盾").Value != Get(State("Kennen"),"强力护盾").Value)
+                throw new Exception("不能用无法触发的蓝色屏障证明有护盾");
+        }
+
         public static void Run() {
             Mechanisms();
+            ManaItems();
             var lux = State("Lux");
             if (Synergy.Rate(null, "易损") != null || Synergy.Rate(State("未知英雄"), "易损") != null ||
                 Synergy.Rate(lux, "未知强化") != null || Synergy.Rate(lux, "鞭挞") != null || Synergy.Rate(lux, "复位") != null || Synergy.Rate(lux, "王中王，靴中靴") != null)

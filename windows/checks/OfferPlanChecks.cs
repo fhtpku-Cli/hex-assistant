@@ -113,7 +113,23 @@ namespace HexAssistant {
             }
         }
 
+        // 只验证强化的触发条件，不从构造的混合品质候选推断游戏会给出这种组合。
+        static void NoTrigger() {
+            foreach (var names in new[] { new[]{"蓝色屏障","由心及物","溢流"},
+                new[]{"终极刷新","终极唤醒","蓝色屏障","由心及物"} }) {
+                var frame = new Frame { Phase=Phase.Cards, Names=names };
+                var s = new Snapshot { Ready=true, Phase=Phase.Cards, Current=frame, Chosen=new[]{"回归基本功"},
+                    Player=new Player { Champion="Kennen", Level=10, ExpectedPicks=1 } };
+                Check(OfferPlan.BySlot(s,null).Tips.Length==0, "全部缺触发条件时不能硬选一张");
+                names[0]="强力护盾";
+                var a=OfferPlan.BySlot(s,null);
+                Check(a.Tips.Length==names.Length && a.Tips.Single(t=>t.Highlight).Title==names[0],
+                    "仍有能触发的选项时保留一条，即使收益一般");
+            }
+        }
+
         public static void Run() {
+            NoTrigger();
             Snowball();
             // 只使用字典中的真实名字、品质，其余为可控的反事实输入。
             var n = GameData.Augments.Keys.Where(k => GameData.Augments[k].Tier == "金色")

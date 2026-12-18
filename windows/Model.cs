@@ -16,6 +16,7 @@ namespace HexAssistant {
         public bool[] Golden; // 仅当各槽刷新种类可确认时提供；金色刷新使本槽升阶。
         public string[] Seen = new string[0];
     }
+    public enum ResourceKind { Unknown, Mana, Other }
     public sealed class Player {
         public string Session = "";
         public string Champion = "";
@@ -25,7 +26,8 @@ namespace HexAssistant {
         public bool HasSnowball; // 只接受本人当前召唤师技能明确显示的标记。
         public bool HasFlash;
         // 只保存能影响判断的区间，不从属性变化推断已选或反算层数。
-        public bool HighHealth, HighPower, HighHaste;
+        public bool HighHealth, HighPower, HighHaste, HighMana;
+        public ResourceKind Resource;
         public int[] Items = new int[0];
         public int ExpectedPicks; // 模拟赛程提供，实战不能仅凭等级推断已选。
     }

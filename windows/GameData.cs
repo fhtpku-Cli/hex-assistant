@@ -7,6 +7,10 @@ namespace HexAssistant {
     public sealed class HeroInfo {
         public string Alias, Name, Title;
         public string[] Roles;
+        public bool UsesMana;
+        public bool CanUseMana(Player player) {
+            return UsesMana && player.Resource != ResourceKind.Other;
+        }
     }
     public sealed class AugInfo {
         public string Name, Key, Tier, Text, SmallIcon;
@@ -16,7 +20,7 @@ namespace HexAssistant {
         public string Name;
         public int Id;
         public int[] From;
-        public bool Finished;
+        public bool Finished, GrantsMana;
     }
     public static class GameData {
         public sealed class Catalog {

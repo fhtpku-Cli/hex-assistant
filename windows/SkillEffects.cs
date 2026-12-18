@@ -35,7 +35,7 @@ namespace HexAssistant {
                 if (slot.Length != 1 || index < 0 || !info.Text.StartsWith(slot + "技能", StringComparison.Ordinal)) return null;
                 int points = ranks[index];
                 if (points < 0 || points > 6) return null;
-                if (index == 3 && picks.Contains("回归基本功")) return Score(5, 5, "大招已被封印");
+                if (index == 3 && picks.Contains("回归基本功")) return Rating.NoTrigger("大招已被封印");
                 if (points == 0) return Score(53, 24, slot + "还没学，暂时吃不到强化");
                 if (index == 3) return Score(80, 63, "大招获得急速，团战回转更快");
                 if (slot == "Q" && h.Alias == "Rell" && picks.Contains("吞噬灵魂"))

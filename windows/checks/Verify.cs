@@ -85,7 +85,10 @@ namespace HexAssistant {
                 Console.InputEncoding=new System.Text.UTF8Encoding(false);
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
-            if(args.Length==1 && args[0]=="--item-stress") return ItemPlanChecks.AllFinished();
+            if(args.Length==1 && args[0]=="--item-stress") {
+                ManaChecks.Sweep();
+                return ItemPlanChecks.AllFinished();
+            }
             if(args.Length==1 && args[0]=="--grid-stress") {
                 HistoryBusyChecks.Icons();
                 return GridChecks.Scaled();
@@ -107,6 +110,7 @@ namespace HexAssistant {
             RoundTrackerChecks.Run();
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
+            ManaChecks.Run();
             ItemPlanChecks.Run();
             SynergyChecks.Run();
             SkillEffectsChecks.Run();

@@ -12,7 +12,7 @@ namespace HexAssistant {
             HeroInfo hero;
             return p.Level <= 6 && p.Gold >= 400 && p.Items != null && p.Items.Length < 6 &&
                 !String.IsNullOrEmpty(p.Champion) && GameData.Heroes.TryGetValue(p.Champion, out hero) &&
-                (EarlyAD(hero.Alias) || EarlyAP(hero.Alias));
+                hero.CanUseMana(p) && (EarlyAD(hero.Alias) || EarlyAP(hero.Alias));
         }
 
         public static Advice Shop(Snapshot s) {
@@ -115,6 +115,7 @@ namespace HexAssistant {
                 bool tearAD = EarlyAD(hero.Alias);
                 bool tearAP = EarlyAP(hero.Alias);
                 bool convertsMana = Pick("没法力，没问题");
+                bool canMana = hero.CanUseMana(p);
                 bool magic = convertsMana || Pick("物理转魔法") || Has(3802, 6655, 3003, 3040, 4645, 3089, 3135) ||
                              (p.HighPower && !Pick("魔法转物理"));
                 bool kaisaMage = Is("Kaisa") && (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师"));
@@ -124,10 +125,10 @@ namespace HexAssistant {
                     Offer(3068, 155, "任务要日炎和璀璨回响，补日炎");
                     Offer(6664, 154, "任务要两件献祭装，补璀璨回响");
                 }
-                if (Has(3070) && !convertsMana) {
+                if (Has(3070) && canMana && !convertsMana) {
                     if (kaisaMage || (magic && Is("Varus", "KogMaw", "Ezreal"))) Offer(3003, 115, "把泪的法力转成法强");
                     else if (tearAD || Is("Kaisa", "Varus", "Corki", "MissFortune", "Ashe")) Offer(3004, 115, "把泪的法力转成攻击力");
-                    if (tearAP || (role == "mage" && !Is("Vladimir", "Kennen"))) Offer(3003, 115, "把泪的法力转成法强");
+                    if (tearAP || role == "mage") Offer(3003, 115, "把泪的法力转成法强");
                     if (Is("Rell", "Leona", "Nautilus", "Maokai", "Amumu", "Sejuani", "Taric")) Offer(3119, 115, "泪叠满进化后，控人能拿盾");
                     if (Is("Sona", "Soraka", "Lulu", "Janna", "Nami", "Milio")) Offer(2526, 115, "利用已买的泪，补辅助续航");
                 }
@@ -135,7 +136,8 @@ namespace HexAssistant {
                 if (Is("Rell", "Taric", "Rakan", "Braum", "Thresh") || role == "tank") Tank();
                 else if (Is("Kaisa")) {
                     if (kaisaMage) {
-                        Offer(6655, 94, convertsMana ? "装备法力转法强，强化远程W消耗" : "补法强和法力，强化远程W消耗");
+                        Offer(6655, 94, convertsMana ? "装备法力转法强，强化远程W消耗" :
+                            (canMana ? "补法强和法力，强化远程W消耗" : "补法强，强化远程W消耗"));
                         if (!Pick("纯粹主义者 - 术师")) Offer(3115, 91, "法强强化W，攻速加快叠电浆");
                         Mage();
                     }
@@ -194,7 +196,7 @@ namespace HexAssistant {
             void Mage() {
                 bool sustained = Is("Brand", "Malzahar", "Swain", "Teemo", "Karthus", "Zyra", "Cassiopeia", "Lillia", "Rumble", "Mordekaiser");
                 bool attack = Is("Kayle", "Azir", "Gwen", "Diana", "Katarina") || Has(1043);
-                bool mana = !Is("Akali", "Kennen", "Mordekaiser", "Vladimir", "Rumble", "Katarina", "Shyvana");
+                bool mana = hero.CanUseMana(p) || Pick("没法力，没问题");
                 if (Pick("升级：中娅")) Offer(3157, 142, "进场后开金身，凝滞期间还能走位");
                 if (Pick("升级：风暴狂涌")) Offer(4646, 142, "让风啸稳定打出范围爆发");
                 if (Pick("升级：耀光")) Offer(3100, 124, "技能后接普攻，触发咒刃治疗");

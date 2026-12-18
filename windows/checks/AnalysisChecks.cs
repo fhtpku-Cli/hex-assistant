@@ -126,6 +126,23 @@ namespace HexAssistant {
             }
         }
 
+        static void ManaRefresh() {
+            using (var panel=RegionReaderChecks.Draw(960,380,32,false,"选择强化","大力|灵巧|强力护盾","刷新0次|刷新0次|刷新2次",""))
+            using (var zero=RegionReaderChecks.Draw(640,120,32,false,"已选强化0")) {
+                var engine = new Analysis();
+                long t=0;
+                Placement layout=null;
+                Func<string,int,int,Advice> next = (resource,max,current) => engine.Read(
+                    Sample("Lux", new { resourceType=resource, resourceMax=max, resourceValue=current }),
+                    "mana", t+=100, new Size(1920,1080), 1f, panel, new Point(160,90), zero, null, out layout,
+                    s=>new string[][] { null, null, new[]{"由心及物"} });
+                Check(next("MANA",1199,50).Tips.Length==0 && next("MANA",1199,50).Refresh=="暂不刷新", "法力不足不追刷");
+                Check(next("MANA",1200,50).Tips.Length==0 && next("MANA",1200,50).Refresh.Contains("由心及物"), "法力上限变化后二次确认");
+                Check(next("MANA",1200,0).Refresh.Contains("由心及物"), "只消耗当前法力不撤销");
+                Check(next("ENERGY",1200,0).Tips.Length==0 && next("ENERGY",1200,0).Refresh=="暂不刷新", "非蓝条不能套用先前法力");
+            }
+        }
+
         static void AttributeChanges() {
             var engine = new Analysis();
             long t = 0;
@@ -145,6 +162,7 @@ namespace HexAssistant {
         public static void Run() {
             Matrix(false); Matrix(true);
             AttributeChanges();
+            ManaRefresh();
             PoolTradeoffs();
             RapidRefresh();
             Check(GameData.Heroes["芮尔"] == GameData.Heroes["镕铁少女"] && GameData.Heroes["Kaisa"].Name == "卡莎", "中文称号和代号");

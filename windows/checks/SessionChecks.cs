@@ -177,6 +177,7 @@ namespace HexAssistant {
                         Check(p != null, "历史响应解析失败");
                         bool reset = previous == null || gap || p.Champion != previous.Champion || p.Level != previous.Level ||
                             p.HasFlash != previous.HasFlash || p.HasSnowball != previous.HasSnowball ||
+                            p.Resource != previous.Resource || p.HighMana != previous.HighMana ||
                             p.HighHealth != previous.HighHealth || p.HighPower != previous.HighPower || p.HighHaste != previous.HighHaste ||
                             !p.Items.SequenceEqual(previous.Items) ||
                             !(p.AbilityRanks ?? new int[0]).SequenceEqual(previous.AbilityRanks ?? new int[0]);

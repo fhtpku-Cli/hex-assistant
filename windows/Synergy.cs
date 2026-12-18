@@ -6,6 +6,10 @@ namespace HexAssistant {
         public int Value;
         public int Floor;
         public string Reason;
+        internal bool Inactive;
+        internal static Rating NoTrigger(string reason) {
+            return new Rating { Value = 5, Floor = 5, Inactive = true, Reason = reason };
+        }
     }
 
     // 16.24 KIWI。两列都是供候选比较的启发式分，不能解读为胜率、抽取率或实测伤害。
@@ -33,12 +37,15 @@ namespace HexAssistant {
                 return Score(85, 77, "已有急速还能换移速");
             if (name == "尤里卡" && s.Player.HighPower && !picks.Contains("魔法转物理"))
                 return Score(89, 80, "高法强换急速，技能更快转好");
+            bool hasManaItem = false;
             var gear = new HashSet<string>(StringComparer.Ordinal);
             foreach (int id in s.Player.Items) {
                 ItemInfo item;
-                if (GameData.Items.TryGetValue(id, out item)) gear.Add(item.Name);
+                if (!GameData.Items.TryGetValue(id, out item)) continue;
+                gear.Add(item.Name);
+                hasManaItem |= item.GrantsMana;
             }
-            return new Build(hero, picks, gear, s.Player).Evaluate(name)
+            return new Build(hero, picks, gear, s.Player, hasManaItem).Evaluate(name)
                 ?? SkillEffects.Rate(s, name) ?? Tactics.Rate(s, name) ?? RareEffects.Rate(s, name);
         }
 
@@ -50,7 +57,7 @@ namespace HexAssistant {
             readonly HeroInfo hero;
             readonly HashSet<string> picks, gear;
             readonly bool snowball, late, early, marksman, front, attack, caster, physical, magic, poke, dot, dash, control;
-            readonly bool heal, shield, sustain, crit, onHit, burn, health, mana, hybrid, ultimate, engage;
+            readonly bool heal, shield, sustain, crit, onHit, burn, health, usesMana, manaGear, mana, hybrid, ultimate, engage;
 
             bool Is(string aliases) {
                 return (" " + aliases + " ").IndexOf(" " + hero.Alias + " ", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -63,7 +70,7 @@ namespace HexAssistant {
             bool Has(params string[] names) { return picks.Overlaps(names); }
             bool Own(params string[] names) { return gear.Overlaps(names); }
 
-            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player) {
+            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player, bool hasManaItem) {
                 int level = player.Level;
                 snowball = player.HasSnowball;
                 hero = h; picks = chosen; gear = items;
@@ -89,7 +96,11 @@ namespace HexAssistant {
                 onHit = Own("纳什之牙", "破败王者之刃", "鬼索的狂暴之刃", "智慧末刃", "巨型九头蛇") || Has("火上浇油", "注魔", "重量级打击手", "点亮他们！", "秘术冲拳") || Is("KogMaw Kayle Kaisa Vayne MasterYi Varus Teemo");
                 burn = Own("兰德里的折磨", "黯炎火炬", "日炎圣盾", "璀璨回响") || Has("火上浇油", "炼狱导管");
                 health = player.HighHealth || Own("心之钢", "狂徒铠甲", "巨型九头蛇", "日炎圣盾", "璀璨回响") || Has("歌利亚巨人", "坦克引擎", "星界躯体", "吞噬灵魂") || Is("Chogath Sion DrMundo");
-                mana = Own("女神之泪", "魔宗", "魔切", "大天使之杖", "炽天使之拥", "时光之杖", "永冬", "遗失的章节", "黯炎火炬") || Is("Ryze Kassadin Anivia Karthus Cassiopeia");
+                usesMana = hero.CanUseMana(player);
+                manaGear = hasManaItem;
+                // 已转成法强的装备法力不能再当作蓝量。实际读到的上限优先于职业或装备推测。
+                mana = usesMana && (player.Resource == ResourceKind.Mana ? player.HighMana :
+                    (!Has("没法力，没问题") && manaGear) || Is("Ryze Kassadin Anivia Karthus Cassiopeia"));
                 ultimate = Is("Amumu Annie Ashe Azir Brand FiddleSticks Galio Gangplank JarvanIV Jinx Karthus Kennen Lissandra Lux Malphite Maokai MissFortune Nami Neeko Orianna Ornn Rakan Rell Renata Sejuani Seraphine Shen Sona Soraka Varus Velkoz Vladimir MonkeyKing Xerath Zyra Zilean");
             }
 
@@ -242,7 +253,7 @@ namespace HexAssistant {
                         if (heal && (front || Own("锁子甲", "负极斗篷", "日炎圣盾"))) return Score(85, 75, "双抗还能增强治疗护盾");
                         return Score(41, 34, "还需双抗配合治疗或护盾");
                     case "强力护盾":
-                        if (Has("巨像的勇气", "超强大脑", "蓝色屏障", "快中求稳") || Is("Karma Shen Janna Mordekaiser Sion Sett Riven Vi Nautilus Udyr")) return Score(83, 70, "已有护盾可触发适应之力");
+                        if (Has("巨像的勇气", "超强大脑", "快中求稳") || (usesMana && Has("蓝色屏障")) || Is("Karma Shen Janna Mordekaiser Sion Sett Riven Vi Nautilus Udyr")) return Score(83, 70, "已有护盾可触发适应之力");
                         return Score(41, 34, "缺少稳定护盾来源");
                     case "咏叹奏鸣":
                         if (Has("天音爆", "全心为你", "风语者的祝福", "急救用具", "死亡之环")) return Score(92, 83, "自动治疗联动已有强化");
@@ -269,11 +280,19 @@ namespace HexAssistant {
                     case "别停止引导":
                         if (Is("Katarina MissFortune Nunu Velkoz Jhin Xerath Karthus Warwick Malzahar FiddleSticks")) return Score(83, 71, "引导期间护盾保护施法");
                         return Score(41, 34, "缺少关键引导技能");
-                    case "溢流": case "蓝色屏障": case "由心及物":
-                        if (mana) return Score(83, 70, "较高法力储备利于发挥");
-                        return Score(41, 34, "法力储备不足或不耗蓝");
+                    case "蓝色屏障":
+                        if (!usesMana) return Rating.NoTrigger("不消耗法力，难靠它获得护盾");
+                        if (Has("溢流")) return Score(87, 72, "溢流让耗蓝翻倍，护盾也更厚");
+                        if (caster && mana) return Score(80, 64, "频繁施法，消耗法力换护盾");
+                        return Score(50, 41, "护盾取决于实际耗蓝");
+                    case "溢流": case "由心及物":
+                        if (!usesMana) return Rating.NoTrigger("不使用法力，难获法力加成");
+                        if (mana) return name == "由心及物" ? Score(83, 70, "法力充足，转成额外生命") :
+                            Score(83, 65, "法力上限高，技能增强但耗蓝翻倍");
+                        return Score(41, 34, "法力储备有限，加成偏低");
                     case "没法力，没问题":
-                        if (magic && mana && !Is("Ryze Kassadin Anivia Karthus Cassiopeia")) return Score(82, 60, "装备法力可换法强");
+                        if (magic && manaGear && !Is("Ryze Kassadin Anivia Karthus Cassiopeia")) return Score(82, 60, "装备法力可换法强");
+                        if (!usesMana) return Score(49, 32, "可把法力装备转为法强");
                         return Score(49, 32, "需权衡法力损失");
                     case "星界躯体":
                         if (front && !attack) return Score(77, 72, "承伤为主，增血代价小");
@@ -322,21 +341,21 @@ namespace HexAssistant {
                         if (burn || onHit || Has("魔法飞弹", "双生火焰", "残忍")) return Score(86, 76, "已有额外伤害可被放大");
                         return Score(41, 34, "需要合适的可升级装备");
                     case "终极刷新": case "终极循环往复": case "奥术公理": case "终极唤醒":
-                        if (Has("回归基本功")) return Score(5, 5, "大招已被封印");
+                        if (Has("回归基本功")) return Rating.NoTrigger("大招已被封印");
                         if (name == "终极唤醒") return Score(caster || control ? 85 : 62, 57, "开大后可再打一轮基础技能");
                         if (ultimate) return Score(89, 71, "加快关键团战大招回转");
                         return Score(54, 42, "对大招回转依赖较低");
                     case "终极不可阻挡": case "你摸不到": case "最终形态": case "和我一起困在这里":
-                        if (Has("回归基本功")) return Score(5, 5, "大招已被封印");
+                        if (Has("回归基本功")) return Rating.NoTrigger("大招已被封印");
                         if (engage && !marksman) return Score(83, 71, "开大进场时多一层保护");
                         return Score(41, 34, "开大时不常贴身承伤");
                     case "杀戮时间到了":
-                        if (Has("回归基本功")) return Score(5, 5, "大招已被封印");
+                        if (Has("回归基本功")) return Rating.NoTrigger("大招已被封印");
                         if (Has("终极唤醒")) return Score(90, 68, "开大刷新小技能，方便追加伤害");
                         return Score(caster || attack ? 79 : 60, 48, "开大后继续输出才能蓄伤");
                     case "精怪魔法":
-                        if (Has("回归基本功")) return Score(5, 5, "大招已被封印");
-                        if (Is("Shen Soraka Zilean Tryndamere Kindred")) return Score(5, 5, "大招本身不造成伤害");
+                        if (Has("回归基本功")) return Rating.NoTrigger("大招已被封印");
+                        if (Is("Shen Soraka Zilean Tryndamere Kindred")) return Rating.NoTrigger("大招本身不造成伤害");
                         if (Is("Brand FiddleSticks Kennen MissFortune Malphite Neeko Karthus Lux Gangplank Orianna Zyra Velkoz Katarina Amumu Rumble")) return Score(87, 70, "范围大招方便覆盖多人");
                         return Score(41, 34, "大招难覆盖多个目标");
                     case "双生火焰":
@@ -420,7 +439,9 @@ namespace HexAssistant {
                         if (Own("巨型九头蛇", "亵渎九头蛇", "贪欲九头蛇")) return Score(76, 44, "已有九头蛇，需凑齐三种");
                         return Score(41, 34, "要凑齐三种九头蛇");
                     case "翻倍时间":
-                        if (caster && mana) return Score(80, 66, "技能连击能补充最大法力");
+                        if (!usesMana) return Score(caster ? 57 : 41, 34, "双技能连击仍能追加魔法伤害");
+                        if (caster) return mana ? Score(80, 66, "技能连击能补充最大法力") :
+                            Score(68, 54, "双技能连击补伤害和法力上限");
                         return Score(41, 34, "不容易连续命中两种技能");
                     case "不祥契约":
                         if (magic && sustain && !shield) return Score(82, 48, "自身回复可缓和施法掉血");
@@ -441,7 +462,7 @@ namespace HexAssistant {
                         if (!health && !Has("歌利亚巨人")) return Score(72, 52, "体型较小时更容易增伤");
                         return Score(41, 34, "体型成长可能削弱增伤");
                     case "水果化":
-                        if (mana || heal) return Score(70, 60, "利用击杀水果回复血蓝");
+                        if (mana || heal) return Score(70, 60, usesMana ? "利用击杀水果回复血蓝" : "拾取水果回复生命");
                         return Score(41, 34, "回复依赖参与击杀再拾取");
                     case "男爵之手":
                         if (physical || magic) return Score(74, 71, "适应之力直接提高输出");

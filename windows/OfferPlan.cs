@@ -49,7 +49,7 @@ namespace HexAssistant {
                     !GameData.Augments.ContainsKey(name)) return new Advice();
             }
             var scores = names.Select(n => rate(s, n)).ToArray();
-            if (!scores.All(Valid)) return new Advice();
+            if (!scores.All(Valid) || scores.All(r => r.Inactive)) return new Advice();
 
             bool separate = frame.SlotRemaining != null || frame.Golden != null;
             int count = names.Length;
@@ -62,9 +62,9 @@ namespace HexAssistant {
             var slots = Enumerable.Range(0, names.Length);
             // 等价项优先保留锁定槽位，避免仅因界面顺序不同而浪费唯一可换的槽。
             Func<int,bool> available = i => valid && frame.CanReroll[i] && left(i) != 0;
-            int best = slots.OrderByDescending(i => scores[i].Value).ThenByDescending(i => scores[i].Floor)
+            int best = slots.Where(i => !scores[i].Inactive).OrderByDescending(i => scores[i].Value).ThenByDescending(i => scores[i].Floor)
                 .ThenBy(available).ThenBy(i => names[i], StringComparer.Ordinal).First();
-            int safe = slots.Where(i => scores[i].Value >= 70 && scores[best].Value - scores[i].Value <= 20)
+            int safe = slots.Where(i => !scores[i].Inactive && scores[i].Value >= 70 && scores[best].Value - scores[i].Value <= 20)
                 .OrderByDescending(i => scores[i].Floor).ThenByDescending(i => scores[i].Value).ThenBy(available)
                 .ThenBy(i => names[i], StringComparer.Ordinal).DefaultIfEmpty(-1).First();
             // 先选最稳者，避免为凑分差推荐被另一张全面超过的卡。
@@ -101,7 +101,7 @@ namespace HexAssistant {
                 int keep = -1;
                 if (tips[i].Highlight) {
                     if (!separate) continue;
-                    keep = slots.Where(j => !tips[j].Highlight && scores[j].Value == scores[i].Value &&
+                    keep = slots.Where(j => !tips[j].Highlight && !scores[j].Inactive && scores[j].Value == scores[i].Value &&
                         scores[j].Floor == scores[i].Floor).OrderBy(available)
                         .ThenBy(j => names[j], StringComparer.Ordinal).DefaultIfEmpty(-1).First();
                     if (keep < 0) continue;
@@ -138,7 +138,7 @@ namespace HexAssistant {
                     if (!Valid(candidate)) { known = complete = false; continue; }
                     scored = true;
                     lowest = Math.Min(lowest,candidate.Value);
-                    if (candidate.Value < required) continue;
+                    if (candidate.Inactive || candidate.Value < required) continue;
                     if (local != null) {
                         int order = candidate.Value.CompareTo(cache[local].Value);
                         if (order == 0) order = candidate.Floor.CompareTo(cache[local].Floor);
