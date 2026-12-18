@@ -33,6 +33,8 @@ namespace HexAssistant {
                 case "快步":
                     return front ? Score(79, 60, "施法朝指针突进方便贴身") : Score(61, 39, "施法会突进，注意指针方向");
                 case "冰雪爆裂":
+                    if (s.Player.HasSnowball && picks.Contains("神圣雪球")) return Score(91, 71, "借雪球免伤近身击飞");
+                    if (s.Player.HasSnowball && picks.Contains("史上最大雪球")) return Score(88, 63, "穿兵命中后可接二段击飞");
                     return front ? Score(84, 55, "雪球二段击飞方便开团") : Score(52, 32, "雪球二段控人需近身");
                 case "虹吸":
                     return gear.Contains("振奋盔甲") ? Score(85, 64, "振奋放大命中英雄的回血") : Score(69, 48, "该技能打伤英雄能回血");

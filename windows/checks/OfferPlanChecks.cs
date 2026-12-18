@@ -11,7 +11,75 @@ namespace HexAssistant {
             return new Rating { Value = value, Floor = floor, Reason = "模拟机制" };
         }
 
+        // 真实评分、构造的同品质候选与单槽池。只改变已选强化和可用次数。
+        static void Snowball() {
+            var f = new Frame { Phase=Phase.Cards, Tier="金色", Names=new[]{ "超强大脑", "循环往复", "弹球" },
+                CanReroll=new[]{false,false,true}, SlotRemaining=new[]{0,0,2}, Seen=new string[0] };
+            var s = new Snapshot { Ready=true, Phase=Phase.Cards, Current=f, Chosen=new[]{"家园卫士"},
+                Player=new Player { Champion="Lux", ExpectedPicks=1, HasSnowball=true, Level=9 } };
+            var pool = new string[][] { null, null, new[]{ "弹球" } };
+            Func<Advice> run = () => OfferPlan.BySlot(s,pool);
+            Check(run().Tips.Single(t=>t.Highlight).Title=="超强大脑", "未形成雪球联动时法强护盾领先");
+            s.Chosen[0]="下雪天";
+            Check(run().Tips.Single(t=>t.Highlight).Title=="弹球", "已有下雪天时同一组候选改变首选");
+            f.Names[2]="升级：无尽之刃";
+            Check(run().Tips[2].Label=="可刷新" && run().Refresh.Contains("弹球"), "可刷目标也应计入本轮联动");
+            f.SlotRemaining[2]=1;
+            Check(run().Tips[2].Label!="可刷新", "保留最后一次，不追小幅提升");
+            f.SlotRemaining[2]=2;
+            s.Chosen[0]="家园卫士";
+            Check(run().Tips[2].Label!="可刷新", "没有联动时不追同一目标");
+            s.Chosen[0]="下雪天";
+            s.Player.HasSnowball=false;
+            Check(run().Refresh=="" && run().Tips.Length==3, "技能证据丢失时撤销刷新目标");
+            f.Names[2]="弹球";
+            Check(run().Tips.Length==0, "当前候选依赖未确认技能时不猜首选");
+        }
+
+        // 单局本机历史数据，仅保留计数。候选和已选固定为反事实场景，不推断当时实际选择。
+        internal static int ReplaySpells() {
+            Console.InputEncoding = new System.Text.UTF8Encoding(false);
+            var tracker = new RoundTracker();
+            var owned = new Frame { Phase=Phase.Chosen, Names=new[] { "下雪天" } };
+            var panel = new Frame { Phase=Phase.Cards, Tier="金色", Names=new[] { "超强大脑", "循环往复", "弹球" },
+                Anchors=Enumerable.Range(0,3).Select(i=>new System.Drawing.Rectangle(i*200,0,180,200)).ToArray() };
+            int total=0, missing=0, shown=0, recoveries=0, changed=0, losses=0;
+            long last=-1;
+            bool prior=false, pending=false;
+            string line;
+            while ((line=Console.ReadLine())!=null) {
+                int sep=line.IndexOf((char)9);
+                long stamp;
+                if (sep<1 || !Int64.TryParse(line.Substring(0,sep),out stamp) || stamp<=last) return 1;
+                var player=PlayerParser.Parse(line.Substring(sep+1),"spell",true);
+                if (player==null) return 1;
+                bool gap=last>=0 && stamp-last>750;
+                if (gap) tracker.Interrupt();
+                var state=tracker.Follow(panel,owned,player,1,stamp);
+                var advice=OfferPlan.Cards(state,null);
+                bool visible=advice.Tips.Length!=0;
+                if (!player.HasSnowball) {
+                    missing++;
+                    if (prior) { pending=true; losses++; }
+                    Check(!visible,"标记不可见时沿用弹球");
+                } else if (!prior || gap || !state.Ready) {
+                    changed++;
+                    Check(!visible,"单帧恢复不能展示");
+                } else {
+                    Check(advice.Tips.Length==3 && advice.Tips[2].Title=="弹球" &&
+                        advice.Tips[2].Reason.Contains("魔法伤害和真伤"),"稳定后未重算联动");
+                    shown++;
+                    if (pending) { recoveries++; pending=false; }
+                }
+                total++; last=stamp; prior=player.HasSnowball;
+            }
+            Console.WriteLine("模拟选卡={0} 标记缺失静默={1} 重新确认中={2} 完整展示={3} 中断={4} 恢复={5}",
+                total,missing,changed,shown,losses,recoveries);
+            return total>0 && shown>0 && total==missing+changed+shown ? 0 : 1;
+        }
+
         public static void Run() {
+            Snowball();
             // 只使用字典中的真实名字、品质，其余为可控的反事实输入。
             var n = GameData.Augments.Keys.Where(k => GameData.Augments[k].Tier == "金色")
                 .OrderBy(k => k, StringComparer.Ordinal).Take(6).ToArray();

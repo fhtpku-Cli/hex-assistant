@@ -19,7 +19,47 @@ namespace HexAssistant {
                 throw new Exception("未区分构筑条件：" + name);
         }
 
+        static void Mechanisms() {
+            var mage = State("Lux");
+            mage.Player.HasSnowball = true;
+            var held = State("Lux");
+            held.Player.HasSnowball = true;
+            held.Chosen = new[] { "神圣雪球" };
+            Better("冰雪爆裂", held, mage);
+            held.Chosen = new[] { "冰雪爆裂" };
+            Better("神圣雪球", held, mage);
+            held.Chosen = new[] { "史上最大雪球" };
+            Better("下雪天", held, mage);
+            Better("弹球", held, mage);
+            held.Player.HasSnowball = false;
+            if (Synergy.Rate(held,"弹球") != null || Synergy.Rate(held,"冰雪爆裂") != null ||
+                Get(held,"下雪天").Value != Get(mage,"下雪天").Value)
+                throw new Exception("不能凭历史强化假定雪球仍在");
+            var tank = State("Rell");
+            var risk = State("Rell");
+            foreach (string cost in new[] { "扇巴掌", "坦克引擎", "缩小引擎", "王冠之重" }) {
+                risk.Chosen = new[] { cost, "小丑学院" };
+                Better("鲨鱼诱饵", tank, risk);
+                Better("俯冲轰炸", tank, risk);
+            }
+            risk.Chosen = new[] { "小丑学院" };
+            Better("俯冲轰炸", risk, tank);
+            Better("鲨鱼诱饵", risk, tank);
+            held.Chosen = new[] { "终极唤醒" };
+            Better("杀戮时间到了", held, mage);
+            Better("回归基本功", mage, held);
+            Better("精怪魔法", mage, State("Soraka"));
+            held.Chosen = new[] { "厄运" };
+            Better("回归基本功", mage, held);
+            held.Chosen = new[] { "力量" };
+            if (Get(mage,"回归基本功").Value != Get(held,"回归基本功").Value) throw new Exception("W不应被当作R");
+            held.Chosen = new[] { "回归基本功" };
+            Better("杀戮时间到了", mage, held);
+            Better("精怪魔法", mage, held);
+        }
+
         public static void Run() {
+            Mechanisms();
             var lux = State("Lux");
             if (Synergy.Rate(null, "易损") != null || Synergy.Rate(State("未知英雄"), "易损") != null ||
                 Synergy.Rate(lux, "未知强化") != null || Synergy.Rate(lux, "鞭挞") != null || Synergy.Rate(lux, "复位") != null || Synergy.Rate(lux, "王中王，靴中靴") != null)

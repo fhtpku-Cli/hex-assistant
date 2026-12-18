@@ -49,11 +49,15 @@ namespace HexAssistant {
         private sealed class Build {
             readonly HeroInfo hero;
             readonly HashSet<string> picks, gear;
-            readonly bool late, early, marksman, front, attack, caster, physical, magic, poke, dot, dash, control;
+            readonly bool snowball, late, early, marksman, front, attack, caster, physical, magic, poke, dot, dash, control;
             readonly bool heal, shield, sustain, crit, onHit, burn, health, mana, hybrid, ultimate, engage;
 
             bool Is(string aliases) {
                 return (" " + aliases + " ").IndexOf(" " + hero.Alias + " ", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            bool HasUltimateSlot() {
+                foreach (string pick in picks) if (GameData.Augments[pick].Key == "GoH_PentakillAug_R") return true;
+                return false;
             }
             bool Role(string role) { return Array.IndexOf(hero.Roles, role) >= 0; }
             bool Has(params string[] names) { return picks.Overlaps(names); }
@@ -61,6 +65,7 @@ namespace HexAssistant {
 
             public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player) {
                 int level = player.Level;
+                snowball = player.HasSnowball;
                 hero = h; picks = chosen; gear = items;
                 // 只估计叠层窗口，不以等级推断已选次数或实际层数。
                 late = level >= 15 || picks.Count >= 3;
@@ -151,7 +156,10 @@ namespace HexAssistant {
                         return Score(41, 34, "法强偏少，转化急速有限");
                     case "回归基本功":
                         if (Is("Jayce Nidalee Elise Udyr")) return null;
-                        if (Is("KogMaw Ezreal Zoe") && !Has("终极刷新", "终极循环往复")) return Score(64, 38, "强化基础技能但会失去大招");
+                        if (Has("终极刷新", "终极循环往复", "奥术公理", "终极唤醒", "终极不可阻挡", "你摸不到",
+                            "最终形态", "和我一起困在这里", "精怪魔法", "杀戮时间到了") || HasUltimateSlot())
+                            return Score(12, 8, "封印大招会浪费已有强化");
+                        if (Is("KogMaw Ezreal Zoe")) return Score(64, 38, "强化基础技能但会失去大招");
                         return Score(36, 30, "封印大招影响团战");
                     case "纯粹主义者 - 术师":
                         if (caster && !attack) return Score(82, 74, "主要靠技能，攻速换急速");
@@ -322,16 +330,45 @@ namespace HexAssistant {
                         if (Has("回归基本功")) return Score(5, 5, "大招已被封印");
                         if (engage && !marksman) return Score(83, 71, "开大进场时多一层保护");
                         return Score(41, 34, "开大时不常贴身承伤");
-                    case "精怪魔法": case "杀戮时间到了":
+                    case "杀戮时间到了":
                         if (Has("回归基本功")) return Score(5, 5, "大招已被封印");
+                        if (Has("终极唤醒")) return Score(90, 68, "开大刷新小技能，方便追加伤害");
+                        return Score(caster || attack ? 79 : 60, 48, "开大后继续输出才能蓄伤");
+                    case "精怪魔法":
+                        if (Has("回归基本功")) return Score(5, 5, "大招已被封印");
+                        if (Is("Shen Soraka Zilean Tryndamere Kindred")) return Score(5, 5, "大招本身不造成伤害");
                         if (Is("Brand FiddleSticks Kennen MissFortune Malphite Neeko Karthus Lux Gangplank Orianna Zyra Velkoz Katarina Amumu Rumble")) return Score(87, 70, "范围大招方便覆盖多人");
                         return Score(41, 34, "大招难覆盖多个目标");
                     case "双生火焰":
                         if (caster && crit) return Score(90, 74, "技能飞弹兼顾现有暴击");
                         return Score(69, 54, "技能命中附带额外飞弹");
-                    case "闪光弹": case "闪现向前": case "闪闪现现": case "神圣雪球": case "史上最大雪球": case "下雪天": case "俯冲轰炸": case "鲨鱼诱饵":
-                        if (engage && !marksman) return Score(74, 50, "适合贴身进场打团");
-                        return Score(41, 34, "不常贴身，切入收益低");
+                    // 只计两条文字明确写出的效果，不推算套装层数、命中率或急速叠加值。
+                    case "神圣雪球":
+                        if (snowball && Has("冰雪爆裂")) return Score(91, 71, "雪球二段击飞时短暂免伤");
+                        return engage && !marksman ? Score(82, 66, "雪球进场可短暂免伤") : Score(47, 35, "需要跟进雪球才免伤");
+                    case "史上最大雪球":
+                        if (snowball && Has("弹球", "下雪天")) return Score(91, 74, "雪球能穿兵，更易打出额外伤害");
+                        if (snowball && Has("冰雪爆裂", "神圣雪球")) return Score(90, 72, "穿兵命中后更容易接二段");
+                        return Score(82, 66, "雪球穿兵，远程也能击飞");
+                    case "下雪天":
+                        if (snowball && Has("史上最大雪球")) return Score(88, 75, "穿兵雪球命中再添魔法伤害");
+                        if (snowball && Has("弹球")) return Score(86, 67, "雪球命中兼有真伤和魔法伤害");
+                        return Score(poke ? 77 : 70, 56, "雪球命中增伤，不必跟进");
+                    case "弹球":
+                        if (Has("史上最大雪球")) return Score(91, 69, "穿兵雪球命中再添真实伤害");
+                        if (Has("下雪天")) return Score(89, 68, "雪球命中兼有魔法伤害和真伤");
+                        return Score(poke ? 72 : 63, 48, "命中附真伤，弹墙后更强");
+                    case "闪光弹":
+                        return engage && !marksman ? Score(74, 50, "闪现进场爆炸减速") : Score(46, 33, "闪现落点要靠近敌人才有收益");
+                    case "闪现向前":
+                        return Score(83, 71, "闪现多次充能，能进也能退");
+                    case "闪闪现现":
+                        return Score(80, 68, "额外闪现方便进退");
+                    case "俯冲轰炸": case "鲨鱼诱饵":
+                        if (Has("坦克引擎", "扇巴掌", "王冠之重", "缩小引擎")) return Score(36, 22, "靠阵亡触发，但阵亡会损失层数");
+                        if (Has("小丑学院", "俯冲轰炸", "鲨鱼诱饵")) return Score(engage ? 86 : 65, 42, "阵亡后还能追加范围伤害");
+                        if (name == "鲨鱼诱饵") return Score(engage ? 72 : 55, 39, "阵亡后能移位让鲨鱼咬人");
+                        return Score(engage ? 69 : 40, 32, "阵亡时要贴近敌人才有收益");
                     case "唯快不破":
                         if (Has("踢踏舞", "练腿日", "暗影疾奔") || Is("Hecarim Lillia Rammus Singed Zeri")) return Score(84, 64, "利用移速差放大伤害");
                         return Score(41, 34, "移速差不够稳定");
@@ -421,9 +458,6 @@ namespace HexAssistant {
                     case "利刃华尔兹":
                         if (Role("assassin") || (physical && engage)) return Score(77, 59, "突进时不可被选取");
                         return Score(41, 34, "贴身突进会改变输出站位");
-                    case "弹球":
-                        if (poke) return Score(72, 48, "远程消耗可借墙反弹雪球");
-                        return Score(41, 34, "还要借墙命中才能增伤");
                     case "科学狂人":
                         return Score(66, 46, "重生时随机获得一组属性");
                     case "罪恶快感！":
