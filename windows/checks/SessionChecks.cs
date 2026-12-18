@@ -169,7 +169,65 @@ namespace HexAssistant {
             return shown > 0 && total == changed + shown + noTarget ? 0 : 1;
         }
 
+        // 仅使用本机单调采样毫秒和本人接口响应，输出汇总，不输出对局或玩家标识。
+        internal static int SequenceStream() {
+            Console.InputEncoding = new System.Text.UTF8Encoding(false);
+            var seq = new MatchSequence();
+            string line, last = null;
+            int total=0, held=0, sessions=0;
+            while ((line=Console.ReadLine())!=null) {
+                int cut=line.IndexOf((char)9);
+                long t;
+                if (cut<1 || !long.TryParse(line.Substring(0,cut),out t)) return 1;
+                total++;
+                var p=seq.Read(line.Substring(cut+1),t);
+                if (p==null) { held++; continue; }
+                if (last!=p.Session) { sessions++; last=p.Session; }
+            }
+            Console.WriteLine("时钟序列 总数={0} 局数={1} 未接收={2}",total,sessions,held);
+            return sessions>0 ? 0 : 1;
+        }
+
+        static string TimedSample(double seconds, int level) {
+            return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {
+                gameData = new { gameMode = "KIWI", gameTime = seconds }, events = new { Events = new object[0] },
+                activePlayer = new { riotId = "测试#1", currentGold = 500 },
+                allPlayers = new[] { new { riotId = "测试#1", championName = "芮尔", level, items = new object[0] } }
+            });
+        }
+
+        static void CheckSequence() {
+            var json = AnalysisChecks.Sample("芮尔");
+            string later = TimedSample(400,9), start = TimedSample(.02,1);
+            foreach (var broken in new[]{json, "{}", start.Replace("Events", "other"),start.Replace("[]", "[{}]"),
+                TimedSample(-1,1),start.Replace(":0.02", ":true"),TimedSample(.02,3)}) {
+                var s = new MatchSequence();
+                string old = s.Read(later,10).Session;
+                Check(s.Read(broken,4000)==null && s.Read(broken,4200)==null, "残缺数据或非加载不切局");
+                Check(s.Read(later,4300).Session==old, "恢复原局");
+            }
+            var torn=new MatchSequence();
+            string initial=torn.Read(later,10).Session;
+            for (int i=1;i<=9;i++) Check(torn.Read("{}",i*300)==null,"无效响应不参与加载");
+            Check(torn.Read(start,3000)==null,"空响应间隔后的新局第一帧");
+            var verified=torn.Read(start,3300);
+            Check(verified!=null && verified.Session!=initial,"连续空响应不应遮蔽实际断流");
+            var seq=new MatchSequence();
+            string previous=seq.Read(later,10).Session;
+            Check(seq.Read(start,100)==null && seq.Read(start,250)==null, "未中断不换局");
+            Check(seq.Read(later,4000).Session==previous, "短时断线不换局");
+            Check(seq.Read(start,8000)==null && seq.Read(start,8000)==null, "重复响应不可确认");
+            Check(seq.Read(later,8400).Session==previous, "单次时钟回退");
+            Check(seq.Read(start,12000)==null && seq.Read(start,12900)==null, "不拼接相距过远的两次读数");
+            Check(seq.Read(start,17000)==null && seq.Read(start.Replace("芮尔","卡莎"),17200)==null, "不拼接不同英雄");
+            Check(seq.Read(start,21000)==null, "第一帧保持静默");
+            var current=seq.Read(start,21200);
+            Check(current!=null && current.Session!=previous && seq.Read(later,21300)==null, "同英雄新局与迟到旧局");
+            Check(seq.Read(start,21400).Session==current.Session, "加载时钟停留");
+        }
+
         internal static void Run() {
+            CheckSequence();
             ResizeMatrix();
             long now = 0;
             var json = AnalysisChecks.Sample("芮尔");
@@ -267,6 +325,22 @@ namespace HexAssistant {
                     using (var scene = Compose(owner.ClientSize,cards,zero))
                         Check(!host.Submit(json,session,scene,1f,now,now) && !host.Visible, "换局必须先撤销");
                     Drain(host); Check(!host.Visible, "跨局串帧");
+                    string playing = TimedSample(400,9), starting = TimedSample(.02,1);
+                    Action<string,Bitmap,int,bool,int> timed = (response,history,delay,accept,tips) => {
+                        now += delay;
+                        using (var scene=Compose(owner.ClientSize,shop,history)) {
+                            Check(host.SubmitTimed(response,scene,1f,now,now)==accept, "自动切局接收状态 " + now);
+                            Drain(host);
+                            Check((host.Current==null ? 0 : host.Current.Tips.Length)==tips && host.Visible==(tips>0),
+                                "自动切局的展示状态 " + now);
+                        }
+                    };
+                    timed(playing,one,100,true,0); timed(playing,one,100,true,1);
+                    timed(playing,zero,3000,true,0); timed(playing,zero,100,true,0);
+                    timed(playing,one,100,true,0); timed(playing,one,100,true,1);
+                    timed(starting,zero,3000,false,0); timed(starting,zero,200,true,0);
+                    timed(starting,zero,200,true,1); timed(playing,one,100,false,0);
+                    Console.WriteLine("自动切局 10 帧，断线保留已选下限，新局清空，迟到旧帧撤下");
                     Console.WriteLine("连续画布 {0} 帧，异步处理、缩放撤回、原生贴条验证通过，{1} ms", frames, watch.ElapsedMilliseconds);
                 }
                 owner.Close();

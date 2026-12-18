@@ -22,6 +22,14 @@ namespace HexAssistant {
         }
 
         public static Player Parse(string json, string session, bool strictInventory = false) {
+            double seconds;
+            bool loading;
+            return Parse(json, session, strictInventory, out seconds, out loading);
+        }
+
+        internal static Player Parse(string json, string session, bool strictInventory, out double seconds, out bool loading) {
+            seconds = -1;
+            loading = false;
             if (String.IsNullOrEmpty(json) || json.Length > Limit || String.IsNullOrWhiteSpace(session)) return null;
             object root;
             try {
@@ -79,6 +87,13 @@ namespace HexAssistant {
             var names = new[] { "summonerSpellOne", "summonerSpellTwo" }.Select(slot =>
                 Get(Get(spells, slot), "rawDisplayName") as string).ToArray();
             var stats = Get(active, "championStats");
+            object time = Get(Get(root, "gameData"), "gameTime");
+            if (time is int || time is double || time is decimal) {
+                double value = Convert.ToDouble(time);
+                if (value >= 0 && value <= Int32.MaxValue) seconds = value;
+            }
+            var events = Get(Get(root, "events"), "Events") as object[];
+            loading = seconds >= 0 && seconds < 1 && level.Value == 1 && events != null && events.Length == 0;
             return new Player { Session = session, Champion = champion, Level = level.Value,
                                 HasSnowball = names.Contains("GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName"),
                                 HasFlash = names.Contains("GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"),

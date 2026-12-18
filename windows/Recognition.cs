@@ -21,7 +21,10 @@ namespace HexAssistant {
 
         // 工作线程只提取证据，不接触跨帧状态。过期结果在提交前丢弃。
         internal Observation Scan(string response, string session, Bitmap canvas) {
-            var player = PlayerParser.Parse(response, session, true);
+            return Scan(PlayerParser.Parse(response, session, true), canvas);
+        }
+
+        internal Observation Scan(Player player, Bitmap canvas) {
             Rectangle panel, owned;
             Rectangle[] detached;
             if (canvas == null || player == null || !GameData.Heroes.ContainsKey(player.Champion) ||

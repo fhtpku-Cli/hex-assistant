@@ -11,6 +11,7 @@ namespace HexAssistant {
         readonly Form owner;
         readonly StripOverlay overlay;
         readonly Analysis analyzer;
+        readonly MatchSequence sequence = new MatchSequence();
         readonly Timer timer = new Timer { Interval = 25 };
         readonly Func<long> clock;
         readonly Func<Snapshot,string[][]> slots;
@@ -63,9 +64,17 @@ namespace HexAssistant {
 
         // 忙时让采样方跳过这一帧，绝不积压图像；换局或丢失数据必须先撤回。
         internal bool Submit(string response, string key, Bitmap canvas, float dpi, long responseMs, long imageMs) {
+            return SubmitCore(response,key,canvas,dpi,responseMs,imageMs,false);
+        }
+
+        internal bool SubmitTimed(string response, Bitmap canvas, float dpi, long responseMs, long imageMs) {
+            return SubmitCore(response,null,canvas,dpi,responseMs,imageMs,true);
+        }
+
+        bool SubmitCore(string response, string key, Bitmap canvas, float dpi, long responseMs, long imageMs, bool timed) {
             if (disposed) return false;
             long now = clock();
-            if (String.IsNullOrWhiteSpace(key) || String.IsNullOrEmpty(response) || canvas == null ||
+            if ((!timed && String.IsNullOrWhiteSpace(key)) || String.IsNullOrEmpty(response) || canvas == null ||
                 canvas.Size != owner.ClientSize || !overlay.CanShow() ||
                 imageMs < 0 || responseMs < 0 || imageMs > now || responseMs > now ||
                 now - Math.Min(imageMs,responseMs) > LifetimeMs || Math.Abs(imageMs - responseMs) > 250 ||
@@ -73,6 +82,13 @@ namespace HexAssistant {
             // 先检查输入顺序，再允许切局。迟到的旧局不能清空当前已选下限。
             if (imageMs < lastTime || responseMs < lastResponse || (imageMs == lastTime && !Busy)) {
                 Interrupt(); return false;
+            }
+            Player parsed = null;
+            if (timed) {
+                if (Busy) return false;
+                parsed = sequence.Read(response,responseMs);
+                if (parsed == null) { Interrupt(); return false; }
+                key = parsed.Session;
             }
             if (key != session) {
                 Interrupt();
@@ -90,7 +106,7 @@ namespace HexAssistant {
             var copy = (Bitmap)canvas.Clone();
             pending = Task.Run(() => {
                 using (copy) {
-                    try { return analyzer.Scan(response, key, copy); }
+                    try { return timed ? analyzer.Scan(parsed, copy) : analyzer.Scan(response, key, copy); }
                     catch (Exception) { return null; }
                 }
             });
