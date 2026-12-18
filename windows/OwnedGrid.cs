@@ -12,18 +12,26 @@ namespace HexAssistant {
             internal double[] Samples;
         }
         readonly List<Symbol> symbols = new List<Symbol>();
+        readonly Dictionary<string,List<Symbol>> states = new Dictionary<string,List<Symbol>>();
         const int Side = 12;
 
-        internal OwnedGrid(Func<string,Bitmap> reference) {
-            Add(reference, "", "");
+        internal OwnedGrid(Func<string,Bitmap> reference, Func<string,bool,Bitmap> status = null) {
+            if (status!=null) foreach (var tier in GameData.Augments.Values.Select(a=>a.Tier).Distinct()) {
+                var pair=new List<Symbol>();
+                Add(pair,k=>status(tier,true),"picked",null);
+                Add(pair,k=>status(tier,false),"other",null);
+                if (pair.Any(p=>Match(p.Samples,pair)==null)) throw new ArgumentException("两种状态无法区分");
+                states.Add(tier,pair);
+            }
+            Add(symbols,reference, "", "");
             foreach (var group in GameData.Augments.Values.GroupBy(a => a.SmallIcon)) {
                 if (String.IsNullOrEmpty(group.Key)) throw new ArgumentException("缺少小图标来源");
                 // 同图多名仍加入比对，防止它被当成另一个相似图标。
-                Add(reference,group.Key,group.Count()==1 ? group.First().Name : null);
+                Add(symbols,reference,group.Key,group.Count()==1 ? group.First().Name : null);
             }
         }
 
-        void Add(Func<string,Bitmap> reference, string key, string name) {
+        static void Add(List<Symbol> symbols, Func<string,Bitmap> reference, string key, string name) {
             using (var image = reference(key)) {
                 if (image == null || image.Width != image.Height || image.Width < 24)
                     throw new ArgumentException("缺少完整参考图");
@@ -53,7 +61,7 @@ namespace HexAssistant {
             return values;
         }
 
-        Symbol Match(double[] values) {
+        static Symbol Match(double[] values, List<Symbol> symbols) {
             if (values==null) return null;
             double best=-1, next=-1;
             Symbol match=null;
@@ -70,36 +78,61 @@ namespace HexAssistant {
             return box.Width>=114 && box.Width<=684 && Math.Abs(box.Height-box.Width*159.0/228)<=2;
         }
 
+        // 状态参考须成对提供。参考样式和采样位置只用于自绘实验，不推断真实特效的像素。
+        internal bool HasStates { get { return states.Count != 0; } }
+        internal int Selection(Bitmap image, Rectangle[] cards, Frame panel) {
+            if (!HasStates || panel.Phase!=Phase.Cards || panel.Names.Length!=cards.Length) return -1;
+            int index=-1, matches=0;
+            for (int i=0; i<cards.Length; i++) {
+                var zone=PanelLocator.Relative(cards[i],46,58,60,60);
+                var symbol=Match(Read(image,zone),states[GameData.Augments[panel.Names[i]].Tier]);
+                if (symbol==null) continue;
+                matches++;
+                if (symbol.Key=="picked") {
+                    if (index>=0) return -2;
+                    index=i;
+                }
+            }
+            if (matches==0) return -1;
+            return index>=0 && matches==cards.Length ? index : -2;
+        }
+
         // 228×159 面板、60×60 图标、9 像素间隔来自 KIWI。五格起点和空槽外观仍为实验假设。
         internal Frame Decode(Bitmap panel, Frame text = null) {
-            if (text != null && (text.Phase != Phase.Chosen || text.Names == null || text.Names.Length > 5)) return null;
+            string[] ignored;
+            return Decode(panel,text,out ignored);
+        }
+
+        // 能确认图案组、但不能独立确认名称时只保留键。文字冲突和空槽断开连键也不可用。
+        internal Frame Decode(Bitmap panel, Frame text, out string[] keys) {
+            keys=null;
+            if (text!=null && (text.Phase!=Phase.Chosen || text.Names==null || text.Names.Length>5)) return null;
             if (panel==null || !Possible(new Rectangle(Point.Empty,panel.Size))) return null;
-            var names = new List<string>();
-            bool ended = false;
-            // 分别按面板宽高映射采样点，避免起点和宽度各自取整导致末格偏移。
+            var names=new List<string>();
+            var groups=new List<string>();
+            bool ended=false;
             float sx=panel.Width/228f, sy=panel.Height/159f;
             for (int i=0; i<5; ++i) {
                 var cell=new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy);
-                var symbol=Match(Read(panel,cell));
+                var symbol=Match(Read(panel,cell),symbols);
                 if (symbol==null) return null;
+                if (symbol.Key=="") { ended=true; continue; }
+                if (ended) return null;
                 string name=symbol.Name;
-                // 图标只确定资源组。第二证据必须来自这一帧的完整已选区域，逐格一致。
                 if (text!=null) {
-                    if (i>=text.Names.Length) {
-                        if (symbol.Key!="") return null;
-                    } else {
-                        name=text.Names[i];
-                        AugInfo info;
-                        if (String.IsNullOrEmpty(name) || !GameData.Augments.TryGetValue(name,out info) ||
-                            info.SmallIcon!=symbol.Key) return null;
-                    }
+                    if (i>=text.Names.Length) return null;
+                    name=text.Names[i];
+                    AugInfo info;
+                    if (String.IsNullOrEmpty(name) || !GameData.Augments.TryGetValue(name,out info) ||
+                        info.SmallIcon!=symbol.Key) return null;
                 }
-                if (name==null || names.Contains(name)) return null;
-                if (name.Length==0) ended=true;
-                else if (ended) return null;
-                else names.Add(name);
+                if (name!=null && names.Contains(name)) return null;
+                names.Add(name);
+                groups.Add(symbol.Key);
             }
-            return new Frame { Phase=Phase.Chosen, Names=names.ToArray() };
+            if (text!=null && names.Count!=text.Names.Length) return null;
+            keys=groups.ToArray();
+            return names.Contains(null) ? null : new Frame { Phase=Phase.Chosen, Names=names.ToArray() };
         }
     }
 }

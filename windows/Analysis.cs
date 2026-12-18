@@ -6,14 +6,15 @@ namespace HexAssistant {
     // 在识别之后合并跨帧证据并计算建议。只读识别程序不编译此部分。
     public sealed partial class Analysis {
         readonly RoundTracker tracker = new RoundTracker();
+        readonly PickEvidence picks = new PickEvidence();
         Size lastSize;
         Point lastOrigin;
         bool located;
         float lastScale;
 
-        public void Reset() { tracker.Reset(); lastSize = Size.Empty; }
+        public void Reset() { tracker.Reset(); picks.Clear(); lastSize = Size.Empty; }
 
-        internal void Interrupt() { tracker.Interrupt(); }
+        internal void Interrupt() { tracker.Interrupt(); picks.Clear(); }
 
         public Advice Read(string response, string session, long sampledMs, Size client, float scale,
             Bitmap panel, Point offset, Bitmap owned, string[] verifiedPool, out Placement placement,
@@ -23,7 +24,7 @@ namespace HexAssistant {
             if (panel == null || owned == null || player == null || !GameData.Heroes.ContainsKey(player.Champion) ||
                 !(scale > 0 && scale <= 8) || offset.X < 0 || offset.Y < 0 ||
                 (long)offset.X + panel.Width > client.Width || (long)offset.Y + panel.Height > client.Height) {
-                tracker.Interrupt();
+                Interrupt();
                 return new Advice();
             }
             return Commit(Extract(player, client, panel, offset, owned, Rectangle.Empty), sampledMs, scale,
@@ -41,8 +42,12 @@ namespace HexAssistant {
             if (located != whole || lastSize != client || lastScale != scale || (!whole && lastOrigin != input.Origin))
                 Interrupt();
             located = whole; lastSize = client; lastScale = scale; lastOrigin = input.Origin;
-            var state = whole ? tracker.Follow(f, input.History, input.Player, input.Count, sampledMs)
-                              : tracker.Observe(f, input.History, input.Player, input.Count, sampledMs);
+            Frame history;
+            if (!picks.Read(input,sampledMs,out history)) { Interrupt(); return new Advice(); }
+            if (input.Pick >= 0) f = new Frame();
+            var state = whole ? tracker.Follow(f, history, input.Player, input.Count, sampledMs)
+                              : tracker.Observe(f, history, input.Player, input.Count, sampledMs);
+            picks.Remember(input,state,history);
             if (!state.Ready) return new Advice();
             // 各槽目标取决于当下画面，只有读数稳定后才询问本轮的独立候选源，不缓存上一轮结果。
             Advice advice;

@@ -1,0 +1,86 @@
+using System;
+using System.Drawing;
+using System.Linq;
+
+namespace HexAssistant {
+    // 只保存文字、图标键和位置。所有输入都由主线程在检查时间和窗口之后提交。
+    internal sealed class PickEvidence {
+        string session, champion;
+        Rectangle area;
+        long last = -1;
+        string[] row, prior, confirmed;
+        Rectangle[] anchors;
+        int pending = -1;
+        bool boxVisible;
+
+        internal void Clear() {
+            row = prior = confirmed = null;
+            anchors = null;
+            pending = -1;
+            last = -1;
+            boxVisible = false;
+        }
+
+        static bool Matches(string[] names, Analysis.Observation input) {
+            return names != null && names.Length == input.Count &&
+                names.Select(n => GameData.Augments[n].SmallIcon).SequenceEqual(input.IconKeys) &&
+                (input.History == null || input.History.Names.SequenceEqual(names));
+        }
+
+        internal bool Read(Analysis.Observation input, long time, out Frame history) {
+            history = input.History;
+            if (input.IconKeys == null) {
+                // 数量标志无法核对任何一个图案，不能让上一帧跨帧消歧的结果进入数量复用路径。
+                if (confirmed != null || pending >= 0) return false;
+                Clear();
+                return true;
+            }
+            if (session != input.Player.Session || champion != input.Player.Champion || area != input.Owned ||
+                last < 0 || time <= last || time - last > 750) Clear();
+            last = time;
+            session = input.Player.Session;
+            champion = input.Player.Champion;
+            area = input.Owned;
+
+            if (input.Pick >= 0) {
+                // 选中态必须与刚才完整可见的一排逐字、逐位置一致，旧图标顺序不变且只多一格。
+                if (row == null || input.Pick >= row.Length || !row.SequenceEqual(input.Panel.Names) ||
+                    !anchors.SequenceEqual(input.Panel.Anchors) || (pending >= 0 && pending != input.Pick)) return false;
+                string picked = row[input.Pick];
+                if (picked == "潘朵拉的盒子" || prior.Contains(picked)) return false;
+                var names = prior.Concat(new[]{picked}).ToArray();
+                if (!Matches(names,input)) return false;
+                boxVisible = false;
+                pending = input.Pick;
+                history = new Frame { Phase=Phase.Chosen, Names=names };
+                return true;
+            }
+
+            // 一帧选中态不能跨关窗补成两帧。独立文字或图案有冲突时，不回退到数量。
+            if (pending >= 0 && confirmed == null) return false;
+            if (confirmed != null) {
+                if (!Matches(confirmed,input) || (input.Panel.Phase == Phase.Cards &&
+                    input.Panel.Names.Intersect(confirmed).Any())) return false;
+                if (boxVisible && !input.Panel.Names.Contains("潘朵拉的盒子")) return false;
+                history = new Frame { Phase=Phase.Chosen, Names=(string[])confirmed.Clone() };
+            }
+            boxVisible = input.Panel.Phase == Phase.Cards && input.Panel.Names.Contains("潘朵拉的盒子");
+            pending = -1;
+            row = prior = null;
+            anchors = null;
+            return history != null;
+        }
+
+        internal void Remember(Analysis.Observation input, Snapshot state, Frame history) {
+            if (input.IconKeys == null) return;
+            if (input.Pick >= 0) {
+                // RoundTracker 仍须独立确认两次完整名单；选卡过渡帧本身不能用于推荐。
+                confirmed = state.Chosen.SequenceEqual(history.Names) ? (string[])state.Chosen.Clone() : null;
+            } else if (state.Ready && state.Phase == Phase.Cards && Matches(state.Chosen,input)) {
+                row = (string[])state.Current.Names.Clone();
+                anchors = (Rectangle[])state.Current.Anchors.Clone();
+                prior = (string[])state.Chosen.Clone();
+            }
+        }
+    }
+}

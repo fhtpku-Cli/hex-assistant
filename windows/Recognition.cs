@@ -12,6 +12,8 @@ namespace HexAssistant {
 
         internal sealed class Observation {
             internal Frame Panel, History;
+            internal string[] IconKeys;
+            internal int Pick = -1;
             internal Player Player;
             internal Rectangle Owned, Proof;
             internal int Count;
@@ -40,7 +42,14 @@ namespace HexAssistant {
                 }
                 var input = Extract(player, canvas.Size, section, panel.Location, history, owned, text);
                 if (input != null && !proof.IsEmpty) input.Proof = proof;
-                if (input != null && detached != null) input.Panel = reader.ReadSeparate(canvas, detached);
+                if (input != null && detached != null) {
+                    input.Panel = reader.ReadSeparate(canvas, detached);
+                    if (input.IconKeys!=null && grid.HasStates) {
+                        if (input.Panel.Phase!=Phase.Cards) return null;
+                        input.Pick=grid.Selection(canvas,detached,input.Panel);
+                        if (input.Pick == -2) return null;
+                    }
+                }
                 return input;
             }
         }
@@ -59,10 +68,12 @@ namespace HexAssistant {
             }
             if (text != null && !icons) return null;
             count = -1;
-            var history = icons ? grid.Decode(owned,text) : reader.Read(owned, out count);
-            if (icons && history == null) return null;
-            if (icons) count = history.Names.Length;
-            if (history.Phase != Phase.Chosen || history.Names.Length != count ||
+            string[] keys=null;
+            var history = icons ? grid.Decode(owned,text,out keys) : reader.Read(owned, out count);
+            if (icons) {
+                if (keys==null || (history==null && !grid.HasStates)) return null;
+                count=keys.Length;
+            } else if (history.Phase != Phase.Chosen || history.Names.Length != count ||
                 history.Names.Any(n => !GameData.Augments.ContainsKey(n))) {
                 history = null; count = badge.IsEmpty ? -1 : reader.ReadBadge(owned);
             }
@@ -77,7 +88,7 @@ namespace HexAssistant {
                 }
             }
             return new Observation { Panel = f, History = history, Count = count, Player = player,
-                Origin = offset, Client = client, Owned = badge,
+                Origin = offset, Client = client, Owned = badge, IconKeys = keys,
                 Proof = secondary ? new Rectangle(offset,panel.Size) : Rectangle.Empty };
         }
     }

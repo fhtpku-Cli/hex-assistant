@@ -85,6 +85,7 @@ namespace HexAssistant {
             }
             if(args.Length==1 && args[0]=="--item-stress") return ItemPlanChecks.AllFinished();
             if(args.Length==1 && args[0]=="--grid-stress") return GridChecks.Scaled();
+            if(args.Length==1 && args[0]=="--pick-stress") return PickChecks.SharedNames();
             if(args.Length==1 && args[0]=="--catalog-stress") return CatalogChecks.Run();
             if(args.Length==1 && args[0]=="--texture-stress") {
                 TextureChecks.Run();
@@ -106,6 +107,7 @@ namespace HexAssistant {
             AnalysisChecks.Run();
             PanelLocatorChecks.Run();
             GridChecks.Run();
+            PickChecks.Run();
             SeparateChecks.Run();
             SessionChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;

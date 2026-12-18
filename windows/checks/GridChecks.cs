@@ -10,7 +10,7 @@ namespace HexAssistant {
         }
 
         // 每个资源组一个原创几何图案。空槽也有独立样式，未知图案不能降级为空槽。
-        static Bitmap Tile(int id, int side, bool dim) {
+        internal static Bitmap Tile(int id, int side, bool dim) {
             var image = new Bitmap(side,side);
             using (var g = Graphics.FromImage(image)) {
                 g.Clear(Color.MidnightBlue);
@@ -23,7 +23,7 @@ namespace HexAssistant {
             return image;
         }
 
-        static Bitmap Panel(int side, params int[] ids) {
+        internal static Bitmap Panel(int side, params int[] ids) {
             var panel = new Bitmap(228*side/60,159*side/60);
             using (var g=Graphics.FromImage(panel)) {
                 g.Clear(Color.Ivory);
