@@ -18,6 +18,7 @@ namespace HexAssistant {
                 StartPosition = FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new Rectangle(-24000,-23000,1920,1080) }) {
                 Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
                 owner.Show();
+                BeforeLocation(owner);
                 Scenario(owner,"整块三选换名",true,three,"火上浇油|急救用具|坦克引擎",shared,shared,"剩余刷新2次","剩余刷新2次");
                 Scenario(owner,"共享次数",true,three,three,shared,shared,"剩余刷新2次","剩余刷新1次");
                 Scenario(owner,"第四栏次数",true,four,four,slots,"刷新2次|刷新1次|刷新0次|刷新0次");
@@ -31,6 +32,39 @@ namespace HexAssistant {
                 owner.Close();
             }
             Console.WriteLine("同框刷新：忙时 6 组、空闲 2 组，另有按钮缺失、错位或残留描边 12 组，撤回及两帧恢复通过");
+        }
+
+        // 第一次定位时尚无旧边框。让下一次采样早于工作线程提交结果，不等待识别完成。
+        static void BeforeLocation(TestOwner owner) {
+            using (var shop=RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
+            using (var one=RegionReaderChecks.Draw(640,210,32,false,"已选强化1","吞噬灵魂"))
+            using (var store=SessionChecks.Compose(owner.ClientSize,shop,one))
+            using (var closed=SessionChecks.Compose(owner.ClientSize,null,one))
+            using (var blank=new Bitmap(owner.ClientSize.Width,owner.ClientSize.Height))
+            using (var three=Draw(owner.ClientSize,"火上浇油|循环往复|坦克引擎",null,""))
+            using (var four=Draw(owner.ClientSize,"火上浇油|循环往复|坦克引擎|吞噬灵魂",null,""))
+            using (var row=Draw(owner.ClientSize,"火上浇油|循环往复|坦克引擎","可刷新|可刷新|可刷新","剩余刷新1次"))
+            using (var other=Draw(owner.ClientSize,"火上浇油|急救用具|坦克引擎",null,""))
+            foreach (var full in new[]{store,three,four,row})
+            foreach (var middle in new[]{blank,closed,other,full}) {
+                long now=0;
+                using (var host=new SessionHost(owner,null,()=>now)) {
+                    var json=SessionChecks.TimedSample(400,9);
+                    Func<Bitmap,bool> submit=scene=>{
+                        now+=50;
+                        return host.SubmitTimed(json,scene,1,now,now);
+                    };
+                    for (int pass=0;pass<3;pass++) {
+                        Check(submit(full),"首次定位未接收 "+pass);
+                        Check(!submit(pass==0 ? middle : full) && !submit(full),"忙时未拒绝后到样本");
+                        SessionChecks.Drain(host);
+                        int want=pass<2 ? 0 : full==store ? 1 : full==four ? 4 : 3;
+                        Check((host.Current==null ? 0 : host.Current.Tips.Length)==want && host.Visible==(want>0),
+                            "首次定位跨未检查的采样合并或后续连续帧不恢复 "+pass+" 期望 "+want);
+                    }
+                }
+            }
+            Console.WriteLine("首次定位插帧：商店、独立三四栏、整块三栏各 4 组，连续忙时恢复通过");
         }
 
         static void Button(TestOwner owner,int n,string fault,bool busy) {

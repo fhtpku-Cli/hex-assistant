@@ -353,6 +353,11 @@ namespace HexAssistant {
             }
         }
 
+        internal static Bitmap CadenceScene(Size size, int count, out OwnedGrid grid) {
+            grid=BuildGrid();
+            return Draw(size,count,Defect.None,ResolveFaces(),GameData.Augments[ChosenName].SmallIcon);
+        }
+
         internal static void Run() {
             Console.WriteLine("=== 独立整窗字体场景检查（16.24 设计坐标按高度缩放，全自绘） ===");
             Face[] faces = ResolveFaces();

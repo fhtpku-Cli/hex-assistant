@@ -86,6 +86,7 @@ namespace HexAssistant {
                 Console.InputEncoding=new System.Text.UTF8Encoding(false);
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
+            if(args.Length==1 && args[0]=="--cadence") return CadenceChecks.Run();
             if(args.Length==1 && args[0]=="--item-stress") {
                 ManaChecks.Sweep();
                 return ItemPlanChecks.AllFinished();

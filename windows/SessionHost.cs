@@ -27,7 +27,7 @@ namespace HexAssistant {
         Frame row;
         string session;
         float scale;
-        bool discarded, disposed, committing;
+        bool discarded, disposed, committing, unlocatedGap;
 
         internal SessionHost(Form owner, Func<Snapshot,string[][]> pools = null, Func<long> now = null,
             Func<Snapshot,string[]> sharedPool = null, OwnedGrid references = null) {
@@ -153,7 +153,12 @@ namespace HexAssistant {
                     markers = status;
                 }
             }
-            if (Busy) return false;
+            if (Busy) {
+                // 还没有框时不能核对中途出现的画面。重复提交同一采样时刻不算新帧。
+                if (pending != null && regions == null && imageMs > submitted) unlocatedGap = true;
+                return false;
+            }
+            unlocatedGap = false;
             submittedPlayer = parsed;
             submitted = imageMs;
             sampled = Math.Min(responseMs, imageMs);
@@ -204,6 +209,7 @@ namespace HexAssistant {
                 var input = done.GetAwaiter().GetResult();
                 if (input == null || input.Client != owner.ClientSize) { Interrupt(); return; }
                 Placement placement;
+                bool locateOnly = unlocatedGap && (input.Regions != null || records == null);
                 regions = input.Regions;
                 buttons = input.Buttons;
                 cards = input.Changes;
@@ -212,6 +218,12 @@ namespace HexAssistant {
                 compact = input.Compact;
                 markers = input.Markers;
                 row = markers == null ? null : input.Panel;
+                if (locateOnly) {
+                    // 保留定位与笔画计数，使紧随其后的高频采样能比较变化。该帧不累计为选卡或开店证据。
+                    analyzer.Interrupt();
+                    Clear();
+                    return;
+                }
                 var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);
                 if (advice.Tips.Length == 0) { Clear(); return; }
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
