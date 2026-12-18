@@ -7,6 +7,12 @@ namespace HexAssistant {
                 var r = RareEffects.Rate(s, name);
                 if (!GameData.Augments.ContainsKey(name) || r == null || r.Reason.Length > 17 || r.Floor > r.Value) throw new Exception(name);
             }
+            foreach (string name in new[] { "多重射击", "急速之追求", "威能之追求", "超负荷" }) {
+                int normal = Synergy.Rate(s,name).Value;
+                s.Player.HighHaste = true;
+                if (Synergy.Rate(s,name).Value <= normal) throw new Exception("急速与技能命中收益 " + name);
+                s.Player.HighHaste = false;
+            }
             int before = RareEffects.Rate(s, "装填").Value;
             s.Player.Items = new[] { 3124 };
             if (RareEffects.Rate(s, "装填").Value <= before) throw new Exception("攻速装应提升装填");

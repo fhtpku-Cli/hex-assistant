@@ -10,17 +10,17 @@ namespace HexAssistant {
             if (!ok) throw new InvalidOperationException("集成检查：" + reason);
         }
 
-        internal static string Sample(string champion) {
+        internal static string Sample(string champion, object stats = null) {
             const string id = "测试#001";
             return new JavaScriptSerializer().Serialize(new {
-                gameData = new { gameMode = "KIWI" }, activePlayer = new { riotId = id, currentGold = 1260 },
+                gameData = new { gameMode = "KIWI" }, activePlayer = new { riotId = id, currentGold = 1260, championStats = stats },
                 allPlayers = new[] { new { riotId = id, championName = champion, level = 9,
                     items = new[] { new { slot = 0, itemID = 3084 } } } }
             });
         }
 
         // 只量代码覆盖与输出形状。笛卡尔积不代表游戏可能抽出这些组合。
-        static void Matrix() {
+        static void Matrix(bool spells) {
             int pairs = 0, rated = 0, heroes = 0, shop = 0;
             var covered = new System.Collections.Generic.HashSet<string>();
             var names = GameData.Augments.Keys.ToArray();
@@ -28,6 +28,10 @@ namespace HexAssistant {
                 var s = new Snapshot { Ready=true, Phase=Phase.Shop,
                     Current=new Frame { Phase=Phase.Shop, Anchors=new[]{new Rectangle(1,1,200,220)} },
                     Player=new Player { Champion=h.Title, Level=9, Gold=650 } };
+                if (spells) {
+                    s.Player.HasFlash = s.Player.HasSnowball = true;
+                    s.Player.AbilityRanks = new[] { 5, 2, 1, 1 };
+                }
                 heroes++;
                 var items = ItemPlan.Shop(s);
                 Check(items.Tips.Length <= 1, "成装只能一条");
@@ -42,6 +46,7 @@ namespace HexAssistant {
                         !String.IsNullOrWhiteSpace(r.Reason) && r.Reason.Length <= 17, name + "：评分或理由越界");
                 }
             }
+            Console.Write(spells ? "含标记、闪现和技能等级 " : "无技能证据 ");
             Console.WriteLine("matrix heroes={0} shop={1} rated={2}/{3} names={4}/{5}",heroes,shop,rated,pairs,covered.Count,names.Length);
             Console.WriteLine("未覆盖：" + String.Join("、", names.Except(covered)));
         }
@@ -66,8 +71,25 @@ namespace HexAssistant {
             Check(without.Tips.Length == 3 && without.Refresh == "" && layout.Summary.IsEmpty, "逐槽合法池消失不回用共享池或旧池");
         }
 
+        static void AttributeChanges() {
+            var engine = new Analysis();
+            long t = 0;
+            Placement where;
+            using (var panel = RegionReaderChecks.Draw(960,380,32,false,"选择强化","超强大脑|循环往复|急速之追求","可刷新|已刷新|可刷新","剩余刷新2次"))
+            using (var zero = RegionReaderChecks.Draw(640,120,32,false,"已选强化0")) {
+                Func<int,int,Advice> next = (power,haste) => engine.Read(
+                    Sample("芮尔", new { abilityPower = power, abilityHaste = haste }),
+                    "attrs", t+=100, new Size(1440,810), 1f, panel, new Point(240,110), zero, null, out where);
+                Check(next(0,0).Tips.Length == 0 && next(0,0).Tips.Any(x=>x.Highlight && x.Title=="循环往复"), "初始技能循环");
+                Check(next(0,40).Tips.Length == 0 && next(0,41).Tips.Any(x=>x.Highlight && x.Title=="急速之追求"), "跨区间等两帧，同区间不闪烁");
+                Check(next(210,40).Tips.Length == 0 && next(210,40).Tips.Any(x=>x.Highlight && x.Title=="超强大脑"), "已有法强换护盾");
+                Check(next(0,0).Tips.Length == 0 && next(0,0).Tips.Any(x=>x.Highlight && x.Title=="循环往复"), "属性回落时撤销");
+            }
+        }
+
         public static void Run() {
-            Matrix();
+            Matrix(false); Matrix(true);
+            AttributeChanges();
             Check(GameData.Heroes["芮尔"] == GameData.Heroes["镕铁少女"] && GameData.Heroes["Kaisa"].Name == "卡莎", "中文称号和代号");
             Check(GameData.Augments["吞噬灵魂"].Id == 1375 && GameData.Augments["火上浇油"].Id == 1036 &&
                 GameData.Augments["循环往复"].Id == 1068, "真实候选模式编号");

@@ -111,6 +111,64 @@ namespace HexAssistant {
             Console.WriteLine("自动定位与布局 {0} 组，双帧 P95={1:F1} ms",elapsed.Count,elapsed[(int)Math.Ceiling(elapsed.Count*.95)-1]);
         }
 
+        // 每行是采样毫秒、制表符和一份响应。原时间间隔只用于过期判断，不模拟真实耗时。
+        // 始终使用同一张自绘商店，逐帧重走识别和异步绘制，不还原实际开店或选卡时刻。
+        internal static int ReplayTimeline() {
+            Console.InputEncoding = new System.Text.UTF8Encoding(false);
+            long now = 0;
+            int total = 0, changed = 0, gaps = 0, shown = 0, noTarget = 0;
+            Player previous = null;
+            using (var owner = new TestOwner { FormBorderStyle = FormBorderStyle.None, Opacity = 0,
+                StartPosition = FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new Rectangle(-24000,-23000,1440,810) })
+            using (var shop = RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
+            using (var one = RegionReaderChecks.Draw(640,210,32,false,"已选强化1","吞噬灵魂"))
+            using (var scene = Compose(owner.ClientSize,shop,one)) {
+                Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
+                owner.Show();
+                using (var host = new SessionHost(owner,null,() => now)) {
+                    string line;
+                    while ((line = Console.ReadLine()) != null) {
+                        int sep = line.IndexOf((char)9);
+                        long stamp;
+                        if (sep < 1 || !Int64.TryParse(line.Substring(0,sep),out stamp) || stamp <= now) return 1;
+                        bool gap = previous != null && stamp - now > 750;
+                        if (gap) gaps++;
+                        now = stamp;
+                        string json = line.Substring(sep+1);
+                        var p = PlayerParser.Parse(json,"timeline",true);
+                        Check(p != null, "历史响应解析失败");
+                        bool reset = previous == null || gap || p.Champion != previous.Champion || p.Level != previous.Level ||
+                            p.HasFlash != previous.HasFlash || p.HasSnowball != previous.HasSnowball ||
+                            p.HighHealth != previous.HighHealth || p.HighPower != previous.HighPower || p.HighHaste != previous.HighHaste ||
+                            !p.Items.SequenceEqual(previous.Items) ||
+                            !(p.AbilityRanks ?? new int[0]).SequenceEqual(previous.AbilityRanks ?? new int[0]);
+                        previous = p; total++;
+                        host.Poll();
+                        Check(!gap || !host.Visible, "断流未隐藏");
+                        Check(host.Submit(json,"timeline",scene,1f,now,now), "未接受历史帧");
+                        Drain(host);
+                        p.ExpectedPicks = 1;
+                        var direct = ItemPlan.Shop(new Snapshot { Ready = true, Player = p, Phase = Phase.Shop,
+                            Chosen = new[] { "吞噬灵魂" }, Current = new Frame { Phase = Phase.Shop, Anchors = new[] { new Rectangle(Point.Empty,shop.Size) } } });
+                        bool expect = !reset && direct.Tips.Length == 1;
+                        Check(host.Visible == expect && (host.Current != null) == expect && !owner.ContainsFocus,
+                            "历史帧状态与预期不符，序号 " + total);
+                        if (reset) changed++;
+                        else if (!expect) noTarget++;
+                        else {
+                            Check(host.Current.Tips.Length == 1 && host.Current.Tips[0].Title == direct.Tips[0].Title &&
+                                host.Current.Tips[0].Reason == direct.Tips[0].Reason, "沿用旧建议");
+                            shown++;
+                        }
+                    }
+                    now += 751; host.Poll(); Check(!host.Visible, "尾帧未撤回");
+                }
+                owner.Close();
+            }
+            Console.WriteLine("逐条回放={0} 首帧或变化撤回={1} 其中超时={2} 单件建议={3} 稳定无目标={4}",total,changed,gaps,shown,noTarget);
+            return shown > 0 && total == changed + shown + noTarget ? 0 : 1;
+        }
+
         internal static void Run() {
             ResizeMatrix();
             long now = 0;

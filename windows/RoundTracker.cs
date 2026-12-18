@@ -51,6 +51,7 @@ namespace HexAssistant {
                 Player = new Player {
                     Session = p.Session, Champion = p.Champion, ExpectedPicks = p.ExpectedPicks,
                     AbilityRanks = p.AbilityRanks == null ? null : (int[])p.AbilityRanks.Clone(),
+                    HasFlash = p.HasFlash, HighHealth = p.HighHealth, HighPower = p.HighPower, HighHaste = p.HighHaste,
                     Level = p.Level, Gold = p.Gold, HasSnowball = p.HasSnowball, Items = p.Items == null ? new int[0] : (int[])p.Items.Clone()
                 }
             };
@@ -68,6 +69,8 @@ namespace HexAssistant {
                 && EqualSlots(x.CanReroll, y.CanReroll) && EqualSlots(x.Golden, y.Golden)
                 && EqualSlots(x.SlotRemaining, y.SlotRemaining)
                 && EqualSlots(a.Player.AbilityRanks,b.Player.AbilityRanks)
+                && a.Player.HighHealth == b.Player.HighHealth && a.Player.HighPower == b.Player.HighPower
+                && a.Player.HighHaste == b.Player.HighHaste && a.Player.HasFlash == b.Player.HasFlash
                 && a.Player.HasSnowball == b.Player.HasSnowball && a.Player.Level == b.Player.Level && a.Player.ExpectedPicks == b.Player.ExpectedPicks
                 && a.Player.Items.SequenceEqual(b.Player.Items);
         }

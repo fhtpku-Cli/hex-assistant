@@ -33,6 +33,16 @@ namespace HexAssistant {
             first.Current.Seen[0] = first.Current.Names[0] = "污染";
             first.Current.CanReroll[0] = false;
             Check(cards.CanReroll[0] && step(cards,0).Current.Seen[0] == "甲", "快照隔离");
+            p.HighPower = true;
+            Check(pair(cards,0).Player.HighPower, "法强跨区间要重新确认");
+            p.HighHealth = true;
+            Check(pair(cards,0).Player.HighHealth, "最大生命跨区间要重新确认");
+            p.HighHaste = true;
+            Check(pair(cards,0).Player.HighHaste, "急速跨区间要重新确认");
+            p.HasFlash = true;
+            Check(pair(cards,0).Player.HasFlash, "闪现重现要重新确认");
+            p.Gold++;
+            Check(step(cards,0).Ready, "自然跳钱不能让提示闪烁");
             cards.CanReroll[2] = false;
             Check(pair(cards,0).Ready, "单槽状态变化");
             cards.Names[2] = "噪声";

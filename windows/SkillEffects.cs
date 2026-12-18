@@ -22,7 +22,7 @@ namespace HexAssistant {
             bool caster = Array.IndexOf(h.Roles, "mage") >= 0 || gear.Contains("灭世者的死亡之帽");
             bool onHit = gear.Overlaps(new[] { "纳什之牙", "鬼索的狂暴之刃", "破败王者之刃" }) || picks.Contains("火上浇油");
             bool weaving = ranged || onHit || front;
-            bool haste = picks.Contains("无限循环往复") || picks.Contains("纯粹主义者 - 术师");
+            bool haste = s.Player.HighHaste || picks.Contains("无限循环往复") || picks.Contains("纯粹主义者 - 术师");
             bool protect = gear.Overlaps(new[] { "炽热香炉", "月石再生器", "救赎" }) || picks.Contains("至高天诺言") || picks.Contains("会心治疗");
             bool late = s.Player.Level >= 15 || picks.Count >= 3;
 

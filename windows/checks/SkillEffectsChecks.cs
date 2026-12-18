@@ -9,6 +9,10 @@ namespace HexAssistant {
                     if (r != null) throw new Exception(name);
                 } else if (r == null || r.Floor > r.Value || String.IsNullOrEmpty(r.Reason) || r.Reason.Length > 17) throw new Exception(name);
             }
+            var slow = Synergy.Rate(s,"回响施放");
+            s.Player.HighHaste = true;
+            if (Synergy.Rate(s,"回响施放").Value <= slow.Value) throw new Exception("急速与额外施法");
+            s.Player.HighHaste = false;
             s.Player.AbilityRanks = new[] { 4, 1, 0, 1 };
             foreach (var pair in new[] { "重型Q", "力量W", "鞭挞E", "厄运R" }) {
                 var skill = pair.Substring(0,2);

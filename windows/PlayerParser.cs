@@ -13,6 +13,14 @@ namespace HexAssistant {
             return map != null && map.TryGetValue(key, out value) ? value : null;
         }
 
+        // 只采纳本人有效数值。阈值是比较构筑的启发式参数，不是游戏触发线。
+        static bool AtLeast(object source, string key, int threshold) {
+            object raw = Get(source, key);
+            if (!(raw is int || raw is decimal || raw is double)) return false;
+            double value = Convert.ToDouble(raw);
+            return value >= threshold && value <= Int32.MaxValue;
+        }
+
         public static Player Parse(string json, string session, bool strictInventory = false) {
             if (String.IsNullOrEmpty(json) || json.Length > Limit || String.IsNullOrWhiteSpace(session)) return null;
             object root;
@@ -68,9 +76,15 @@ namespace HexAssistant {
             var ranks = new[] { "Q", "W", "E", "R" }.Select(k => Get(Get(abilities, k), "abilityLevel") as int? ?? -1).ToArray();
             if (ranks.Any(n => n < 0 || n > 6)) ranks = null;
             var spells = Get(self, "summonerSpells") as Map;
-            bool snow = spells != null && new[] { "summonerSpellOne", "summonerSpellTwo" }.Any(slot =>
-                Get(Get(spells, slot), "rawDisplayName") as string == "GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName");
-            return new Player { Session = session, Champion = champion, Level = level.Value, HasSnowball = snow,
+            var names = new[] { "summonerSpellOne", "summonerSpellTwo" }.Select(slot =>
+                Get(Get(spells, slot), "rawDisplayName") as string).ToArray();
+            var stats = Get(active, "championStats");
+            return new Player { Session = session, Champion = champion, Level = level.Value,
+                                HasSnowball = names.Contains("GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName"),
+                                HasFlash = names.Contains("GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"),
+                                HighHealth = AtLeast(stats, "maxHealth", 5000),
+                                HighPower = AtLeast(stats, "abilityPower", 200),
+                                HighHaste = AtLeast(stats, "abilityHaste", 40),
                                 Gold = (int)amount, AbilityRanks = ranks, Items = inventory, ExpectedPicks = -1 };
         }
     }

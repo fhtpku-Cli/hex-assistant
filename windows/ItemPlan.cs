@@ -98,7 +98,8 @@ namespace HexAssistant {
                 bool tearAD = Is("Ezreal", "Jayce", "Smolder");
                 bool tearAP = Is("Ryze", "Anivia", "Cassiopeia", "Kassadin");
                 bool convertsMana = Pick("没法力，没问题");
-                bool magic = convertsMana || Pick("物理转魔法") || Has(3802, 6655, 3003, 3040, 4645, 3089, 3135);
+                bool magic = convertsMana || Pick("物理转魔法") || Has(3802, 6655, 3003, 3040, 4645, 3089, 3135) ||
+                             (p.HighPower && !Pick("魔法转物理"));
                 bool kaisaMage = Is("Kaisa") && (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师"));
                 bool onHit = Pick("伤不过三", "双刀流", "虚幻武器", "火上浇油", "灵巧", "踢踏舞", "战争交响乐") ||
                              Has(3124, 3153, 3115, 6672);
@@ -156,6 +157,7 @@ namespace HexAssistant {
                 if (Pick("升级：献祭")) Offer(3068, 142, "贴身触发献祭，额外赚金币");
                 if (Pick("黎明使者的坚决")) Offer(3065, 114, "放大低血量时的持续回复");
                 if (Pick("不动如山")) Offer(2502, 108, "余震扛第一波，贴身久战靠回血");
+                if (p.HighHealth) Offer(6665, 103, "血量已高，双抗能扛更多伤害");
                 if (Pick("吞噬灵魂", "坦克引擎") || Has(3084, 3083))
                     Offer(6665, 100, "已有生命成长，补双抗扛集火");
                 if (Is("Rell")) {
@@ -180,6 +182,7 @@ namespace HexAssistant {
                 if (Pick("升级：风暴狂涌")) Offer(4646, 142, "让风啸稳定打出范围爆发");
                 if (Pick("升级：耀光")) Offer(3100, 124, "技能后接普攻，触发咒刃治疗");
                 if (Pick("老练狙神")) Offer(4628, 101, "远程命中显形，急速方便继续消耗");
+                if (p.HighPower && !Pick("魔法转物理")) Offer(3089, 97, "已有较高法强，帽子进一步放大");
                 if (Pick("超凡邪恶", "物理转魔法") || Has(3115, 4645, 3157)) Offer(3089, 90, "放大总法强，提高技能伤害");
                 if (attack && !Pick("纯粹主义者 - 术师")) Offer(3115, 96, "法强转成普攻伤害，攻速加快输出");
                 if (sustained) Offer(6653, 91, "持续命中续上灼烧，补生命值");

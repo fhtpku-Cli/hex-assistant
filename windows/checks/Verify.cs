@@ -75,6 +75,7 @@ namespace HexAssistant {
         }
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            if(args.Length==1 && args[0]=="--timeline-stream") return SessionChecks.ReplayTimeline();
             if(args.Length==1 && args[0]=="--shop-stream") return SessionChecks.ReplayShop();
             if(args.Length==1 && args[0]=="--stream") {
                 Console.InputEncoding=new System.Text.UTF8Encoding(false);

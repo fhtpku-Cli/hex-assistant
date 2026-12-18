@@ -29,10 +29,23 @@ namespace HexAssistant {
             string snow = valid.Replace("\"level\":12", "\"level\":12,\"summonerSpells\":{\"summonerSpellTwo\":{\"rawDisplayName\":\"GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName\"}}");
             if (!PlayerParser.Parse(snow, "demo").HasSnowball || PlayerParser.Parse(valid,"demo").HasSnowball)
                 throw new InvalidOperationException("召唤师技能误判");
-            return count+2;
+            string stats = snow.Replace("SummonerSnowball_", "SummonerFlash_").Replace("\"currentGold\"",
+                @"""championStats"":{""maxHealth"":5000.5,""abilityPower"":200,""abilityHaste"":40},""currentGold""");
+            var high = PlayerParser.Parse(stats,"demo");
+            if (!high.HighHealth || !high.HighPower || !high.HighHaste || high.HasSnowball || !high.HasFlash)
+                throw new InvalidOperationException("未读取本人属性或闪现");
+            foreach (string low in new[] { valid, stats.Replace("5000.5", "4999.9").Replace("200,", "199.9,").Replace(":40}", ":39.9}"),
+                stats.Replace("championStats", "otherStats"), stats.Replace("5000.5", "null").Replace(":200,", ":true,").Replace(":40}", ":\"40\"}") }) {
+                var current = PlayerParser.Parse(low,"demo");
+                if (current == null || current.HighHealth || current.HighPower || current.HighHaste)
+                    throw new InvalidOperationException("属性不足或格式错误时误判");
+                count++;
+            }
+            return count+3;
         }
 
         public static int CheckStream() {
+            int health = 0, power = 0, haste = 0, flash = 0;
             int ranked = 0, snow = 0, total = 0, success = 0, changes = 0, min = Int32.MaxValue, max = 0;
             int[] previous = null;
             string line;
@@ -41,6 +54,10 @@ namespace HexAssistant {
                 var player = PlayerParser.Parse(line, "stream", true);
                 if (player == null) continue;
                 success++;
+                if (player.HighHealth) health++;
+                if (player.HighPower) power++;
+                if (player.HighHaste) haste++;
+                if (player.HasFlash) flash++;
                 if (player.HasSnowball) snow++;
                 if (player.AbilityRanks != null) ranked++;
                 if (previous != null && !previous.SequenceEqual(player.Items)) changes++;
@@ -51,6 +68,7 @@ namespace HexAssistant {
             Console.WriteLine("总数={0} 成功数={1} 装备变更次数={2} 等级范围={3}",
                 total, success, changes, success == 0 ? "无" : min + "-" + max);
             Console.WriteLine("本人标记可见={0} 四技能等级齐全={1}", snow, ranked);
+            Console.WriteLine("闪现可见={0} 高生命={1} 高法强={2} 高急速={3}",flash,health,power,haste);
             return success == total ? success : 0;
         }
     }

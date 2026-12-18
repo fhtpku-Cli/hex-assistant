@@ -22,6 +22,9 @@ namespace HexAssistant {
         public int Gold;
         public int[] AbilityRanks; // Q、W、E、R；未知为 null，不等同于未学习。
         public bool HasSnowball; // 只接受本人当前召唤师技能明确显示的标记。
+        public bool HasFlash;
+        // 只保存能影响判断的区间，不从属性变化推断已选或反算层数。
+        public bool HighHealth, HighPower, HighHaste;
         public int[] Items = new int[0];
         public int ExpectedPicks; // 模拟赛程提供，实战不能仅凭等级推断已选。
     }

@@ -30,6 +30,20 @@ namespace HexAssistant {
         public static void Run() {
             var s = Shop("芮尔");
             Check(Next(s) == "心之钢", "前期叠血");
+            s.Player.HighHealth = true;
+            Check(Next(s) == "千变者贾修", "同一背包已有高生命优先补双抗");
+            s.Player.HighHealth = false;
+            var quest = Shop("Rell", "钢化你心");
+            quest.Player.HighHealth = true;
+            Check(Next(quest) == "心之钢", "高生命不证明任务已经完成");
+            var hybrid = Shop("Kaisa");
+            hybrid.Player.HighPower = true;
+            Check(Next(hybrid,3070) == "大天使之杖", "高法强且持泪的卡莎优先法强路线");
+            Check(Next(hybrid,3124) == "纳什之牙", "已有鬼索的混伤路线仍能补攻击特效");
+            var mage = Shop("Lux");
+            Check(Next(mage) != "灭世者的死亡之帽", "低法强不提前放大");
+            mage.Player.HighPower = true;
+            Check(Next(mage) == "灭世者的死亡之帽" && Next(mage, 3089) != "灭世者的死亡之帽", "高法强放大、排除重复");
             s.Player.Level = 16;
             Check(Next(s) != "心之钢", "后期缩短叠层窗口");
             s.Current.Phase = Phase.Quiet;

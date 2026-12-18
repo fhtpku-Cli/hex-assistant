@@ -28,9 +28,18 @@ namespace HexAssistant {
             rell.Chosen = new[] { "吞噬灵魂" };
             Better("面包和黄油", rell, State("Rell"));
             if (Synergy.Rate(lux,"弹球") != null) throw new Exception("缺少雪球证据时不推荐");
+            if (Synergy.Rate(lux,"闪光弹") != null || Synergy.Rate(lux,"闪现向前") != null)
+                throw new Exception("缺少闪现证据时不推荐");
+            // 直接授予技能的强化不需要当前带该技能：闪闪现现给第二个闪现，三个雪球强化无条件给雪球。
+            Get(lux,"闪闪现现"); Get(lux,"神圣雪球"); Get(lux,"史上最大雪球"); Get(lux,"下雪天");
             lux.Player.HasSnowball = true;
             Get(lux,"弹球"); Get(lux,"冰雪爆裂");
             lux.Player.HasSnowball = false;
+            lux.Player.HasFlash = true;
+            Get(lux,"闪光弹"); Get(lux,"闪现向前");
+            lux.Player.HasFlash = false;
+            if (Synergy.Rate(lux,"闪光弹") != null || Synergy.Rate(lux,"闪现向前") != null)
+                throw new Exception("闪现证据撤销后应恢复为不推荐");
             Better("老练狙神", lux, State("Garen"));
             Better("残忍", State("Leona"), State("MasterYi"));
             Better("天音爆", State("Soraka"), State("Brand"));
