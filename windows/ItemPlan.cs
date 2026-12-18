@@ -91,7 +91,9 @@ namespace HexAssistant {
                 int progress = 0;
                 if (!Match(item.Id, bag, new HashSet<int>(), ref progress) || bag.Count >= 6) return;
                 bool complete = ReadyToCombine(item);
-                int score = priority + (complete ? Math.Min(48, progress) + 16 : Math.Min(progress, 32));
+                // 满栏时，两件合一腾一格已计入齐件奖励。每多腾一格按一个基础件计，仍受原上限约束。
+                int extraSlots = complete && p.Items.Length == 6 ? item.From.Length - 2 : 0;
+                int score = priority + (complete ? Math.Min(48, progress + 6 * extraSlots) + 16 : Math.Min(progress, 32));
                 if (score <= best) return;
                 best = score;
                 if (complete && why.Length <= 16) why = "材料已齐，" + why;

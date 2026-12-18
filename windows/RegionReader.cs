@@ -113,6 +113,11 @@ namespace HexAssistant {
             try {
                 if (engine == null || image == null || image.Width > 4096 || image.Height > 4096) return new Frame();
                 int width = image.Width, height = image.Height;
+                // 宽高比只能用于初筛。同样外形的已选或候选面板仍要按原规则阅读。
+                if (PanelLocator.ShopShape(image.Size)) {
+                    var shop = ReadShop(image);
+                    if (shop.Phase == Phase.Shop) return shop;
+                }
                 // 同一帧最多重采样两次。大图先缩到系统识别器常见的字号范围。
                 var raw = Parse(image, out visibleOwnedCount);
                 if (width < 100 || height < 26) return raw;
@@ -191,6 +196,8 @@ namespace HexAssistant {
                 return new Frame { Phase = Phase.Chosen, Names = ordered.Select(n=>n.Text).ToArray() };
             }
             if (shops.Length != 0) {
+                // 旧版同排按钮只为原有自绘输入保留，不用于替代分区控件验证。
+                if (PanelLocator.ShopShape(image.Size) || labels.Count != 3 || shops.Length != 1) return new Frame();
                 if (choice.Length != 0 || names.Length != 0) return new Frame();
                 var buttons = labels.Where(l => l.Text == "购买" || l.Text == "出售" || l.Text == "撤销").ToArray();
                 if (buttons.Length < 2 || buttons.Select(b => b.Text).Distinct().Count() < 2 ||

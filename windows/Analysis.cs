@@ -57,7 +57,7 @@ namespace HexAssistant {
             else advice = OfferPlan.Cards(state, sharedPool == null ? verifiedPool : sharedPool(state));
             if (advice.Tips.Length == 0 || advice.Tips.Length != f.Anchors.Length) return new Advice();
             var layout = Layout.Place(new Rectangle(Point.Empty, client), f.Phase, f.Anchors, scale,
-                !String.IsNullOrWhiteSpace(advice.Refresh));
+                !String.IsNullOrWhiteSpace(advice.Refresh), input.Owned, input.Proof);
             // 已选区挤占下方时优先压紧贴条，空间仍不足再由布局器尝试上方。
             if (whole && f.Phase == Phase.Cards && input.Owned.Top >= f.Anchors.Max(a => a.Bottom) &&
                 (layout.Strips.Any(r => r.IntersectsWith(input.Owned)) || layout.Summary.IntersectsWith(input.Owned))) {

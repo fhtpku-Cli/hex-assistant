@@ -119,6 +119,11 @@ namespace HexAssistant {
                 ItemPlan.Shop(stacking).Tips[0].Reason.StartsWith("材料已齐"), "早期完整配方与部分配方的取舍");
             Check(Next(stacking, 1028, 1031, 3047, 3067, 3083, 3084) == "无终恨意", "满栏下优先利用完整配方");
             Check(Next(stacking, 2502, 3047, 3083, 3084) != "无终恨意", "成装到手后重算");
+            stacking.Player.Level = 14;
+            stacking.Player.HighHealth = true;
+            Check(Next(stacking, 3084, 3047, 3083, 3067, 1031, 1028) == "无终恨意", "满栏三件齐，合成可释放两格");
+            Check(Next(stacking, 3084, 3047, 3083, 3067, 1031, 1029) == "千变者贾修", "缺红水晶不算材料齐全");
+            Check(Next(stacking, 3084, 3047, 3083, 2502) == "千变者贾修", "合成后继续补双抗");
             var late = Shop("芮尔");
             late.Player.Level = 12;
             Check(Next(late, 6660) == "基克的聚合" && Next(late, 6660, 1031) == "日炎圣盾", "按已买组件调整优先级");

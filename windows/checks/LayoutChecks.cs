@@ -106,6 +106,15 @@ namespace HexAssistant {
                 Require(shop.Top > 0 ? tip.Bottom < shop.Top : shop.Left > 0 ? tip.Right < shop.Left
                         : tip.Top > shop.Bottom, "商店边缘回退");
             }
+            // 右侧上、下两块都被占用，换到下方。四周都没有空间时必须隐藏。
+            var store = new[] { new Rectangle(10,10,800,420) };
+            var upper = new Rectangle(816,10,384,200);
+            var lower = new Rectangle(816,210,384,220);
+            var edge = Layout.Place(area,Phase.Shop,store,1,false,upper,lower);
+            Require(edge.Strips.Length==1 && edge.Strips[0].Top>store[0].Bottom,"两个已选区同时避让");
+            Require(Layout.Place(new Rectangle(0,0,1200,430),Phase.Shop,store,1,false,upper,lower).Strips.Length==0,
+                "没有空间时隐藏商店提示");
+            count+=2;
             // 正好只容纳卡下方三条，未知刷新不应为不存在的提示占位。
             foreach (float scale in new[] {1f, 1.25f, 1.5f, 1.75f, 2f}) {
                 var row = Cards(area, 0, area.Height-(int)Math.Ceiling(62*scale));

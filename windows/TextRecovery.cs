@@ -64,7 +64,8 @@ namespace HexAssistant {
 
         static IEnumerable<string> Vocabulary() {
             foreach (string name in GameData.Augments.Keys) yield return name;
-            foreach (string text in new[] { "选择强化", "选择海克斯", "装备商店", "所有物品", "购买", "出售", "撤销",
+            foreach (string label in ShopLabels) yield return label;
+            foreach (string text in new[] { "选择强化", "选择海克斯", "装备商店",
                 "可刷新", "不可刷新", "已刷新" }) yield return text;
             for (int i = 0; i <= 9; i++) {
                 foreach (string prefix in new[] { "已选强化", "已选海克斯", "已获得强化", "已获得海克斯" }) yield return prefix + i;

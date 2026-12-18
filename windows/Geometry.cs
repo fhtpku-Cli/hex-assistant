@@ -3,7 +3,8 @@ using System.Drawing;
 
 namespace HexAssistant {
     public static class Layout {
-        public static Placement Place(Rectangle bounds, Phase phase, Rectangle[] anchors, float scale, bool showRefresh = true) {
+        public static Placement Place(Rectangle bounds, Phase phase, Rectangle[] anchors, float scale, bool showRefresh = true,
+            Rectangle owned = default(Rectangle), Rectangle proof = default(Rectangle)) {
             int count = phase == Phase.Cards ? (anchors == null ? 0 : anchors.Length) : phase == Phase.Shop ? 1 : 0;
             if (count == 0 || anchors == null || (phase == Phase.Cards && count != 3 && count != 4) ||
                 (phase == Phase.Shop && anchors.Length != 1) || !Valid(bounds) ||
@@ -12,7 +13,7 @@ namespace HexAssistant {
             foreach (Rectangle a in anchors)
                 if (!Valid(a) || !bounds.Contains(a)) return new Placement();
 
-            return count == 1 ? Shop(bounds, anchors[0], scale) : Cards(bounds, anchors, scale, showRefresh);
+            return count == 1 ? Shop(bounds, anchors[0], scale, owned, proof) : Cards(bounds, anchors, scale, showRefresh);
         }
 
         static bool Valid(Rectangle r) {
@@ -81,7 +82,15 @@ namespace HexAssistant {
             return new Placement();
         }
 
-        static Placement Shop(Rectangle b, Rectangle a, float scale) {
+        static Placement Single(Rectangle tip) {
+            return new Placement { Compact = true, Strips = new[] { tip } };
+        }
+
+        static bool Blocked(Rectangle tip, Rectangle owned, Rectangle proof) {
+            return (!owned.IsEmpty && tip.IntersectsWith(owned)) || (!proof.IsEmpty && tip.IntersectsWith(proof));
+        }
+
+        static Placement Shop(Rectangle b, Rectangle a, float scale, Rectangle owned, Rectangle proof) {
             int gap = Px(6, scale), height = Px(82, scale), maxWidth = Px(340, scale);
             if (b.Height < height) return new Placement();
             int[] space = { b.Right - a.Right, a.Top - b.Top, a.Left - b.Left, b.Bottom - a.Bottom };
@@ -93,7 +102,22 @@ namespace HexAssistant {
                                    : Centered(a.Left + a.Width / 2, width, b.Left, b.Right);
                 int y = horizontal ? Math.Min(a.Top, b.Bottom - height)
                                    : (side == 1 ? a.Top - gap - height : a.Bottom + gap);
-                return new Placement { Compact = true, Strips = new[] { new Rectangle(x, y, width, height) } };
+                // 沿同一边避开已选图标和文字，仍要贴住店面。没有空位再换边。
+                var tip = new Rectangle(x, y, width, height);
+                if (!Blocked(tip, owned, proof)) return Single(tip);
+                foreach (var box in new[] { owned, proof }) {
+                    if (box.IsEmpty) continue;
+                    foreach (bool after in new[] { true, false }) {
+                        if (horizontal) {
+                            tip.Y = after ? box.Bottom + gap : box.Top - height - gap;
+                            if (tip.Top >= a.Bottom || tip.Bottom <= a.Top) continue;
+                        } else {
+                            tip.X = after ? box.Right + gap : box.Left - width - gap;
+                            if (tip.Left >= a.Right || tip.Right <= a.Left) continue;
+                        }
+                        if (b.Contains(tip) && !Blocked(tip, owned, proof)) return Single(tip);
+                    }
+                }
             }
             return new Placement();
         }

@@ -109,6 +109,8 @@ namespace HexAssistant {
             GridChecks.Run();
             PickChecks.Run();
             SeparateChecks.Run();
+            ShopMotionChecks.Run();
+            ShopPanelChecks.Run();
             SessionChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;
             if (dir!=null) Directory.CreateDirectory(dir);

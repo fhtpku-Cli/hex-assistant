@@ -153,6 +153,7 @@ namespace HexAssistant {
                 Check(next(panel,zero).Tips.Length == 0 && next(panel,zero).Tips.Length == 3, "区域移动先隐藏再恢复");
                 Check(next(blank,pick).Tips.Length == 0 && next(blank,pick).Tips.Length == 0, "选完不弹装备");
                 Check(next(shop,pick).Tips.Length == 0 && next(shop,pick).Tips.Length == 1 && layout.Strips.Length == 1, "商店和完整已选");
+                Check(!layout.Strips[0].IntersectsWith(new Rectangle(position,shop.Size)), "局部识别须避开完整商店");
                 Check(next(blank,pick).Tips.Length == 0 && layout.Strips.Length == 0, "关店立刻隐藏");
                 Check(next(shop,zero).Tips.Length == 0 && next(shop,zero).Tips.Length == 0, "已选倒退");
                 json = "{}";
