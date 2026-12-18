@@ -152,6 +152,27 @@ namespace HexAssistant {
                 new Rectangle(450,100,-10,50), new Rectangle(450,-1,100,200) })
                 Check(ref count, area, Phase.Cards, new[] { ok4[0], ok4[1], bad, ok4[3] }, 1, 0);
             Check(ref count, area, Phase.Cards, Cards4(area, 0, area.Height), 1, 0);
+            // 只有能一一对应的窄栏才允许向外借位，负坐标、大字号与左右边界均应一致。
+            foreach (int n in new[]{3,4}) foreach (int s in new[]{1,2}) {
+                Rectangle client=new Rectangle(-3000,-210,1200*s,720*s);
+                foreach (int spacing in new[]{60,90,105,116}) {
+                    var anchors=new Rectangle[n];
+                    int start=client.Left+(client.Width-n*spacing*s)/2;
+                    for (int i=0;i<n;i++) anchors[i]=new Rectangle(start+i*spacing*s,0,spacing*s,110*s);
+                    var row=Check(ref count,client,Phase.Cards,anchors,s,spacing==60 ? 0 : n);
+                    for (int i=0;i<row.Strips.Length;i++) {
+                        int x=row.Strips[i].Left+row.Strips[i].Width/2;
+                        Require(x>=anchors[i].Left && x<anchors[i].Right,"窄栏错位");
+                        Require(row.Strips[i].Height>=76*s,"窄栏没有为两行理由留出高度");
+                    }
+                }
+                foreach (bool right in new[]{true,false}) {
+                    var anchors=new Rectangle[n];
+                    int start=right ? client.Right-n*90*s : client.Left;
+                    for (int i=0;i<n;i++) anchors[i]=new Rectangle(start+i*90*s,0,90*s,110*s);
+                    Check(ref count,client,Phase.Cards,anchors,s,0);
+                }
+            }
             return count;
         }
 

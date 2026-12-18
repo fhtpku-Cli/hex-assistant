@@ -51,7 +51,27 @@ namespace HexAssistant {
             }
             for (int i = 0; i < n; ++i)
                 width = Math.Min(width, edges[i+1] - edges[i] - gap);
-            if (commonTop >= commonBottom || width < Px(112, scale)) return new Placement();
+            if (commonTop >= commonBottom) return new Placement();
+            int[] left = new int[n];
+            int minWidth = Px(112, scale);
+            bool expanded = width < minWidth;
+            if (!expanded) {
+                for (int i = 0; i < n; ++i)
+                    left[i] = Centered(centers[i], width, edges[i] + gap / 2, edges[i+1] - (gap - gap / 2));
+            } else {
+                // 紧排卡片两边有空位时，等距向外分开。卡心和贴条中心必须互相落在对方范围内。
+                width = minWidth;
+                int span = n * width + (n - 1) * gap;
+                if (b.Width < span) return new Placement();
+                int mid = centers[0] + (centers[n-1] - centers[0]) / 2;
+                int start = Centered(mid, span, b.Left, b.Right);
+                for (int i = 0; i < n; ++i) {
+                    left[i] = start + i * (width + gap);
+                    int center = left[i] + width / 2;
+                    if (center < a[i].Left || center >= a[i].Right ||
+                        centers[i] < left[i] || centers[i] >= left[i] + width) return new Placement();
+                }
+            }
 
             int above = top - b.Top, below = b.Bottom - bottom;
             int summaryHeight = Px(34, scale), summarySpace = showRefresh ? summaryHeight + gap : 0;
@@ -60,7 +80,9 @@ namespace HexAssistant {
             for (int side = 0; side < 2; ++side) {
                 bool down = side == 0;
                 int room = down ? below : above, other = down ? above : below;
-                int height = width < Px(216, scale) ? Px(54, scale) : Px(76, scale);
+                // 有余量时给窄栏理由留两行，仍以不挤掉刷新或跨到另一侧为先。
+                bool twoLines = expanded && room >= gap + Px(76, scale) + summarySpace;
+                int height = width < Px(216, scale) && !twoLines ? Px(54, scale) : Px(76, scale);
                 bool together = room >= gap + height + summarySpace || other < summarySpace;
                 height = Math.Min(height, room - gap - (together ? summarySpace : 0));
                 if (height < Px(54, scale)) continue;
@@ -74,8 +96,7 @@ namespace HexAssistant {
                     Summary = showRefresh ? new Rectangle(sx, sy, summaryWidth, summaryHeight) : Rectangle.Empty,
                     Compact = width < Px(216, scale) || height < Px(70, scale) };
                 for (int i = 0; i < n; ++i) {
-                    int x = Centered(centers[i], width, edges[i] + gap / 2, edges[i+1] - (gap - gap / 2));
-                    p.Strips[i] = new Rectangle(x, y, width, height);
+                    p.Strips[i] = new Rectangle(left[i], y, width, height);
                 }
                 return p;
             }

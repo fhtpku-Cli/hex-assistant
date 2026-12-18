@@ -73,6 +73,44 @@ namespace HexAssistant {
         }
 
         // 同一套新引擎从完整画布找区域；不使用旧演示宿主的布局提示或场景标签。
+        // 缩小后整块位图仍可读，但原来最窄 16 组因列宽不足而没有贴条。
+        internal static void NarrowPanels() {
+            var elapsed=new System.Collections.Generic.List<double>();
+            string json=TimedSample(400,9);
+            using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0,
+                StartPosition=FormStartPosition.Manual, ShowInTaskbar=false, Bounds=new Rectangle(-24000,-23000,1280,720) }) {
+                Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"宿主必须离屏");
+                owner.Show();
+                foreach (int n in new[]{3,4})
+                foreach (int px in new[]{12,14,16,18,20,24,28,32})
+                foreach (int q in new[]{6,4})
+                foreach (bool dark in new[]{true,false}) {
+                    string names="火上浇油|循环往复|坦克引擎" + (n==4 ? "|吞噬灵魂" : "");
+                    string buttons="刷新2次|刷新1次|刷新0次" + (n==4 ? "|刷新1次" : "");
+                    string label=string.Format("{0}栏 {1}px 缩至{2}/{3} 深底={4}",n,px,q-1,q,dark);
+                    using (var raw=RegionReaderChecks.Draw(n*px*10,px*12,px,dark,"选择强化",names,buttons,""))
+                    using (var panel=new Bitmap(raw,raw.Width*(q-1)/q,raw.Height*(q-1)/q))
+                    using (var owned=RegionReaderChecks.Draw(360,100,24,false,"已选强化0"))
+                    using (var canvas=Compose(owner.ClientSize,panel,owned))
+                    using (var host=new SessionHost(owner)) {
+                        var watch=Stopwatch.StartNew();
+                        for (int frame=0;frame<2;frame++) {
+                            long now=host.Now;
+                            Check(host.SubmitTimed(json,canvas,1,now,now),label+" 帧未接收");
+                            Drain(host);
+                            if (frame==0) Check(!host.Visible && host.Current==null,label+" 首帧提前显示");
+                        }
+                        Check(host.Visible && host.Current!=null && host.Current.Tips.Select(t=>t.Title).SequenceEqual(names.Split('|')),
+                            label+" 贴条缺失或错序");
+                        elapsed.Add(watch.Elapsed.TotalMilliseconds);
+                    }
+                }
+                owner.Close();
+            }
+            elapsed.Sort();
+            Console.WriteLine("窄栏离屏贴条 {0} 组，双帧 P95={1:F1} ms",elapsed.Count,elapsed[(int)Math.Ceiling(elapsed.Count*.95)-1]);
+        }
+
         static void ResizeMatrix() {
             var sizes = new[] { new Size(960,540), new Size(1024,576), new Size(1280,720), new Size(1366,768),
                 new Size(1440,810), new Size(1600,900), new Size(1920,1080), new Size(2560,1440),

@@ -131,6 +131,7 @@ namespace HexAssistant {
             var reader = new RegionReader();
             CoveredPrefixes(reader);
             ReducedChecks.Run();
+            SessionChecks.NarrowPanels();
             Counters(reader,false); Counters(reader,true);
             var total = new Counts();
             var zero = new Counts();
