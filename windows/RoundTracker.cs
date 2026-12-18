@@ -139,7 +139,8 @@ namespace HexAssistant {
             if (follow && previous != null && previous.Phase == Phase.Cards &&
                 previous.Current.Names.Contains("潘朵拉的盒子") &&
                 (!complete || f.Phase != Phase.Cards || !f.Names.Contains("潘朵拉的盒子"))) Interrupt();
-            bool stable = complete && previous != null && previousCount == count && Same(previous, result);
+            var prior = complete && previous != null && previousCount == count ? previous.Current : null;
+            bool stable = prior != null && Same(previous, result);
             previous = complete ? Copy(f, result.Player) : null;
             // 跟踪模式下即使面板静默或变化，连续两次可核实的数量也能防止轮次倒退。
             if (stable || (follow && known && previousCount == count)) minimumCount = count;
@@ -173,10 +174,18 @@ namespace HexAssistant {
                 if (stable && count == 0) paused = false;
             }
             if (!paused) result.Chosen = (string[])confirmed.Clone();
-            if (!stable || paused || count != confirmed.Length) return result;
+            if (paused || count != confirmed.Length || prior == null) return result;
 
+            // 连刷时相邻槽可能先变化。只记下连续同位读到的名字，不据此认定已选或放行贴条。
+            if (f.Phase == Phase.Cards && prior.Phase == Phase.Cards && prior.Names.Length == f.Names.Length &&
+                !prior.Names.Intersect(confirmed).Any() && !f.Names.Intersect(confirmed).Any()) {
+                for (int i = 0; i < f.Names.Length; i++) {
+                    if (prior.Anchors[i] == f.Anchors[i] && prior.Names[i] == f.Names[i] && !seen.Contains(f.Names[i]))
+                        seen.Add(f.Names[i]);
+                }
+            }
+            if (!stable) return result;
             if (f.Phase == Phase.Cards && !f.Names.Intersect(confirmed).Any()) {
-                foreach (string name in f.Names) if (!seen.Contains(name)) seen.Add(name);
                 f.Seen = seen.ToArray();
                 result.Ready = true;
             } else if (f.Phase == Phase.Shop) result.Ready = true;

@@ -116,7 +116,10 @@ namespace HexAssistant {
                 int retainedFloor = slots.Where(j => j != i).Max(j => scores[j].Floor);
                 int lostFloor = Math.Max(0, scores[i].Floor - retainedFloor);
                 int gap = scores[best].Value - scores[i].Value;
-                int cost = lostFloor + Math.Max(0, 10 - gap);
+                // 另一栏能完整保留同等上限与保底时，丢掉该栏没有额外损失。次数成本仍单独计算。
+                bool duplicate = slots.Any(j => j != i && scores[j].Value == scores[i].Value &&
+                    scores[j].Floor == scores[i].Floor);
+                int cost = duplicate ? 0 : lostFloor + Math.Max(0, 10 - gap);
                 int margin = left(i) == 1 ? 15 : left(i) == 2 ? 10 : 7;
                 bool scored = false;
                 foreach (var name in candidates) {

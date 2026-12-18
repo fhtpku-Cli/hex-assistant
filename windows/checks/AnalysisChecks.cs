@@ -71,6 +71,34 @@ namespace HexAssistant {
             Check(without.Tips.Length == 3 && without.Refresh == "" && layout.Summary.IsEmpty, "逐槽合法池消失不回用共享池或旧池");
         }
 
+        static void RapidRefresh() {
+            var engine = new Analysis();
+            var player = Sample("芮尔");
+            var pool = new[] { new[]{"巨像的勇气"}, null, null };
+            long time = 0;
+            int calls = 0;
+            Placement layout;
+            using (var zero = RegionReaderChecks.Draw(640,120,32,false,"已选强化0")) {
+                Func<string,string,Advice> read = (titles,counts) => {
+                    using (var panel = RegionReaderChecks.Draw(960,380,32,false,"选择强化",titles,counts,""))
+                        return engine.Read(player,"连刷",time+=100,new Size(1920,1080),1f,panel,new Point(160,90),zero,
+                            null,out layout,s=>{
+                                calls++;
+                                Check(s.Current.Seen.Contains("巨像的勇气") && !s.Current.Seen.Contains("超强大脑"),
+                                    "连续同槽出现才进入已见");
+                                return pool;
+                            });
+                };
+                Check(read("火上浇油|巨像的勇气|超强大脑","金色刷新2次|刷新1次|刷新1次").Tips.Length==0 &&
+                    read("火上浇油|巨像的勇气|坦克引擎","金色刷新2次|刷新1次|刷新0次").Tips.Length==0,
+                    "连刷期间不提前显示");
+                Func<Advice> last = ()=>read("火上浇油|循环往复|坦克引擎","金色刷新2次|刷新0次|刷新0次");
+                Check(last().Tips.Length==0 && calls==0, "整排稳定前不读取目标池");
+                var a = last();
+                Check(calls==1 && a.Tips.Length==3 && a.Refresh=="", "不再追已刷掉的巨像的勇气");
+            }
+        }
+
         static void AttributeChanges() {
             var engine = new Analysis();
             long t = 0;
@@ -90,6 +118,7 @@ namespace HexAssistant {
         public static void Run() {
             Matrix(false); Matrix(true);
             AttributeChanges();
+            RapidRefresh();
             Check(GameData.Heroes["芮尔"] == GameData.Heroes["镕铁少女"] && GameData.Heroes["Kaisa"].Name == "卡莎", "中文称号和代号");
             Check(GameData.Augments["吞噬灵魂"].Id == 1375 && GameData.Augments["火上浇油"].Id == 1036 &&
                 GameData.Augments["循环往复"].Id == 1068, "真实候选模式编号");

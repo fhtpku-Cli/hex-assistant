@@ -78,6 +78,41 @@ namespace HexAssistant {
             return total>0 && shown>0 && total==missing+changed+shown ? 0 : 1;
         }
 
+        static void Rapid(string[] n) {
+            for (int count = 3; count <= 4; count++) {
+                for (int test = 0; test <= 6; test++) {
+                    var tracker = new RoundTracker();
+                    var p = new Player { Session="快速刷新", Champion="芮尔", ExpectedPicks=-1 };
+                    var f = new Frame { Phase=Phase.Cards, Tier="金色", Remaining=3, Names=n.Take(count).ToArray(),
+                        Anchors=Enumerable.Range(0,count).Select(i=>new System.Drawing.Rectangle(i*110,0,100,80)).ToArray(),
+                        CanReroll=Enumerable.Repeat(true,count).ToArray() };
+                    long time=0;
+                    Func<Snapshot> sample=()=>tracker.Follow(f,null,p,0,++time);
+                    f.Names[0]=n[4];
+                    Check(!sample().Ready, "快速刷新首帧静默");
+                    if (test==1) tracker.Interrupt();
+                    if (test==2) f.Anchors[0].Offset(1,0);
+                    if (test==3) time+=2001;
+                    if (test==4) p.Session="另一局";
+                    if (test==5) { f.Names[0]=n[1]; f.Names[1]=n[4]; }
+                    else f.Names[1]=n[5];
+                    if (test==6) { p.Level++; p.Items=new[]{1001}; }
+                    f.Remaining--;
+                    Check(!sample().Ready, "有单槽连续读数时不提前展示");
+                    f.Names=n.Take(count).ToArray();
+                    f.Remaining--;
+                    Check(!sample().Ready, "换掉目标后须等整排确认");
+                    var s=sample();
+                    bool keep=test==0 || test==6;
+                    Check(s.Ready && s.Chosen.Length==0 && !s.Current.Seen.Contains(n[5]), "不采信一帧，不猜已选");
+                    var a=OfferPlan.Cards(s,new[]{n[4]},(state,name)=>name==n[4]?Score(98,76):Score(50,44));
+                    Check(a.Tips.Length==count && a.Refresh.Contains(n[4])==!keep,
+                        count+"栏场景"+test+" 曾连续出现的目标不再追，实际提示「"+a.Refresh+"」");
+                    Check(s.Current.Seen.Contains(n[4])==keep, "须连续同槽同位置");
+                }
+            }
+        }
+
         public static void Run() {
             Snowball();
             // 只使用字典中的真实名字、品质，其余为可控的反事实输入。
@@ -144,6 +179,7 @@ namespace HexAssistant {
             Check(run().Tips[0].Label == "可刷新", "并列时只可刷首槽也可保留其余同分项");
             f.Names[2] = n[5];
             Check(run().Tips.Length == 0, "已选与候选矛盾时隐藏");
+            Rapid(n);
             Ties(n);
             Slots(n, silver);
         }
@@ -172,6 +208,30 @@ namespace HexAssistant {
             a = run();
             Check(a.Tips[0].Label == "可刷新" && a.Tips[1].Label == "推荐" && a.Tips[1].Highlight &&
                 !a.Tips[0].Highlight, "等价首选留一张，只有另一槽能找到提升");
+            // 保留另一张同等上限、同等保底的牌时，仍计最后一次刷新成本，但没有丢牌损失。
+            scores[3] = scores[4] = Score(85, 55);
+            f.SlotRemaining = new[] {1,0,0};
+            Check(run().Tips[0].Label == "可刷新" && run().Tips[1].Highlight, "已有等价项不能再扣一次丢牌成本");
+            f.SlotRemaining = new[] {0,1,0};
+            pools[1]=pools[0];
+            Check(run().Tips[1].Label == "可刷新" && run().Tips[0].Highlight, "同分首选位置对调后相同决策");
+            scores[3] = scores[4] = Score(84, 55);
+            Check(run().Refresh == "暂不刷新", "等价备选也须达到最后一次提升门槛");
+            f.SlotRemaining = null;
+            f.Remaining = 1;
+            f.CanReroll = new[] {true,false,false};
+            Check(OfferPlan.Cards(s,pools[0],rate).Refresh == "留住最后一次刷新", "共享最后一次也保留门槛");
+            scores[3] = scores[4] = Score(85, 55);
+            Check(OfferPlan.Cards(s,pools[0],rate).Tips[0].Label == "可刷新", "共享次数也不重复扣等价项损失");
+            scores[1] = Score(70,49);
+            f.CanReroll = new[] {false,true,false};
+            Check(OfferPlan.Cards(s,pools[0],rate).Refresh == "留住最后一次刷新", "保底不等时保留备选成本");
+            scores[1] = Score(70,50);
+            scores[3] = scores[4] = Score(96,80);
+            f.Remaining = -1;
+            f.SlotRemaining = new[] {2,2,2};
+            f.CanReroll = new[] {true,true,true};
+            pools[1] = null;
             scores[0] = Score(71, 50);
             Check(run().Tips[0].Highlight && run().Refresh == "", "没有等价替代时保护首选");
             scores[0] = Score(80, 50);
