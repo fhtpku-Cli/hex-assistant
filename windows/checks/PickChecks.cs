@@ -4,9 +4,9 @@ using System.Linq;
 
 namespace HexAssistant {
     internal static class PickChecks {
-        enum Case { First, Last, Hover, NoOthers, Partial, Wrong, Single, Closed, Gap, NewGame, Changed, Double, Switched, Expired, NoMark, SameTime, Direct, Long }
+        internal enum Case { First, Last, Hover, NoOthers, Partial, Wrong, Single, Closed, Gap, NewGame, Changed, Double, Switched, Expired, NoMark, SameTime, Direct, Long }
 
-        static Bitmap Draw(string[] names, int icon, int selected, Case test, bool shop) {
+        internal static Bitmap Draw(string[] names, int icon, int selected, Case test, bool shop) {
             int n = names == null ? 0 : names.Length;
             var canvas = n == 0 ? new Bitmap(1920,1080) : SeparateChecks.Draw(1920,1080,n,1,"缺名单",names);
             using (var g = Graphics.FromImage(canvas))

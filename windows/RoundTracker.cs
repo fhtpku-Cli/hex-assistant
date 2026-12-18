@@ -4,6 +4,8 @@ using System.Drawing;
 using System.Linq;
 
 namespace HexAssistant {
+    // 质变追加实际奖励，盒子替换整套。被选中的入口卡不能充当随机结果。
+    internal enum RandomGrant { None, Box, Gold, Prismatic, Chaos }
     // 输入为同一采样时刻的证据。时间戳使用单调毫秒，切换时间源前调用 Reset。
     public sealed class RoundTracker {
         private const long MaxGapMs = 2000;
@@ -16,7 +18,9 @@ namespace HexAssistant {
         private readonly List<string> seen = new List<string>();
         // 冲突后仅用旧记录检查包含关系，不把旧记录交给推荐层。
         private string[] confirmed = new string[0];
-        private bool paused, awaitingReplacement;
+        private bool paused;
+        private RandomGrant waiting;
+        private string[] chaosRow;
 
         // 暂时中断只撤销展示资格，不允许同一局的历史下限和已见集合倒退。
         public void Interrupt() {
@@ -33,7 +37,9 @@ namespace HexAssistant {
             following = false;
             minimumCount = 0;
             confirmed = new string[0];
-            paused = awaitingReplacement = false;
+            paused = false;
+            waiting = RandomGrant.None;
+            chaosRow = null;
             seen.Clear();
         }
 
@@ -104,28 +110,66 @@ namespace HexAssistant {
         }
 
         // 仅来自同一排卡的选中态。普通中断不能使已经失效的旧构筑重新生效。
-        internal void HoldBox(Player player, long timestampMs, bool selected) {
+        internal void HoldGrant(Player player, long timestampMs, RandomGrant selected) {
             Interrupt();
             if (player.Session != session || player.Champion != champion || timestampMs <= last) return;
             last = timestampMs;
-            if (selected) awaitingReplacement = true;
+            if (selected != RandomGrant.None) waiting = selected;
         }
 
         internal Snapshot FollowIcons(Frame panel, Frame owned, Player player, int count, long timestampMs) {
             return Sample(panel, owned, player, count, timestampMs, true, true, true);
         }
 
-        bool ValidReplacement(string[] names) {
-            if (names.Length == 0 || names.Intersect(confirmed).Any()) return false;
-            foreach (string name in names) {
-                AugInfo info;
-                if (name == "潘朵拉的盒子" || !GameData.Augments.TryGetValue(name,out info) || info.Tier != "棱彩") return false;
+        internal static RandomGrant GrantFor(string name) {
+            switch (name) {
+                case "潘朵拉的盒子": return RandomGrant.Box;
+                case "质变：黄金阶": return RandomGrant.Gold;
+                case "质变：棱彩阶": return RandomGrant.Prismatic;
+                case "质变：混沌": return RandomGrant.Chaos;
+                default: return RandomGrant.None;
+            }
+        }
+
+        internal Snapshot FollowPick(Frame owned, Player player, int count, long timestampMs) {
+            return Sample(new Frame(), owned, player, count, timestampMs, true, true, false, true);
+        }
+
+        bool ValidResult(string[] names, bool direct) {
+            var grant = waiting;
+            if (grant == RandomGrant.None) {
+                if (confirmed.Except(names).Any()) return false;
+                if (chaosRow == null || names.Length == confirmed.Length) return true;
+                // 漏掉整个选中动画时，单个新图标可能只是第一份奖励。
+                // 只有直接读到了原排普通候选，才有独立依据把它当成一次普通选择。
+                if (names.Length == confirmed.Length + 1) {
+                    var added = names.Except(confirmed).Single();
+                    AugInfo item;
+                    return chaosRow.Contains(added) && GrantFor(added) == RandomGrant.None &&
+                        (direct || (GameData.Augments.TryGetValue(added,out item) && item.Tier == "棱彩"));
+                }
+                grant = RandomGrant.Chaos;
+            }
+            bool replace = grant == RandomGrant.Box;
+            if (replace) {
+                if (names.Length == 0 || names.Intersect(confirmed).Any()) return false;
+            } else {
+                int added = grant == RandomGrant.Chaos ? 2 : 1;
+                if (names.Length != confirmed.Length + added || !names.Take(confirmed.Length).SequenceEqual(confirmed)) return false;
+            }
+            // 混沌的两项都有银色和金色配置，不能凭品质推算具体名字。
+            for (int i = replace ? 0 : confirmed.Length; i < names.Length; i++) {
+                AugInfo item;
+                if (GrantFor(names[i]) != RandomGrant.None || !GameData.Augments.TryGetValue(names[i],out item)) return false;
+                if (grant == RandomGrant.Chaos) {
+                    if (item.Tier != "金色" && item.Tier != "银色") return false;
+                } else if (item.Tier != (grant == RandomGrant.Gold ? "金色" : "棱彩")) return false;
             }
             return true;
         }
 
         private Snapshot Sample(Frame frame, Frame owned, Player player, int visibleOwnedCount, long timestampMs,
-                                bool dual, bool follow = false, bool independentIcons = false) {
+                                bool dual, bool follow = false, bool independentIcons = false, bool direct = false) {
             // 不跨模式拼两帧，也不把单区模拟赛程当作独立数量证据。
             if (following != follow) Interrupt();
             if (frame == null || player == null || String.IsNullOrWhiteSpace(player.Session)
@@ -142,7 +186,7 @@ namespace HexAssistant {
                 return new Snapshot();
             }
             if (session != player.Session || champion != player.Champion) Reset();
-            else if (last >= 0 && timestampMs - last > (awaitingReplacement ? 750 : MaxGapMs)) Interrupt();
+            else if (last >= 0 && timestampMs - last > (waiting != RandomGrant.None ? 750 : MaxGapMs)) Interrupt();
             if (follow && !following) paused = true;
             following = follow;
             last = timestampMs;
@@ -168,7 +212,7 @@ namespace HexAssistant {
             previousCount = known ? count : -1;
             if (conflict || (count >= 0 && count != confirmed.Length)) paused = true;
             bool checkOverlap = follow && complete && f.Phase == Phase.Cards;
-            if (awaitingReplacement && !independentIcons) { Interrupt(); return result; }
+            if (waiting != RandomGrant.None && !independentIcons) { Interrupt(); return result; }
             if (follow && known && owned == null && count == 0) {
                 // 明确的零本身就是完整空名单，仍须连续两帧。
                 owned = new Frame { Phase = Phase.Chosen };
@@ -180,7 +224,7 @@ namespace HexAssistant {
                 var record = known && owned != null && owned.Phase == Phase.Chosen && owned.Names != null
                     ? Copy(owned, player).Current : null;
                 bool valid = record != null && Complete(record, count)
-                    && (awaitingReplacement ? ValidReplacement(record.Names) : !confirmed.Except(record.Names).Any())
+                    && ValidResult(record.Names,direct)
                     && !(checkOverlap && f.Names.Intersect(record.Names).Any());
                 bool matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
                 previousOwned = valid ? record.Names : null;
@@ -188,7 +232,8 @@ namespace HexAssistant {
                 paused = !matched && (paused || !unchanged);
                 if (matched) {
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
-                    awaitingReplacement = false;
+                    if (waiting != RandomGrant.None || count != confirmed.Length) chaosRow = null;
+                    waiting = RandomGrant.None;
                     confirmed = record.Names;
                     minimumCount = count;
                 }
@@ -210,6 +255,7 @@ namespace HexAssistant {
             }
             if (!stable) return result;
             if (f.Phase == Phase.Cards && !f.Names.Intersect(confirmed).Any()) {
+                if (independentIcons) chaosRow = f.Names.Contains("质变：混沌") ? (string[])f.Names.Clone() : null;
                 f.Seen = seen.ToArray();
                 result.Ready = true;
             } else if (f.Phase == Phase.Shop) result.Ready = true;

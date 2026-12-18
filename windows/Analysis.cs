@@ -55,14 +55,14 @@ namespace HexAssistant {
                 else tracker.Interrupt();
                 return new Advice();
             }
-            if (input.Pick >= 0 && f.Names[input.Pick] == "潘朵拉的盒子") {
-                tracker.HoldBox(input.Player,sampledMs,picks.BoxConfirmed);
+            if (input.Pick >= 0 && RoundTracker.GrantFor(f.Names[input.Pick]) != RandomGrant.None) {
+                tracker.HoldGrant(input.Player,sampledMs,picks.PendingGrant);
                 return new Advice();
             }
-            if (input.Pick >= 0) f = new Frame();
             Snapshot state;
-            if (!whole) state = tracker.Observe(f,history,input.Player,input.Count,sampledMs);
-            else if (input.Pick < 0 && input.IconKeys != null && input.History != null)
+            if (input.Pick >= 0) state = tracker.FollowPick(history,input.Player,input.Count,sampledMs);
+            else if (!whole) state = tracker.Observe(f,history,input.Player,input.Count,sampledMs);
+            else if (input.IconKeys != null && input.History != null)
                 state = tracker.FollowIcons(f,history,input.Player,input.Count,sampledMs);
             else state = tracker.Follow(f,history,input.Player,input.Count,sampledMs);
             picks.Remember(input,state,history);

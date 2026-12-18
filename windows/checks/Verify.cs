@@ -108,6 +108,7 @@ namespace HexAssistant {
             PanelLocatorChecks.Run();
             GridChecks.Run();
             PickChecks.Run();
+            GrantChecks.Run();
             SeparateChecks.Run();
             ShopMotionChecks.Run();
             ShopPanelChecks.Run();

@@ -39,8 +39,8 @@ namespace HexAssistant {
                     return flexible ? Score(78, 39, "升为随机棱彩，多种路线可用")
                                     : Score(67, 32, "升为随机棱彩，难定向补强");
                 case "质变：混沌":
-                    return flexible ? Score(77, 34, "随机强化，多种路线能搭配")
-                                    : Score(61, 27, "随机强化可能打散构筑方向");
+                    return flexible ? Score(77, 34, "随机获得两项，适合多种路线")
+                                    : Score(61, 27, "随机获得两项，难定向补强");
                 case "属性叠属性！":
                     return flexible ? Score(77, 55, "锻造补多种属性，兼顾普攻技能")
                                     : Score(68, 48, "锻造属性，可能出金色或棱彩");

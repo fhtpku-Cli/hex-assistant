@@ -31,7 +31,8 @@ function text(key, name, desc) {
   return desc.replace(/<br[^>]*>/gi," ").replace(/<[^>]+>|{{.*?}}|%i:[^%]+%/g,"").replace(/@[^@]*@%?/g,"…").trim();
 }
 // 以模式记录显式引用为准。共享文案可用，其他模式同名文案不能替代明确引用。
-const definitions = new Map(Object.values(load("kiwi")).filter(v=>v?.__type === "AugmentData").map(v=>[v.AugmentNameId,v]));
+const kiwi = load("kiwi");
+const definitions = new Map(Object.values(kiwi).filter(v=>v?.__type === "AugmentData").map(v=>[v.AugmentNameId,v]));
 const Augments = [];
 const remaining = new Set(keys);
 let disabled = 0;
@@ -48,7 +49,21 @@ for (const x of load("cherry-augments")) {
   const description = table[source];
   if (!description) throw Error("缺失模式说明："+key);
   const SmallIcon = (def.AugmentSmallIconPath || "").toLowerCase();
-  Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,description)});
+  let desc = description;
+  if (key === "ARAM_TransmuteChaos") {
+    // 混沌说明里的 @AugmentsToGrantToolTipOnly@ 只认 RootSpell 的 DataValues：七档全为2才填，
+    // 其余情况按目录构建失败处理，不猜数量。
+    const values = kiwi[def.RootSpell]?.mSpell?.DataValues ?? [];
+    const counts = values.find(v => v.name === "AugmentsToGrantToolTipOnly")?.values;
+    if (!description.includes("@AugmentsToGrantToolTipOnly@") || counts?.length !== 7 || !counts.every(v => v === 2))
+      throw Error("混沌强化数量不符合定义：" + key);
+    desc = desc.replace("@AugmentsToGrantToolTipOnly@", String(counts[0]));
+  }
+  if (key === "ARAM_TransmuteGold" || key === "ARAM_TransmutePrismatic") {
+    if (!description.includes(key === "ARAM_TransmuteGold" ? "黄金阶强化符文" : "棱彩阶强化符文") || !description.includes("1个随机"))
+      throw Error("质变品质说明不符：" + key);
+  }
+  Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,desc)});
 }
 if (remaining.size) throw Error("缺失模式强化："+[...remaining].join("、"));
 const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles.length).map(x=>({

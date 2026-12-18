@@ -30,6 +30,15 @@ namespace HexAssistant {
                 var r = Check(name,"Lux",9);
                 if (r.Reason.Contains("%") || GameData.Augments[name].Text.Length == 0) throw new Exception(name);
             }
+            if (GameData.Augments["质变：混沌"].Text != "获得2个随机强化符文。")
+                throw new Exception("质变：混沌说明未按 DataValues 填入数量");
+            if (!GameData.Augments["质变：黄金阶"].Text.Contains("1个随机黄金阶强化符文") ||
+                !GameData.Augments["质变：棱彩阶"].Text.Contains("1个随机棱彩阶强化符文"))
+                throw new Exception("质变品质说明不符");
+            foreach (string champion in new[] { "Jax", "Lux" }) {
+                var reason = Check("质变：混沌", champion, 9).Reason;
+                if (!reason.Contains("两项") || reason.Contains("移除")) throw new Exception("质变：混沌理由");
+            }
             var box = new Snapshot { Player = new Player { Champion = "Jax" }, Chosen = new[] { "灵巧" } };
             var silver = Synergy.Rate(box,"潘朵拉的盒子");
             box.Chosen = new[] { "珠光护手" };

@@ -12,14 +12,15 @@ namespace HexAssistant {
         Rectangle[] anchors;
         int pending = -1;
         bool boxVisible;
-        internal bool BoxConfirmed { get; private set; }
+        internal RandomGrant PendingGrant { get; private set; }
 
         internal void Clear() {
             row = prior = confirmed = null;
             anchors = null;
             pending = -1;
             last = -1;
-            boxVisible = BoxConfirmed = false;
+            boxVisible = false;
+            PendingGrant = RandomGrant.None;
         }
 
         static bool Matches(string[] names, Analysis.Observation input) {
@@ -44,14 +45,17 @@ namespace HexAssistant {
             area = input.Owned;
 
             if (input.Pick >= 0) {
-                // 选中态必须与刚才完整可见的一排逐字、逐位置一致，旧图标顺序不变且只多一格。
+                // 选中态必须与刚才完整可见的一排逐字、逐位置一致，普通选卡要求旧图标顺序不变且只多一格。
                 if (row == null || input.Pick >= row.Length || !row.SequenceEqual(input.Panel.Names) ||
                     !anchors.SequenceEqual(input.Panel.Anchors) || (pending >= 0 && pending != input.Pick)) return false;
                 string picked = row[input.Pick];
                 if (prior.Contains(picked)) return false;
-                if (picked == "潘朵拉的盒子") {
-                    // 动画中可能还是旧图标。只核对原排同槽的选中态，绝不把盒子追加成结果。
-                    BoxConfirmed = pending == input.Pick;
+                var grant = RoundTracker.GrantFor(picked);
+                if (grant != RandomGrant.None) {
+                    // 动画中可能还是旧图标。只核对原排同槽的选中态，独立名单另行验证。
+                    // 追加类即使只看见一次，也要挡住残缺奖励。名字仍须从后续两帧完整图标独立取得。
+                    // 整套替换会推翻已确认的旧记录，必须另有第二帧同槽选中证据。
+                    PendingGrant = grant == RandomGrant.Box && pending != input.Pick ? RandomGrant.None : grant;
                     pending = input.Pick;
                     confirmed = null;
                     return true;
@@ -65,8 +69,8 @@ namespace HexAssistant {
             }
 
             // 一帧选中态不能跨关窗补成两帧。独立文字或图案有冲突时，不回退到数量。
-            if (pending >= 0 && confirmed == null && !BoxConfirmed) return false;
-            BoxConfirmed = false;
+            if (pending >= 0 && confirmed == null && PendingGrant == RandomGrant.None) return false;
+            PendingGrant = RandomGrant.None;
             if (confirmed != null) {
                 if (!Matches(confirmed,input) || (input.Panel.Phase == Phase.Cards &&
                     input.Panel.Names.Intersect(confirmed).Any())) return false;
