@@ -17,10 +17,12 @@ namespace HexAssistant {
 
         internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly) {
             Rectangle[] detached;
-            return Locate(canvas, out panel, out owned, allowHistoryOnly, out detached) && detached == null;
+            Rectangle proof;
+            return Locate(canvas, out panel, out owned, allowHistoryOnly, out detached, out proof, false) && detached == null;
         }
 
-        internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly, out Rectangle[] detached, bool acceptGrid = false) {
+        internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly, out Rectangle[] detached, out Rectangle proof, bool acceptGrid) {
+            proof = Rectangle.Empty;
             detached = null;
             panel = owned = Rectangle.Empty;
             if (canvas == null) return false;
@@ -39,7 +41,7 @@ namespace HexAssistant {
                 if (Collect(shapes, box, canvas.Size)) continue;
                 Role role = acceptGrid && OwnedGrid.Possible(box) ? Role.Owned : Classify(pixels, w, box);
                 if (role == Role.None) continue;
-                if (matches.Count == 2) return false;
+                if (matches.Count == (acceptGrid ? 3 : 2)) return false;
                 matches.Add(box);
                 roles.Add(role);
             }
@@ -50,13 +52,38 @@ namespace HexAssistant {
                 if (Collect(shapes, box, canvas.Size)) continue;
                 Role role = acceptGrid && OwnedGrid.Possible(box) ? Role.Owned : Classify(pixels,w,box,true);
                 if (role == Role.None) continue;
-                if (matches.Count == 2) return false;
+                if (matches.Count == (acceptGrid ? 3 : 2)) return false;
                 matches.Add(box);
                 roles.Add(role);
+            }
+            // 图标和明确的已选文字可以同时出现。仅接受唯一配对，另一个区域须通过完整文字校验。
+            if (acceptGrid && matches.Count >= 2) {
+                int index = matches.FindIndex(OwnedGrid.Possible);
+                if (index >= 0) {
+                    if (matches.FindLastIndex(OwnedGrid.Possible) != index) return false;
+                    var grid = matches[index];
+                    for (int i = 0; i < matches.Count; i++)
+                        if (i != index && matches[i].IntersectsWith(grid)) return false;
+                    int label = -1;
+                    for (int i = 0; i < matches.Count; i++) {
+                        if (i == index || (roles[i] & Role.Owned) == 0) continue;
+                        if (matches.Count == 2 && roles[i] != Role.Owned && shapes.Count == 0) continue;
+                        // 三个互异下标为 0、1、2，剩余一块必须能单独作为候选或商店。
+                        if (matches.Count == 3 && (roles[3-index-i] & Role.Panel) == 0) continue;
+                        if (label != -1) return false;
+                        label = i;
+                    }
+                    if (label != -1) {
+                        proof = matches[label];
+                        matches.RemoveAt(label); roles.RemoveAt(label);
+                    }
+                }
             }
             // 选卡结束到开店之间可能只有已选区；完整名单仍由文字识别复核。
             if (allowHistoryOnly && matches.Count == 1 && (roles[0] & Role.Owned) != 0) {
                 if (shapes.Count > 0 && !Detached(shapes, canvas.Size, matches[0], out detached)) return false;
+                if (!proof.IsEmpty && detached != null) foreach (var c in detached)
+                    if (Rectangle.Union(c,Relative(c,147,611,78,48)).IntersectsWith(proof)) return false;
                 owned = matches[0];
                 return true;
             }
@@ -66,7 +93,7 @@ namespace HexAssistant {
             if (forward == reverse) return false;
             panel = matches[forward ? 0 : 1];
             owned = matches[forward ? 1 : 0];
-            return true;
+            return proof.IsEmpty || !panel.IntersectsWith(proof);
         }
 
         // 从每段连续同色像素的左上角沿两侧向下，核对底边。贴画布边的矩形同样有效。
@@ -188,9 +215,14 @@ namespace HexAssistant {
                     for (int x = padding; x < box.Width - padding; x++)
                         horizontal[x] |= Letter(p, w, start + x, bg, textured);
                 }
+                // 全角标点两侧留白可能把单个已选名切成两列。只合并位于整行中央的短语，
+                // 后续仍须核实已选标题、数量、完整名称及图标。
                 var cells = Bands(horizontal, band.Length / 2);
+                if (r==1 && rows.Count==2 && cells.Count>1 && Fits(rows,box.Height,2) &&
+                    cells[cells.Count-1].End-cells[0].Start < box.Width/2)
+                    cells = Bands(horizontal,band.Length);
                 columns[r] = cells.Count;
-                if (cells.Count > 4 || (r == 0 && cells.Count != 1)) return Role.None;
+                if (cells.Count > (rows.Count==2 && r==1 ? 5 : 4) || (r == 0 && cells.Count != 1)) return Role.None;
                 for (int i = 0; i < cells.Count; i++) {
                     double expected = (i + .5) * box.Width / cells.Count;
                     if (Math.Abs(cells[i].Center - expected) > box.Width * .07 / cells.Count)

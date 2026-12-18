@@ -13,7 +13,7 @@ namespace HexAssistant {
         internal sealed class Observation {
             internal Frame Panel, History;
             internal Player Player;
-            internal Rectangle Owned;
+            internal Rectangle Owned, Proof;
             internal int Count;
             internal Point Origin;
             internal Size Client;
@@ -25,25 +25,41 @@ namespace HexAssistant {
         }
 
         internal Observation Scan(Player player, Bitmap canvas) {
-            Rectangle panel, owned;
+            Rectangle panel, owned, proof;
             Rectangle[] detached;
             if (canvas == null || player == null || !GameData.Heroes.ContainsKey(player.Champion) ||
-                !PanelLocator.Locate(canvas, out panel, out owned, true, out detached, grid != null)) return null;
+                !PanelLocator.Locate(canvas, out panel, out owned, true, out detached, out proof, grid != null)) return null;
             using (var section = panel.IsEmpty ? null : canvas.Clone(panel, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             using (var history = canvas.Clone(owned, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             {
-                var input = Extract(player, canvas.Size, section, panel.Location, history, owned);
+                Frame text = null;
+                if (!proof.IsEmpty) using (var area = canvas.Clone(proof, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+                    int visible;
+                    text = reader.Read(area, out visible);
+                    if (text.Phase != Phase.Chosen || visible != text.Names.Length || !RegionReader.ExactOwned(area,text)) return null;
+                }
+                var input = Extract(player, canvas.Size, section, panel.Location, history, owned, text);
+                if (input != null && !proof.IsEmpty) input.Proof = proof;
                 if (input != null && detached != null) input.Panel = reader.ReadSeparate(canvas, detached);
                 return input;
             }
         }
 
-        Observation Extract(Player player, Size client, Bitmap panel, Point offset, Bitmap owned, Rectangle badge) {
-            int unused, count;
-            var f = panel == null ? new Frame() : reader.Read(panel, out unused);
+        Observation Extract(Player player, Size client, Bitmap panel, Point offset, Bitmap owned, Rectangle badge, Frame text = null) {
+            int panelCount = -1, count;
+            var f = panel == null ? new Frame() : reader.Read(panel, out panelCount);
             bool icons = grid != null && OwnedGrid.Possible(badge);
+            // 只有图标和一块两行三列或四列区域时，几何上无法区分候选和已选。
+            // 以文字标题为准，不能因区域被归作主面板就漏掉冲突。
+            if (icons && panel != null && f.Phase == Phase.Quiet) return null;
+            bool secondary = icons && f.Phase == Phase.Chosen;
+            if (secondary) {
+                if (text != null || panelCount != f.Names.Length || !RegionReader.ExactOwned(panel,f)) return null;
+                text = f;
+            }
+            if (text != null && !icons) return null;
             count = -1;
-            var history = icons ? grid.Decode(owned) : reader.Read(owned, out count);
+            var history = icons ? grid.Decode(owned,text) : reader.Read(owned, out count);
             if (icons && history == null) return null;
             if (icons) count = history.Names.Length;
             if (history.Phase != Phase.Chosen || history.Names.Length != count ||
@@ -61,7 +77,8 @@ namespace HexAssistant {
                 }
             }
             return new Observation { Panel = f, History = history, Count = count, Player = player,
-                Origin = offset, Client = client, Owned = badge };
+                Origin = offset, Client = client, Owned = badge,
+                Proof = secondary ? new Rectangle(offset,panel.Size) : Rectangle.Empty };
         }
     }
 }

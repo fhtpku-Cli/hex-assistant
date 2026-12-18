@@ -61,6 +61,8 @@ namespace HexAssistant {
             }
             if (layout.Strips.Length != advice.Tips.Length || (whole &&
                 (layout.Strips.Any(r => r.IntersectsWith(input.Owned)) || layout.Summary.IntersectsWith(input.Owned)))) return new Advice();
+            if (!input.Proof.IsEmpty && (layout.Strips.Any(r => r.IntersectsWith(input.Proof)) ||
+                layout.Summary.IntersectsWith(input.Proof))) return new Advice();
             placement = layout;
             return advice;
         }

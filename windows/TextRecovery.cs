@@ -99,12 +99,40 @@ namespace HexAssistant {
         static readonly Lazy<Dictionary<string,string>>[] Fonts = Enumerable.Range(MinFont, MaxFont - MinFont + 1)
             .Select(px => new Lazy<Dictionary<string,string>>(() => RenderWords(px))).ToArray();
 
+        // 同图异名时，只凭一个合法的 OCR 名称仍有组内误读风险。另从原像素匹配完整笔画。
+        internal static bool ExactOwned(Bitmap image, Frame text) {
+            if (image==null || text==null || text.Phase!=Phase.Chosen || text.Names==null ||
+                image.Width>1800 || image.Height>240) return false;
+            var labels=RecoverLabels(image);
+            if (labels==null || labels.Count!=text.Names.Length+1) return false;
+            string n=text.Names.Length.ToString();
+            if (!new[]{"已选强化","已选海克斯","已获得强化","已获得海克斯"}.Any(s=>labels[0].Text==s+n)) return false;
+            return labels.Skip(1).All(x=>x.Box.Top>=labels[0].Box.Bottom) &&
+                labels.Skip(1).OrderBy(x=>x.X).Select(x=>x.Text).SequenceEqual(text.Names);
+        }
+
         static List<Label> RecoverLabels(Bitmap image) {
             var ink = Ink(image);
             var boxes = Phrases(ink).Take(11).ToArray();
             if (boxes.Length == 0 || boxes.Length > 10) return null;
             int height = boxes.Max(r => r.Height);
             if (height < MinFont - 2 || height > MaxFont + 2) return null;
+            // 对齐自绘的上下两行。仅在第一行精确匹配单项已选时才允许整行补读，
+            // 避免把多项名单、候选标题或数量标签当作一个完整名字。
+            if (boxes.Length >= 2 && boxes.Skip(1).All(r => r.Top >= boxes[0].Bottom)) {
+                var body = boxes.Skip(1).Aggregate(Rectangle.Union);
+                if (body.Height <= height+2 && Math.Abs(body.Left+body.Right-image.Width)<=height) {
+                    var titleKey=Shape(ink,boxes[0]);
+                    var bodyKey=Shape(ink,body);
+                    for (int px=Math.Max(MinFont,height-2); px<=Math.Min(MaxFont,height+2); ++px) {
+                        var map=CenteredFonts[px-MinFont].Value;
+                        string title, word;
+                        if (map.TryGetValue(titleKey,out title) && (title=="已选强化1" || title=="已选海克斯1") &&
+                            map.TryGetValue(bodyKey,out word) && word!=null && GameData.Augments.ContainsKey(word))
+                            return new List<Label> { new Label { Text=title, Box=boxes[0] }, new Label { Text=word, Box=body } };
+                    }
+                }
+            }
             var keys = boxes.Select(r => Shape(ink,r)).ToArray();
             List<Label> found = null;
             for (int px = Math.Max(MinFont, height - 2); px <= Math.Min(MaxFont, height + 2); px++) {

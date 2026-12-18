@@ -146,7 +146,8 @@ namespace HexAssistant {
                         raw = next;
                     }
                 }
-                if (!large && (raw.Phase == Phase.Quiet || (raw.Phase == Phase.Cards && raw.CanReroll == null))) {
+                // 横向四、五项已选区可能较宽，字高仍符合整词补读范围。
+                if ((!large || (width<=1800 && height<=240)) && (raw.Phase == Phase.Quiet || (raw.Phase == Phase.Cards && raw.CanReroll == null))) {
                     var labels = RecoverLabels(image);
                     if (labels != null) {
                         int count;
@@ -184,7 +185,10 @@ namespace HexAssistant {
                     names.Select(n => n.Text).Distinct().Count() != count || names.Any(n => n.Box.Top < owned[0].Box.Bottom))
                     return new Frame();
                 visibleOwnedCount = count;
-                return new Frame { Phase = Phase.Chosen, Names = names.OrderBy(n => n.Y).ThenBy(n => n.X).Select(n => n.Text).ToArray() };
+                // 同一行的字形上下边界可能相差数个像素，不能据此交换槽位。
+                bool singleRow = count<2 || names.Max(n=>n.Box.Top)<names.Min(n=>n.Box.Bottom);
+                var ordered = singleRow ? names.OrderBy(n=>n.X) : names.OrderBy(n=>n.Y).ThenBy(n=>n.X);
+                return new Frame { Phase = Phase.Chosen, Names = ordered.Select(n=>n.Text).ToArray() };
             }
             if (shops.Length != 0) {
                 if (choice.Length != 0 || names.Length != 0) return new Frame();

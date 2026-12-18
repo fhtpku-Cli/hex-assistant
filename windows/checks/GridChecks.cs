@@ -78,6 +78,104 @@ namespace HexAssistant {
             return missing+wrong;
         }
 
+        static int WithText(OwnedGrid grid, Dictionary<string,int> ids) {
+            var app = new Analysis(grid);
+            string data = AnalysisChecks.Sample("芮尔");
+            Func<string,int> id = n=>ids[GameData.Augments[n].SmallIcon];
+            var same = GameData.Augments.Values.GroupBy(x=>x.SmallIcon).Where(g=>g.Count()>1).SelectMany(g=>g).ToArray();
+            int correct=0, miss=0, wrong=0;
+            foreach (var a in same) {
+                using (var panel=Panel(60,id(a.Name)))
+                using (var canvas=new Bitmap(1200,400))
+                using (var text=RegionReaderChecks.Draw(760,130,24,false,"已选强化1",a.Name)) {
+                    using (var g=Graphics.FromImage(canvas)) {
+                        g.Clear(Color.SlateGray);
+                        g.DrawImageUnscaled(panel,15,200);
+                        g.DrawImageUnscaled(text,360,200);
+                    }
+                    var seen=app.Scan(data,"pair",canvas);
+                    if (seen==null || seen.History==null) { miss++; Console.WriteLine("联读漏识 "+a.Name); }
+                    else if (seen.Count!=1 || !seen.History.Names.SequenceEqual(new[]{a.Name}) || seen.Proof.IsEmpty) wrong++;
+                    else correct++;
+                    using (var other=Panel(60,id("吞噬灵魂")))
+                    using (var g=Graphics.FromImage(canvas)) g.DrawImageUnscaled(other,15,200);
+                    var otherRead = app.Scan(data,"pair",canvas);
+                    if (otherRead!=null) { wrong++; Console.WriteLine("冲突漏拒 {0} 文字={1} 面板={2}",a.Name,otherRead.Proof,otherRead.Panel.Phase); }
+                }
+            }
+            string[] chain={"吞噬灵魂","吵闹鬼","火上浇油","防护面纱","循环往复"};
+            for (int n=1;n<=5;n++) {
+                var wanted=chain.Take(n).ToArray();
+                using (var canvas=new Bitmap(1920,1080))
+                using (var icons=Panel(60,wanted.Select(id).ToArray()))
+                using (var label=RegionReaderChecks.Draw(1450,144,28,false,"已选强化"+n,String.Join("|",wanted))) {
+                    using (var g=Graphics.FromImage(canvas)) {
+                        g.Clear(Color.SlateGray);
+                        g.DrawImageUnscaled(icons,20,880);
+                        g.DrawImageUnscaled(label,320,880);
+                    }
+                    var found=app.Scan(data,"multi",canvas);
+                    if (found==null || found.History==null || !found.History.Names.SequenceEqual(wanted) || found.Proof.IsEmpty) {
+                        miss++; Console.WriteLine("多项名单漏读 "+n);
+                    }
+                    using (var other=Panel(60,id("吞噬灵魂")))
+                    using (var g=Graphics.FromImage(canvas)) g.DrawImageUnscaled(other,20,880);
+                    if (n>1 && app.Scan(data,"multi",canvas)!=null) { wrong++; Console.WriteLine("多项名单冲突漏拒 "+n); }
+                }
+            }
+            Console.WriteLine("图文同帧 共用名称={0} 单项读对={1} 合计漏读={2} 误判或冲突放行={3}",same.Length,correct,miss,wrong);
+            return miss+wrong;
+        }
+
+        static void CheckProof(OwnedGrid grid, Dictionary<string,int> ids) {
+            var app = new Analysis(grid);
+            var json = AnalysisChecks.Sample("芮尔");
+            Func<string,int> id = name => ids[GameData.Augments[name].SmallIcon];
+            int shared=id("吵闹鬼"), pick=id("吞噬灵魂");
+            long time=0;
+            Func<string[],Frame> text = names => new Frame { Phase = Phase.Chosen, Names = names };
+            using (var area=RegionReaderChecks.Draw(640,134,24,false,"已选强化1","吵闹鬼")) {
+                Check(RegionReader.ExactOwned(area,text(new[]{"吵闹鬼"})),"整词笔画验证");
+                Check(!RegionReader.ExactOwned(area,text(new[]{"防护面纱"})),"同组 OCR 误读不能被图标放行");
+            }
+            using (var panel=Panel(60,shared,pick)) {
+                Check(grid.Decode(panel,text(new[]{"吞噬灵魂","吵闹鬼"}))==null,"同数量错位");
+                Check(grid.Decode(panel,text(new[]{"吵闹鬼"}))==null,"文字缺末项");
+                Check(grid.Decode(panel,text(new[]{"吵闹鬼","吞噬灵魂","全能龙魂"}))==null,"文字多一项");
+                Check(grid.Decode(panel,new Frame { Phase = Phase.Cards, Names=new[]{"吵闹鬼","吞噬灵魂"} })==null,"候选不可替代已选");
+            }
+            using (var panel=Panel(60,shared,shared)) {
+                Check(grid.Decode(panel,text(new[]{"吵闹鬼","吵闹鬼"}))==null,"同图同名重复");
+                Check(grid.Decode(panel,text(new[]{"吵闹鬼","防护面纱"})).Names.Length==2,"同图异名各自核验");
+            }
+            Action<string,int,int> step=(name,n,expected)=>{
+                using (var canvas=n>1 ? SeparateChecks.Draw(1920,1080,n,1,"缺名单") : new Bitmap(1920,1080))
+                using (var icons=Panel(60,shared)) {
+                    using (var g=Graphics.FromImage(canvas)) {
+                        if (n<=1) g.Clear(Color.SlateGray);
+                        if (n==1) using (var shop=RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
+                            g.DrawImageUnscaled(shop,600,100);
+                        g.DrawImageUnscaled(icons,30,895);
+                        if (name!=null) using (var label=RegionReaderChecks.Draw(640,134,24,false,"已选强化1",name))
+                            g.DrawImageUnscaled(label,1050,920);
+                    }
+                    var obs=app.Scan(json,"proof",canvas);
+                    Placement layout;
+                    var tips=app.Commit(obs,time+=100,1,out layout).Tips;
+                    Check(tips.Length==expected && layout.Strips.Length==expected,"图文连续 "+time+" 预期="+expected+" 实际="+tips.Length);
+                    if (expected>0) Check(obs.History.Names.Single()==name && !obs.Proof.IsEmpty &&
+                        layout.Strips.All(r=>!r.IntersectsWith(obs.Proof) && !r.IntersectsWith(obs.Owned)),"文字与图标遮挡");
+                }
+            };
+            step("吵闹鬼",1,0); step("防护面纱",1,0); step("防护面纱",1,1);
+            step("吵闹鬼",1,0); step("吵闹鬼",1,0);
+            step("防护面纱",1,0); step("防护面纱",1,1); step(null,1,0);
+            step("防护面纱",1,0); step("防护面纱",1,1); step("防护面纱",0,0);
+            step("防护面纱",3,0); step("防护面纱",3,3);
+            step("防护面纱",4,0); step("防护面纱",4,4); step("吞噬灵魂",4,0);
+            Console.WriteLine("图文连续 {0} 帧，验证冲突、缺证、关店和三四栏切换",time/100);
+        }
+
         internal static int Scaled() {
             var ids = GameData.Augments.Values.Select(v=>v.SmallIcon).Distinct().Select((k,i)=>new { k, id=i+1 }).ToDictionary(r=>r.k,r=>r.id);
             var grid = new OwnedGrid(k=>Tile(k==""?0:ids[k],60,false));
@@ -96,7 +194,7 @@ namespace HexAssistant {
                 }
             }
             Console.WriteLine("图标缩放 571 档 漏读={0} 错认={1} 歧义误报={2}",miss,wrong,invalid);
-            return miss+wrong+invalid+Combined(grid,ids)==0?0:1;
+            return miss+wrong+invalid+Combined(grid,ids)+WithText(grid,ids)==0?0:1;
         }
 
         internal static void Run() {
@@ -104,6 +202,7 @@ namespace HexAssistant {
             var ids = groups.Select((g,i)=>new { g.Key, Id=i+1 }).ToDictionary(r=>r.Key,r=>r.Id);
             Func<string,int> code = name => ids[GameData.Augments[name].SmallIcon];
             var grid = new OwnedGrid(k=>Tile(k=="" ? 0 : ids[k],60,false));
+            CheckProof(grid,ids);
             int unique=0, shared=0;
             foreach (var group in groups) {
                 foreach (int side in new[] { 60,120 }) using (var panel=Panel(side,ids[group.Key])) {
