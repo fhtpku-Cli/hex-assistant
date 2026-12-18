@@ -74,7 +74,8 @@ namespace HexAssistant {
         }
 
         internal Advice Commit(Observation input, long sampledMs, float scale, out Placement placement,
-            string[] verifiedPool = null, Func<Snapshot,string[][]> slotPools = null) {
+            string[] verifiedPool = null, Func<Snapshot,string[][]> slotPools = null,
+            Func<Snapshot,string[]> sharedPool = null) {
             placement = new Placement();
             if (input == null || !(scale > 0 && scale <= 8)) { Interrupt(); return new Advice(); }
             var f = input.Panel;
@@ -91,7 +92,7 @@ namespace HexAssistant {
             if (state.Phase == Phase.Shop) advice = ItemPlan.Shop(state);
             else if (f.SlotRemaining != null || f.Golden != null)
                 advice = OfferPlan.BySlot(state, slotPools == null ? null : slotPools(state));
-            else advice = OfferPlan.Cards(state, verifiedPool);
+            else advice = OfferPlan.Cards(state, sharedPool == null ? verifiedPool : sharedPool(state));
             if (advice.Tips.Length == 0 || advice.Tips.Length != f.Anchors.Length) return new Advice();
             var layout = Layout.Place(new Rectangle(Point.Empty, client), f.Phase, f.Anchors, scale,
                 !String.IsNullOrWhiteSpace(advice.Refresh));

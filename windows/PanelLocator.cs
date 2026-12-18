@@ -5,7 +5,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 
 namespace HexAssistant {
-    // 只处理调用方提供的自绘画布。分离的纯色矩形须有完整边缘，文字按等高行、等宽列居中。
+    // 只处理调用方提供的自绘画布。分离的纯色或渐变矩形须有完整边缘，文字按等高行、等宽列居中。
     // 这里只判断版式，文字含义仍由 RegionReader 对裁剪后的局部图确认。
     public static class PanelLocator {
         [Flags]
@@ -30,6 +30,16 @@ namespace HexAssistant {
             var roles = new List<Role>();
             foreach (var box in Rectangles(pixels, w, h)) {
                 Role role = Classify(pixels, w, box);
+                if (role == Role.None) continue;
+                if (matches.Count == 2) return false;
+                matches.Add(box);
+                roles.Add(role);
+            }
+            foreach (var box in ContrastBoxes(pixels,w,h)) {
+                // 同一条边的内外轮廓合并，避免描边被计为第二组候选。
+                if (matches.Exists(r => Math.Abs(r.Left-box.Left)<=4 && Math.Abs(r.Top-box.Top)<=4 &&
+                    Math.Abs(r.Bottom-box.Bottom)<=4 && Math.Abs(r.Right-box.Right)<=4)) continue;
+                Role role = Classify(pixels,w,box,true);
                 if (role == Role.None) continue;
                 if (matches.Count == 2) return false;
                 matches.Add(box);
@@ -81,6 +91,48 @@ namespace HexAssistant {
                 Math.Abs(((pixel >> 16) & 255) - ((bg >> 16) & 255)) > 32;
         }
 
+        // 梯度背景不要求同色边框。配对两条平行的长边，再核验左右两侧，避免把文字当外框。
+        static IEnumerable<Rectangle> ContrastBoxes(int[] p, int w, int h) {
+            var edges = new List<Rectangle>();
+            int minimum = Math.Max(96, w / 16);
+            for (int y = 1; y < h; y++) {
+                int row = y * w, first = -1, end = 0;
+                for (int x = 0; x <= w; x++) {
+                    if (x < w && Ink(p[row+x], p[row+x-w])) {
+                        if (first < 0) first = x;
+                        end = x + 1;
+                    } else if (first >= 0 && (x - end > 2 || x == w)) {
+                        if (end - first >= minimum) edges.Add(new Rectangle(first,y,end-first,1));
+                        first = -1;
+                    }
+                }
+                if (edges.Count > 128) yield break;
+            }
+            for (int i = 0; i < edges.Count; ++i) {
+                var a = edges[i];
+                if (a.Left == 0 || a.Right == w) continue;
+                for (int j = i+1; j < edges.Count; j++) {
+                    var b = edges[j];
+                    if (b.Top-a.Top < 26 || Math.Abs(a.Left-b.Left)>3 || Math.Abs(a.Right-b.Right)>3) continue;
+                    if (!Vertical(p,w,a.Left,a.Top,b.Top) || !Vertical(p,w,a.Right,a.Top,b.Top)) continue;
+                    yield return Rectangle.FromLTRB(a.Left,a.Top,a.Right,b.Top);
+                }
+            }
+        }
+
+        static bool Vertical(int[] p, int w, int x, int top, int bottom) {
+            int n = 0;
+            for (int k = top*w+x; k < bottom*w+x; k+=w)
+                if (Ink(p[k],p[k-1])) n++;
+            return n >= (bottom-top)*.86;
+        }
+
+        static bool Letter(int[] p, int w, int i, int bg, bool textured) {
+            if (!textured) return Ink(p[i],bg);
+            // 排除底色的缓慢变化。笔画在相邻像素内有明显跳变。
+            return Ink(p[i],p[i-1]) || Ink(p[i],p[i-w]);
+        }
+
         struct Band {
             public int Start, End;
             public int Length { get { return End - Start; } }
@@ -104,13 +156,14 @@ namespace HexAssistant {
             return result;
         }
 
-        static Role Classify(int[] p, int w, Rectangle box) {
+        static Role Classify(int[] p, int w, Rectangle box, bool textured = false) {
+            int padding = textured ? 5 : 0;
             int bg = p[box.Top * w + box.Left];
             var vertical = new bool[box.Height];
-            for (int y = 0; y < box.Height; y++) {
+            for (int y = padding; y < box.Height - padding; y++) {
                 int start = (box.Top + y) * w + box.Left;
-                for (int x = 0; x < box.Width; x++)
-                    if (Ink(p[start + x], bg)) { vertical[y] = true; break; }
+                for (int x = padding; x < box.Width - padding; x++)
+                    if (Letter(p, w, start + x, bg, textured)) { vertical[y] = true; break; }
             }
             var rows = Bands(vertical, box.Height / 50);
             if (rows.Count == 0 || rows.Count > 4) return Role.None;
@@ -120,8 +173,8 @@ namespace HexAssistant {
                 var horizontal = new bool[box.Width];
                 for (int y = band.Start; y < band.End; y++) {
                     int start = (box.Top + y) * w + box.Left;
-                    for (int x = 0; x < box.Width; x++)
-                        horizontal[x] |= Ink(p[start + x], bg);
+                    for (int x = padding; x < box.Width - padding; x++)
+                        horizontal[x] |= Letter(p, w, start + x, bg, textured);
                 }
                 var cells = Bands(horizontal, band.Length / 2);
                 columns[r] = cells.Count;

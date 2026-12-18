@@ -117,12 +117,15 @@ namespace HexAssistant {
             var json = AnalysisChecks.Sample("芮尔");
             var session = "first";
             bool pool = true;
+            int sharedCalls = 0;
             var watch = Stopwatch.StartNew();
             using (var owner = new TestOwner { FormBorderStyle = FormBorderStyle.None, Opacity = 0,
                 StartPosition = FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new Rectangle(-24000,-23000,1440,810) })
             using (var cards = RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|循环往复|坦克引擎",
                 "金色刷新2次|刷新0次|刷新0次",""))
             using (var shop = RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
+            using (var sharedCards = RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|循环往复|坦克引擎",
+                "可刷新|已刷新|可刷新","剩余刷新2次"))
             using (var zero = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
             using (var one = RegionReaderChecks.Draw(640,210,32,false,"已选强化1","火上浇油"))
             using (var badge = RegionReaderChecks.Draw(640,120,32,false,"已选数量1"))
@@ -130,12 +133,13 @@ namespace HexAssistant {
             using (var blank = new Bitmap(720,300)) {
                 Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
                 owner.Show();
-                using (var host = new SessionHost(owner, s => pool ? new[] { new[] { "巨像的勇气" }, null, null } : null, () => now)) {
+                using (var host = new SessionHost(owner, s => pool ? new[] { new[] { "巨像的勇气" }, null, null } : null, () => now,
+                    state => { sharedCalls++; return new[] { "吞噬灵魂" }; })) {
                     Action<Bitmap,Bitmap> submit = (panel, history) => {
                         now += 100;
                         using (var scene = Compose(owner.ClientSize, panel, history)) {
-                            Check(host.Submit(json, session, scene, 1f), "未接收画布");
-                            Check(!host.Submit(json, session, scene, 1f), "忙时积压画面");
+                            Check(host.Submit(json, session, scene, 1f, now-20, now), "未接收画布");
+                            Check(!host.Submit(json, session, scene, 1f, now-20, now), "忙时积压画面");
                         }
                     };
                     int frames = 0;
@@ -150,6 +154,15 @@ namespace HexAssistant {
                     Check(host.Current.Refresh.Contains("巨像的勇气"), "升阶目标");
                     pool = false; step(cards,zero,3);
                     Check(host.Current.Refresh == "", "池撤回");
+                    Check(sharedCalls == 0, "独立槽不能借用共享池");
+                    step(sharedCards,zero,0); step(sharedCards,zero,3);
+                    Check(sharedCalls == 1, "共享次数稳定后才读取合法池");
+                    using (var scene = Compose(owner.ClientSize, cards, zero)) {
+                        now += 300;
+                        Check(!host.Submit(json,session,scene,1f,now-270,now) && !host.Visible, "不同步的背包");
+                        Check(!host.Submit(json,session,scene,1f,now-800,now-800), "过期采样");
+                        Check(!host.Submit(json,session,scene,1f,now,now+1), "未来采样");
+                    }
                     step(shop,one,0); step(shop,one,1);
                     step(shop,badge,1);
                     step(shop,broken,0); step(shop,badge,0); step(shop,badge,0);
@@ -161,8 +174,21 @@ namespace HexAssistant {
                     step(null,badge,0);
                     host.Interrupt();
                     step(shop,one,0); step(shop,one,1);
+                    now += 725; host.Poll();
+                    Check(host.Visible, "有效时间内不能提前消失");
+                    now += 10; host.Poll(); Check(!host.Visible, "响应先过期");
+                    using (var scene = Compose(owner.ClientSize,shop,badge)) {
+                        Check(host.Submit(json,session,scene,1f,now,now), "旧响应到期后可接收新画面");
+                        Drain(host); Check(!host.Visible, "已过期名单不能由数量单独复活");
+                    }
+                    step(shop,one,0); step(shop,one,1);
                     now += 751; host.Poll(); Check(!host.Visible, "输入停更");
                     step(shop,badge,0); step(shop,badge,0);
+                    step(shop,one,0); step(shop,one,1);
+                    using (var old = Compose(owner.ClientSize,cards,zero)) {
+                        Check(!host.Submit(json,"retired",old,1f,now-150,now-130), "旧局采样倒序");
+                    }
+                    step(cards,zero,0); step(cards,zero,0);
                     step(shop,one,0); step(shop,one,1);
                     submit(shop,one); owner.ClientSize = new Size(1500,850);
                     Check(!host.Visible, "缩放未立即隐藏"); Drain(host); Check(!host.Visible, "迟到任务重新绘制");
@@ -175,7 +201,7 @@ namespace HexAssistant {
                     json = AnalysisChecks.Sample("卡莎"); step(cards,zero,0); step(cards,zero,3);
                     submit(cards,zero); session = "third";
                     using (var scene = Compose(owner.ClientSize,cards,zero))
-                        Check(!host.Submit(json,session,scene,1f) && !host.Visible, "换局必须先撤销");
+                        Check(!host.Submit(json,session,scene,1f,now,now) && !host.Visible, "换局必须先撤销");
                     Drain(host); Check(!host.Visible, "跨局串帧");
                     Console.WriteLine("连续画布 {0} 帧，异步处理、缩放撤回、原生贴条验证通过，{1} ms", frames, watch.ElapsedMilliseconds);
                 }

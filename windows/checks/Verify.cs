@@ -80,6 +80,10 @@ namespace HexAssistant {
                 Console.InputEncoding=new System.Text.UTF8Encoding(false);
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
+            if(args.Length==1 && args[0]=="--texture-stress") {
+                TextureChecks.Run();
+                return 0;
+            }
             if(args.Length==1 && args[0]=="--scale-stress") {
                 ScaleChecks.Run();
                 return 0;

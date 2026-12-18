@@ -26,7 +26,7 @@ namespace HexAssistant {
             owner.Disposed += Close;
         }
 
-        bool CanShow() {
+        internal bool CanShow() {
 #if CHECKS
             if (owner is TestOwner && !disposed && !owner.IsDisposed && owner.IsHandleCreated && owner.Visible && owner.Opacity == 0
                 && !owner.Bounds.IntersectsWith(SystemInformation.VirtualScreen)) return true;

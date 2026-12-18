@@ -14,15 +14,18 @@ namespace HexAssistant {
         readonly Timer timer = new Timer { Interval = 25 };
         readonly Func<long> clock;
         readonly Func<Snapshot,string[][]> slots;
+        readonly Func<Snapshot,string[]> shared;
         Task<Analysis.Observation> pending;
-        long sampled, displayed, lastTime = -1;
+        long sampled, displayed, lastTime = -1, lastResponse = -1;
         string session;
         float scale;
-        bool discarded, disposed;
+        bool discarded, disposed, committing;
 
-        internal SessionHost(Form owner, Func<Snapshot,string[][]> pools = null, Func<long> now = null) {
+        internal SessionHost(Form owner, Func<Snapshot,string[][]> pools = null, Func<long> now = null,
+            Func<Snapshot,string[]> sharedPool = null) {
             this.owner = owner;
             slots = pools;
+            shared = sharedPool;
             var watch = Stopwatch.StartNew();
             clock = now ?? (() => watch.ElapsedMilliseconds);
             overlay = new StripOverlay(owner);
@@ -35,7 +38,7 @@ namespace HexAssistant {
             timer.Start();
         }
 
-        internal bool Busy { get { return pending != null; } }
+        internal bool Busy { get { return pending != null || committing; } }
         internal bool Visible { get { return overlay.Visible; } }
         internal Advice Current { get; private set; }
 
@@ -54,22 +57,33 @@ namespace HexAssistant {
             Clear();
         }
 
+        // 两个时间戳共用宿主单调时钟，不能把旧响应当成刚采到的数据。
+        internal long Now { get { return clock(); } }
+
         // 忙时让采样方跳过这一帧，绝不积压图像；换局或丢失数据必须先撤回。
-        internal bool Submit(string response, string key, Bitmap canvas, float dpi) {
+        internal bool Submit(string response, string key, Bitmap canvas, float dpi, long responseMs, long imageMs) {
             if (disposed) return false;
             long now = clock();
             if (String.IsNullOrWhiteSpace(key) || String.IsNullOrEmpty(response) || canvas == null ||
-                canvas.Size != owner.ClientSize || !owner.Visible || owner.WindowState == FormWindowState.Minimized ||
+                canvas.Size != owner.ClientSize || !overlay.CanShow() ||
+                imageMs < 0 || responseMs < 0 || imageMs > now || responseMs > now ||
+                now - Math.Min(imageMs,responseMs) > LifetimeMs || Math.Abs(imageMs - responseMs) > 250 ||
                 !(dpi > 0 && dpi <= 8) || now < 0) { Interrupt(); return false; }
+            // 先检查输入顺序，再允许切局。迟到的旧局不能清空当前已选下限。
+            if (imageMs < lastTime || responseMs < lastResponse || (imageMs == lastTime && !Busy)) {
+                Interrupt(); return false;
+            }
             if (key != session) {
                 Interrupt();
+                if (Busy) return false;
                 analyzer.Reset();
                 session = key;
             }
-            if (scale != dpi || (lastTime >= 0 && now - lastTime > LifetimeMs)) Interrupt();
+            if (scale != dpi || (lastTime >= 0 && now - sampled > LifetimeMs)) Interrupt();
             if (Busy) return false;
-            if (now <= lastTime) { Interrupt(); return false; }
-            lastTime = sampled = now;
+            lastResponse = responseMs;
+            lastTime = imageMs;
+            sampled = Math.Min(responseMs, imageMs);
             scale = dpi;
             discarded = false;
             var copy = (Bitmap)canvas.Clone();
@@ -85,16 +99,22 @@ namespace HexAssistant {
         internal void Poll() {
             if (disposed) return;
             long now = clock();
-            if (Current != null && (!Visible || now < displayed || now - displayed > LifetimeMs)) Clear();
+            if (Current != null && (!Visible || !overlay.CanShow() || now < displayed)) Interrupt();
+            else if (Current != null && now - displayed > LifetimeMs) {
+                // 新样本已按时进入识别时只撤下旧贴条。没有新输入时，停止复用旧名单。
+                if (Busy && now - sampled <= LifetimeMs) Clear();
+                else Interrupt();
+            }
             if (pending == null || !pending.IsCompleted) return;
             var done = pending;
             pending = null;
-            if (discarded || now < sampled || now - sampled > LifetimeMs) { Interrupt(); return; }
+            if (discarded || !overlay.CanShow() || now < sampled || now - sampled > LifetimeMs) { Interrupt(); return; }
             try {
+                committing = true;
                 var input = done.GetAwaiter().GetResult();
                 if (input == null || input.Client != owner.ClientSize) { Interrupt(); return; }
                 Placement placement;
-                var advice = analyzer.Commit(input, sampled, scale, out placement, null, slots);
+                var advice = analyzer.Commit(input, lastTime, scale, out placement, null, slots, shared);
                 if (advice.Tips.Length == 0) { Clear(); return; }
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
                 overlay.Update(owner.RectangleToScreen(owner.ClientRectangle), placement, advice, scale);
@@ -102,6 +122,7 @@ namespace HexAssistant {
                 Current = advice;
                 displayed = sampled;
             } catch (Exception) { Interrupt(); }
+            finally { committing = false; }
         }
 
         public void Dispose() {
