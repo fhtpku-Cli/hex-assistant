@@ -52,7 +52,7 @@ namespace HexAssistant {
                 matches.Add(box);
                 roles.Add(role);
             }
-            foreach (var box in ContrastBoxes(pixels,w,h)) {
+            foreach (var box in ContrastBoxes(pixels,w,h,acceptGrid)) {
                 // 同一条边的内外轮廓合并，避免描边被计为第二组候选。
                 if (matches.Exists(r => Math.Abs(r.Left-box.Left)<=4 && Math.Abs(r.Top-box.Top)<=4 &&
                     Math.Abs(r.Bottom-box.Bottom)<=4 && Math.Abs(r.Right-box.Right)<=4)) continue;
@@ -134,7 +134,7 @@ namespace HexAssistant {
         }
 
         // 梯度背景不要求同色边框。配对两条平行的长边，再核验左右两侧，避免把文字当外框。
-        static IEnumerable<Rectangle> ContrastBoxes(int[] p, int w, int h) {
+        static IEnumerable<Rectangle> ContrastBoxes(int[] p, int w, int h, bool acceptGrid) {
             var edges = new List<Rectangle>();
             int minimum = Math.Max(96, w / 16);
             for (int y = 1; y < h; y++) {
@@ -153,6 +153,11 @@ namespace HexAssistant {
             for (int i = 0; i < edges.Count; ++i) {
                 var a = edges[i];
                 if (a.Left == 0 || a.Right == w) continue;
+                // 已选栏紧贴画布底部时不存在下方像素。限定外框比例、双侧连续性和底部位置，
+                // 只补齐这种已选栏，不把普通悬浮面板或卡框当成贴底栏。
+                var dock=Rectangle.FromLTRB(a.Left,a.Top,a.Right,h);
+                if (acceptGrid && OwnedGrid.Possible(dock) && DockEdge(p,w,a.Left,a.Top,h) &&
+                    DockEdge(p,w,a.Right,a.Top,h)) yield return dock;
                 for (int j = i+1; j < edges.Count; j++) {
                     var b = edges[j];
                     if (b.Top-a.Top < 26 || Math.Abs(a.Left-b.Left)>3 || Math.Abs(a.Right-b.Right)>3) continue;
@@ -160,6 +165,18 @@ namespace HexAssistant {
                     yield return Rectangle.FromLTRB(a.Left,a.Top,a.Right,b.Top);
                 }
             }
+        }
+
+        static bool DockEdge(int[] p, int w, int x, int top, int bottom) {
+            int fade=bottom-(bottom-top)/4;
+            if (!Vertical(p,w,x,top,fade)) return false;
+            // 下四分之一可以渐隐至底色，但不能有大片断边。
+            int distinct=0;
+            for (int y=fade; y<bottom; ++y) {
+                int i=y*w+x;
+                if (p[i]!=p[i-1]) distinct++;
+            }
+            return distinct >= (bottom-fade)*.86;
         }
 
         static bool Vertical(int[] p, int w, int x, int top, int bottom) {

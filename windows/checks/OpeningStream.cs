@@ -65,7 +65,7 @@ namespace HexAssistant {
             Console.WriteLine("同帧就绪和选中：三四栏连续、换栏、少一帧与超时共 8 组");
         }
 
-        internal static int Run(bool pending=false) {
+        internal static int Run(bool pending=false, bool compact=false) {
             Console.InputEncoding=new System.Text.UTF8Encoding(false);
             const string names="火上浇油|循环往复|坦克引擎";
             long now=0, origin=-1, first=-1, shown=-1;
@@ -76,7 +76,7 @@ namespace HexAssistant {
             using (var zero=RegionReaderChecks.Draw(360,100,24,false,"已选强化0"))
             using (var one=RegionReaderChecks.Draw(640,210,32,false,"已选强化1","吞噬灵魂"))
             using (var previous=SessionChecks.Compose(owner.ClientSize,cards,one))
-            using (var opening=pending ? Pending(owner.ClientSize,3) : SessionChecks.Compose(owner.ClientSize,cards,zero)) {
+            using (var opening=compact ? CompactGridChecks.Scene(1280,0,"",3) : pending ? Pending(owner.ClientSize,3) : SessionChecks.Compose(owner.ClientSize,cards,zero)) {
                 Expect(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"只允许离屏验证");
                 owner.Show();
                 using (var host=new SessionHost(owner,null,()=>now,references:pending ? References() : null)) {
@@ -116,7 +116,7 @@ namespace HexAssistant {
                 }
                 owner.Close();
             }
-            Console.Write(pending ? "就绪图案 " : "文字零选 ");
+            Console.Write(compact ? "双列就绪 " : pending ? "就绪图案 " : "文字零选 ");
             Console.WriteLine("加载期无画面={0} 合成选卡帧={1} 接收={2} 首次展示的样本间隔毫秒={3}",
                 loadingCount,frames,accepted,shown<0 ? -1 : shown-first);
             return loadingCount>=2 && accepted==frames && shown>=0 ? 0 : 1;

@@ -14,6 +14,7 @@ namespace HexAssistant {
             internal Frame Panel, History;
             internal string[] IconKeys;
             internal int Pick = -1;
+            internal bool Compact;
             internal Player Player;
             internal Rectangle Owned, Proof;
             internal Rectangle[] Regions, Buttons;
@@ -82,7 +83,8 @@ namespace HexAssistant {
             count = -1;
             string[] keys=null;
             bool available=false;
-            var history = icons ? grid.Decode(owned,text,out keys,out available) : reader.Read(owned, out count);
+            bool compact=false;
+            var history = icons ? grid.Decode(owned,text,out keys,out available,badge,client,out compact) : reader.Read(owned, out count);
             if (icons) {
                 if (keys==null || (history==null && !grid.HasStates)) return null;
                 count=keys.Length;
@@ -103,6 +105,7 @@ namespace HexAssistant {
             }
             return new Observation { Panel = f, History = history, Count = count, Player = player,
                 Origin = offset, Client = client, Owned = badge, IconKeys = keys,
+                Compact = compact,
                 Proof = secondary ? new Rectangle(offset,panel.Size) : Rectangle.Empty };
         }
     }

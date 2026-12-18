@@ -10,7 +10,7 @@ namespace HexAssistant {
         Size lastSize;
         Point lastOrigin;
         Rectangle lastIcons;
-        bool located;
+        bool located, lastCompact;
         float lastScale;
 
         public void Reset() { tracker.Reset(); picks.Clear(); lastSize = Size.Empty; }
@@ -45,9 +45,10 @@ namespace HexAssistant {
             Size client = input.Client;
             var icons = input.IconKeys == null ? Rectangle.Empty : input.Owned;
             if (located != whole || lastSize != client || lastScale != scale || (!whole && lastOrigin != input.Origin) ||
-                (!lastIcons.IsEmpty && !icons.IsEmpty && lastIcons != icons))
+                (!lastIcons.IsEmpty && !icons.IsEmpty && (lastIcons != icons || lastCompact != input.Compact)))
                 Interrupt();
             lastIcons = icons;
+            lastCompact = input.Compact;
             located = whole; lastSize = client; lastScale = scale; lastOrigin = input.Origin;
             Frame history;
             if (!picks.Read(input,sampledMs,out history)) {

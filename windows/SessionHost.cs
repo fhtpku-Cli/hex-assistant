@@ -23,6 +23,7 @@ namespace HexAssistant {
         CardChanges cards, records, markers;
         readonly OwnedGrid grid;
         Rectangle iconPanel;
+        bool compact;
         Frame row;
         string session;
         float scale;
@@ -127,7 +128,7 @@ namespace HexAssistant {
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             bool missing = (regions != null && PanelPresence.Missing(canvas,regions)) ||
                 (buttons != null && PanelPresence.Missing(canvas,buttons)) ||
-                (!iconPanel.IsEmpty && !grid.ClearCorner(canvas,iconPanel));
+                (!iconPanel.IsEmpty && !(compact ? OwnedGrid.ClearMargin(canvas,iconPanel) : grid.ClearCorner(canvas,iconPanel)));
             var next = missing || cards == null ? null : cards.Resample(canvas);
             var history = missing || records == null ? null : records.Resample(canvas);
             var status = missing || markers == null ? null : markers.Resample(canvas);
@@ -208,6 +209,7 @@ namespace HexAssistant {
                 cards = input.Changes;
                 records = input.Records;
                 iconPanel = input.IconKeys == null ? Rectangle.Empty : input.Owned;
+                compact = input.Compact;
                 markers = input.Markers;
                 row = markers == null ? null : input.Panel;
                 var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);

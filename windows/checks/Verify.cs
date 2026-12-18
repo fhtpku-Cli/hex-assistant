@@ -77,6 +77,7 @@ namespace HexAssistant {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             if(args.Length==1 && args[0]=="--spell-stream") return OfferPlanChecks.ReplaySpells();
             if(args.Length==1 && args[0]=="--opening-stream") return OpeningStream.Run();
+            if(args.Length==1 && args[0]=="--compact-stream") return OpeningStream.Run(true,true);
             if(args.Length==1 && args[0]=="--pending-stream") return OpeningStream.Run(true);
             if(args.Length==1 && args[0]=="--sequence-stream") return SessionChecks.SequenceStream();
             if(args.Length==1 && args[0]=="--timeline-stream") return SessionChecks.ReplayTimeline();
@@ -90,6 +91,7 @@ namespace HexAssistant {
                 return ItemPlanChecks.AllFinished();
             }
             if(args.Length==1 && args[0]=="--grid-stress") {
+                CompactGridChecks.Matrix();
                 HistoryBusyChecks.Icons();
                 return GridChecks.Scaled();
             }
@@ -133,6 +135,8 @@ namespace HexAssistant {
             OpeningStream.CheckTransitions();
             PendingSlotChecks.Run();
             CornerChecks.Run();
+            BottomEdgeChecks.Run();
+            CompactGridChecks.Run();
             RefreshBusyChecks.Run();
             HistoryBusyChecks.Run();
             SelectionBusyChecks.Run();

@@ -106,21 +106,46 @@ namespace HexAssistant {
             return index>=0 && matches==cards.Length ? index : -2;
         }
 
-        // 五格模型没有覆盖右下角。该处只允许与外围一致的纯底，或独立匹配的空槽。
+        // 五格模型没有覆盖右下角。该处只允许逐行同色的纯底或平缓纵向渐变，或独立匹配的空槽。
         // 其它图形可能表示漏掉一项，不能靠前五格推断数量，也不能把它擅自算作第六项。
         internal bool ClearCorner(Bitmap image, Rectangle panel) {
             if (!Possible(panel) || !new Rectangle(Point.Empty,image.Size).Contains(panel)) return false;
             float sx=panel.Width/228f, sy=panel.Height/159f;
             var area = Rectangle.FromLTRB(panel.X+(int)(150*sx), panel.Y+(int)(78*sy),
                                           panel.X+(int)(216*sx), panel.Y+(int)(144*sy));
-            if (Uniform(image,area)) return true;
+            if (ClearBackground(image,area)) return true;
             var tile = new RectangleF(panel.X+153*sx,panel.Y+81*sy,60*sx,60*sy);
             var symbol=Match(Read(image,tile),symbols);
             return symbol!=null && symbol.Key=="";
         }
 
+        // 16:9 标准缩放下，公开的四格测量落在面板右侧。只在底部中心锚点、
+        // 外框尺寸与左侧整列留白同时成立时采用。不能将五格模式中缺失的图案视作空格。
+        static bool Compact(Bitmap panel, Rectangle box, Size client) {
+            double scale=client.Height/1200.0;
+            return Math.Abs(client.Width-client.Height*16.0/9)<=1 && box.Bottom==client.Height &&
+                Math.Abs(box.Left-(client.Width*.5-676*scale))<=1 &&
+                Math.Abs(box.Width-228*scale)<=1 && Math.Abs(box.Height-159*scale)<=1 &&
+                ClearMargin(panel,new Rectangle(Point.Empty,panel.Size));
+        }
+
+        internal static bool ClearMargin(Bitmap image, Rectangle panel) {
+            // 对比两行外围底色，连低对比度的额外图案也必须撤回。
+            // 贴底外框的第一行是描边，不属于格位。
+            return ClearBackground(image,new Rectangle(panel.Left,panel.Top+1,
+                (int)(79*panel.Width/228.0),panel.Height-1));
+        }
+
+        // 以窗口宽高直接还原测量中心，避免先取整到设计坐标再缩放时偏移一个像素。
+        static RectangleF CompactCell(int i, Rectangle box, Size client) {
+            int size=(int)Math.Round(client.Height*.05);
+            int x=(int)Math.Round(client.Width*(i%2==0 ? .23595 : .26795)-size*.5)-box.X;
+            int y=(int)Math.Round(client.Height*(i<2 ? .9049 : .9618)-size*.5)-box.Y;
+            return new RectangleF(x,y,size,size);
+        }
+
         // 亮度变化小或透明时，图案采样也会失败。须单独核对每个像素和周围的留白。
-        static bool Uniform(Bitmap image, Rectangle area) {
+        static bool ClearBackground(Bitmap image, Rectangle area) {
             var bits=image.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
             try {
                 int bg=Marshal.ReadInt32(bits.Scan0);
@@ -128,7 +153,12 @@ namespace HexAssistant {
                 var row=new int[area.Width];
                 for (int y=0;y<area.Height;y++) {
                     Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),row,0,row.Length);
-                    for (int i=0;i<row.Length;i++) if (row[i]!=bg) return false;
+                    int current=row[0];
+                    if ((current >> 24)!=-1 || Math.Abs((current&255)-(bg&255))>3 ||
+                        Math.Abs(((current>>8)&255)-((bg>>8)&255))>3 ||
+                        Math.Abs(((current>>16)&255)-((bg>>16)&255))>3) return false;
+                    for (int i=1;i<row.Length;i++) if (row[i]!=current) return false;
+                    bg=current;
                 }
                 return true;
             } finally { image.UnlockBits(bits); }
@@ -145,6 +175,13 @@ namespace HexAssistant {
 
         // 能确认图案组、但不能独立确认名称时只保留键。文字冲突和空槽断开连键也不可用。
         internal Frame Decode(Bitmap panel, Frame text, out string[] keys, out bool pending) {
+            bool compact;
+            return Decode(panel,text,out keys,out pending,Rectangle.Empty,Size.Empty,out compact);
+        }
+
+        internal Frame Decode(Bitmap panel, Frame text, out string[] keys, out bool pending,
+            Rectangle box, Size client, out bool compact) {
+            compact=false;
             keys=null;
             pending=false;
             if (text!=null && (text.Phase!=Phase.Chosen || text.Names==null || text.Names.Length>5)) return null;
@@ -153,9 +190,10 @@ namespace HexAssistant {
             var groups=new List<string>();
             bool ended=false;
             float sx=panel.Width/228f, sy=panel.Height/159f;
-            if (!ClearCorner(panel,new Rectangle(Point.Empty,panel.Size))) return null;
-            for (int i=0; i<5; ++i) {
-                var cell=new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy);
+            compact=!box.IsEmpty && box.Size==panel.Size && Compact(panel,box,client);
+            if (!compact && !ClearCorner(panel,new Rectangle(Point.Empty,panel.Size))) return null;
+            for (int i=0; i<(compact ? 4 : 5); ++i) {
+                var cell=compact ? CompactCell(i,box,client) : new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy);
                 var symbol=Match(Read(panel,cell),symbols);
                 if (symbol==null) return null;
                 if (symbol.Key=="") { ended=true; continue; }
