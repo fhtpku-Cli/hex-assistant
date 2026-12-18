@@ -43,16 +43,34 @@ namespace HexAssistant {
                 r.Width >= 128 && Math.Abs(r.Width - 364.0 * r.Height / 586) <= 4;
         }
 
+        // 已定位卡片附近的灰色渐变可能只有一侧和背景接近。弱边只认连续同向的色差。
+        internal static int ButtonContrast(int a, int b) {
+            int r=((a>>16)&255)-((b>>16)&255), g=((a>>8)&255)-((b>>8)&255), blue=(a&255)-(b&255);
+            int peak=Math.Abs(r)>Math.Abs(g) ? r : g;
+            if (Math.Abs(blue)>Math.Abs(peak)) peak=blue;
+            return Math.Abs(peak)>=18 ? Math.Sign(peak) : 0;
+        }
+
         // 全图长边搜索会略过短按钮。已有完整卡框后只检查预期位置附近的四条边。
-        static int? Edge(int[] p, int start, int step, int across, int length, int slack) {
+        static int? Edge(int[] p, int start, int step, int across, int length, int slack, bool end=false) {
             int? found = null;
+            bool rim=false;
             for (int d=-slack; d<=slack; d++) {
-                int count=0, at=start+d*across;
-                for (int j=0; j<length; j++,at+=step)
+                int count=0, direction=0, at=start+d*across;
+                for (int j=0; j<length; j++,at+=step) {
                     if (Ink(p[at],p[at-across])) count++;
-                if (count < length*.86) continue;
-                if (found.HasValue) return null;
-                found=d;
+                    direction+=ButtonContrast(p[at],p[at-across]);
+                }
+                if (Math.Max(count,Math.Abs(direction)) < length*.86) continue;
+                if (!found.HasValue) { found=d; continue; }
+                // 单像素暗描边产生两条相邻边，须跨过描边仍能看见内外差异。
+                if (rim || d!=found.Value+1) return null;
+                rim=true;
+                int bridge=0;
+                for (int j=0,k=start+d*across; j<length; j++,k+=step)
+                    bridge+=ButtonContrast(p[k],p[k-2*across]);
+                if (Math.Abs(bridge)<length*.86) return null;
+                if (end) found=d;
             }
             return found;
         }
@@ -65,8 +83,8 @@ namespace HexAssistant {
             var t=Edge(p,y*w+x+4,1,w,near.Width-8,3);
             if (!l.HasValue || !t.HasValue) return Rectangle.Empty;
             x+=l.Value; y+=t.Value;
-            var r=Edge(p,(y+4)*w+x+near.Width,w,1,near.Height-8,3);
-            var b=Edge(p,(y+near.Height)*w+x+4,1,w,near.Width-8,3);
+            var r=Edge(p,(y+4)*w+x+near.Width,w,1,near.Height-8,3,true);
+            var b=Edge(p,(y+near.Height)*w+x+4,1,w,near.Width-8,3,true);
             if (!r.HasValue || !b.HasValue) return Rectangle.Empty;
             var box = new Rectangle(x,y,near.Width+r.Value,near.Height+b.Value);
             return IsControl(box,size) ? box : Rectangle.Empty;
@@ -105,6 +123,17 @@ namespace HexAssistant {
                 Math.Abs(r.Width - 78.0 * r.Height / 48) <= 3;
         }
 
+        // 全局找框可能把描边本身当成按钮。若内侧和框外完全相同，只有轮廓。
+        internal static bool HollowButton(Rectangle r, int width, Func<int,int,int> pixel) {
+            if (r.Left < 1 || r.Right >= width) return false;
+            for (int j=1;j<=5;j++) {
+                int y=r.Top+j*r.Height/6;
+                if (pixel(r.Left+3,y)!=pixel(r.Left-1,y) || pixel(r.Right-4,y)!=pixel(r.Right,y))
+                    return false;
+            }
+            return true;
+        }
+
         static bool Detached(int[] pixels, List<Rectangle> shapes, Size canvas, Rectangle history, Rectangle proof,
             out Rectangle[] slots, out Rectangle[] controls) {
             controls = null;
@@ -129,7 +158,7 @@ namespace HexAssistant {
                 accounted += exact.Length;
                 var button = exact.Length==1 ? exact[0] : ControlEdges(pixels,canvas,control);
                 if (button.IsEmpty) button=RoundedControl(pixels,canvas,control);
-                if (button.IsEmpty) return false;
+                if (button.IsEmpty || HollowButton(button,canvas.Width,(x,y)=>pixels[y*canvas.Width+x])) return false;
                 // 按钮两侧可以容纳上移的已选栏。卡片或按钮本体被挡住仍拒绝。
                 if (c.IntersectsWith(history) || button.IntersectsWith(history) ||
                     (!proof.IsEmpty && (c.IntersectsWith(proof) || button.IntersectsWith(proof)))) return false;
@@ -357,6 +386,7 @@ namespace HexAssistant {
             }
             string tier = GameData.Augments[names[0]].Tier;
             return new Frame { Phase = Phase.Cards, Names = names.ToArray(), Anchors = anchors.ToArray(),
+                ButtonTones = controls == null ? null : Array.ConvertAll(controls, r => ButtonTone(canvas,r)),
                 Tier = names.All(n => GameData.Augments[n].Tier == tier) ? tier : "" };
         }
     }

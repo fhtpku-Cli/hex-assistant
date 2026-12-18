@@ -131,6 +131,8 @@ namespace HexAssistant {
             TitleBandChecks.Run();
             ToggleChecks.Run();
             ControlChecks.Run();
+            ButtonToneChecks.Run();
+            ToneSequenceChecks.Run();
             ShopMotionChecks.Run();
             ShopPanelChecks.Run();
             SessionChecks.Run();

@@ -54,6 +54,7 @@ namespace HexAssistant {
                     Phase = f.Phase, Tier = f.Tier ?? "", Remaining = f.Remaining, HasAvailableSlot = f.HasAvailableSlot,
                     Names = (f.Names ?? new string[0]).Select(n => (n ?? "").Trim()).ToArray(),
                     Anchors = f.Anchors == null ? new Rectangle[0] : (Rectangle[])f.Anchors.Clone(),
+                    ButtonTones = f.ButtonTones == null ? null : (RerollTone[])f.ButtonTones.Clone(),
                     Golden = f.Golden == null ? null : (bool[])f.Golden.Clone(),
                     SlotRemaining = f.SlotRemaining == null ? null : (int[])f.SlotRemaining.Clone(),
                     CanReroll = f.CanReroll == null ? null : (bool[])f.CanReroll.Clone()
@@ -203,6 +204,7 @@ namespace HexAssistant {
             else if (last >= 0 && timestampMs - last > (waiting != RandomGrant.None ? 750 : MaxGapMs)) Interrupt();
             if (follow && !following) paused = true;
             following = follow;
+            bool recent = last >= 0 && timestampMs - last <= 750;
             last = timestampMs;
             session = player.Session;
             champion = player.Champion;
@@ -221,6 +223,8 @@ namespace HexAssistant {
             var prior = complete && previous != null && previousCount == count ? previous.Current : null;
             bool stable = prior != null && Same(previous, result);
             previous = complete ? Copy(f, result.Player) : null;
+            // 只在两帧整排一致后逐个核对颜色。悬停和特效不影响卡名及已选的确认。
+            f.ButtonTones = null;
             // 跟踪模式下即使面板静默或变化，连续两次可核实的数量也能防止轮次倒退。
             if (stable || (follow && known && previousCount == count)) minimumCount = count;
             previousCount = known ? count : -1;
@@ -280,6 +284,13 @@ namespace HexAssistant {
             if (f.Phase == Phase.Cards && !f.Names.Intersect(confirmed).Any()) {
                 if (f.Names.Contains("质变：混沌")) chaosRow = (string[])f.Names.Clone();
                 else ClearChaos();
+                if (recent && prior.ButtonTones != null && prior.ButtonTones.Length == f.Names.Length &&
+                    previous.Current.ButtonTones != null && previous.Current.ButtonTones.Length == f.Names.Length) {
+                    var tones = previous.Current.ButtonTones;
+                    f.ButtonTones = new RerollTone[tones.Length];
+                    for (int i = 0; i < tones.Length; i++)
+                        if (tones[i] == prior.ButtonTones[i]) f.ButtonTones[i] = tones[i];
+                }
                 f.Seen = seen.ToArray();
                 result.Ready = true;
             } else if (f.Phase == Phase.Shop) result.Ready = true;

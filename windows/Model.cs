@@ -9,6 +9,7 @@ namespace HexAssistant {
         public Rectangle[] Anchors = new Rectangle[0];
         public string[] Names = new string[0];
         internal bool HasAvailableSlot; // 就绪图案只与同帧整排候选一起解释。
+        internal RerollTone[] ButtonTones; // 独立按钮外观，未确认的栏位保留 Unknown。
         public int Remaining = -1;
         public string Tier = "";
         public bool[] CanReroll; // 无独立可刷新证据时不假定所有槽位均可用。

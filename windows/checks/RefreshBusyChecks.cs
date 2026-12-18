@@ -27,10 +27,10 @@ namespace HexAssistant {
                 Scenario(owner,"空闲分立四选换名",false,four,three + "|急救用具");
                 Scenario(owner,"空闲整块四选换序",false,four,"吞噬灵魂|循环往复|坦克引擎|火上浇油",slots,slots);
                 foreach (bool busy in new[]{true,false}) foreach (int n in new[]{3,4})
-                    foreach (string fault in new[]{"错位","缺按钮"}) Button(owner,n,fault,busy);
+                    foreach (string fault in new[]{"错位","缺按钮","残留描边"}) Button(owner,n,fault,busy);
                 owner.Close();
             }
-            Console.WriteLine("同框刷新：忙时 6 组、空闲 2 组，另有按钮缺失或错位 8 组，撤回及两帧恢复通过");
+            Console.WriteLine("同框刷新：忙时 6 组、空闲 2 组，另有按钮缺失、错位或残留描边 12 组，撤回及两帧恢复通过");
         }
 
         static void Button(TestOwner owner,int n,string fault,bool busy) {
@@ -40,6 +40,14 @@ namespace HexAssistant {
             using (var full=SeparateChecks.Draw(owner.ClientSize.Width,owner.ClientSize.Height,n,1,""))
             using (var lost=SeparateChecks.Draw(full.Width,full.Height,n,1,fault))
             using (var host=new SessionHost(owner,null,()=>now)) {
+                if (fault=="残留描边") {
+                    ToneSequenceChecks.Paint(full,n,1,RerollTone.Cool,1);
+                    int x=960+(3-n)*198-35;
+                    using (var g=Graphics.FromImage(lost)) {
+                        g.FillRectangle(Brushes.SlateGray,x,719,78,48);
+                        g.DrawRectangle(Pens.Black,x,719,77,47);
+                    }
+                }
                 Func<Bitmap,bool> submit = image => {
                     now+=70;
                     return host.SubmitTimed(json,image,1,now,now);

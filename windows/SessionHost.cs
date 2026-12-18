@@ -127,7 +127,7 @@ namespace HexAssistant {
             if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             bool missing = (regions != null && PanelPresence.Missing(canvas,regions)) ||
-                (buttons != null && PanelPresence.Missing(canvas,buttons)) ||
+                (buttons != null && PanelPresence.Missing(canvas,buttons,true)) ||
                 (!iconPanel.IsEmpty && !(compact ? OwnedGrid.ClearMargin(canvas,iconPanel) : grid.ClearCorner(canvas,iconPanel)));
             var next = missing || cards == null ? null : cards.Resample(canvas);
             var history = missing || records == null ? null : records.Resample(canvas);
