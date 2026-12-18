@@ -76,6 +76,10 @@ namespace HexAssistant {
                     f.SlotRemaining != null && f.SlotRemaining.SequenceEqual(new[] { 2, 0, 0 }) &&
                     f.Golden.SequenceEqual(new[] { true, false, false }) && f.CanReroll.SequenceEqual(f.Golden), "首栏升阶与两栏零次");
             }
+            foreach (string partial in new[] { "|循环往复|坦克引擎|吞噬灵魂", options+"|",
+                "火上浇油|循环往复||吞噬灵魂", "火上浇油|未知词|坦克引擎|吞噬灵魂" })
+                using (var b = Draw(1280,380,32,false,"选择强化",partial,"刷新2次|刷新1次|刷新0次|刷新1次"))
+                    Check(reader.Read(b,out count).Phase==Phase.Quiet,"不得从破损四栏选择三张");
             const string mixed = "急救用具|循环往复|终极刷新";
             const string buttons = "刷新2次|金色刷新1次|刷新0次";
             using (var b = Draw(960, 380, 32, false, "选择强化", mixed, buttons, "")) {
@@ -116,7 +120,7 @@ namespace HexAssistant {
                 var placed = Layout.Place(new Rectangle(0,0,960,540), Phase.Cards,small.Anchors,1f);
                 Check(placed.Strips.Length == 3 && placed.Strips.All(r=>r.Top<300), "小区域回映位置");
             }
-            Console.WriteLine("原创局部位图 {0} 张（含初始化）共 {1} ms", 16 + uncertain.Length, timer.ElapsedMilliseconds);
+            Console.WriteLine("原创局部位图 {0} 张（含初始化）共 {1} ms", 20 + uncertain.Length, timer.ElapsedMilliseconds);
         }
     }
 }

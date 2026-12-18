@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 namespace HexAssistant {
     // 只处理调用方提供的自绘画布。分离的纯色或渐变矩形须有完整边缘，文字按等高行、等宽列居中。
     // 这里只判断版式，文字含义仍由 RegionReader 对裁剪后的局部图确认。
-    public static class PanelLocator {
+    public static partial class PanelLocator {
         [Flags]
         enum Role { None = 0, Panel = 1, Owned = 2 }
 
@@ -16,6 +16,12 @@ namespace HexAssistant {
         }
 
         internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly) {
+            Rectangle[] detached;
+            return Locate(canvas, out panel, out owned, allowHistoryOnly, out detached) && detached == null;
+        }
+
+        internal static bool Locate(Bitmap canvas, out Rectangle panel, out Rectangle owned, bool allowHistoryOnly, out Rectangle[] detached) {
+            detached = null;
             panel = owned = Rectangle.Empty;
             if (canvas == null) return false;
             int w = canvas.Width, h = canvas.Height;
@@ -26,9 +32,11 @@ namespace HexAssistant {
                     Marshal.Copy(IntPtr.Add(data.Scan0, data.Stride * y), pixels, y * w, w);
             } finally { canvas.UnlockBits(data); }
 
+            var shapes = new List<Rectangle>();
             var matches = new List<Rectangle>();
             var roles = new List<Role>();
             foreach (var box in Rectangles(pixels, w, h)) {
+                if (Collect(shapes, box, canvas.Size)) continue;
                 Role role = Classify(pixels, w, box);
                 if (role == Role.None) continue;
                 if (matches.Count == 2) return false;
@@ -39,6 +47,7 @@ namespace HexAssistant {
                 // 同一条边的内外轮廓合并，避免描边被计为第二组候选。
                 if (matches.Exists(r => Math.Abs(r.Left-box.Left)<=4 && Math.Abs(r.Top-box.Top)<=4 &&
                     Math.Abs(r.Bottom-box.Bottom)<=4 && Math.Abs(r.Right-box.Right)<=4)) continue;
+                if (Collect(shapes, box, canvas.Size)) continue;
                 Role role = Classify(pixels,w,box,true);
                 if (role == Role.None) continue;
                 if (matches.Count == 2) return false;
@@ -47,10 +56,11 @@ namespace HexAssistant {
             }
             // 选卡结束到开店之间可能只有已选区；完整名单仍由文字识别复核。
             if (allowHistoryOnly && matches.Count == 1 && (roles[0] & Role.Owned) != 0) {
+                if (shapes.Count > 0 && !Detached(shapes, canvas.Size, matches[0], out detached)) return false;
                 owned = matches[0];
                 return true;
             }
-            if (matches.Count != 2 || matches[0].IntersectsWith(matches[1])) return false;
+            if (shapes.Count > 0 || matches.Count != 2 || matches[0].IntersectsWith(matches[1])) return false;
             bool forward = (roles[0] & Role.Panel) != 0 && (roles[1] & Role.Owned) != 0;
             bool reverse = (roles[1] & Role.Panel) != 0 && (roles[0] & Role.Owned) != 0;
             if (forward == reverse) return false;
@@ -187,11 +197,11 @@ namespace HexAssistant {
             }
             if (rows.Count == 1) return Fits(rows, box.Height, 1) ? Role.Owned : Role.None;
             if (rows.Count == 2 && Fits(rows, box.Height, 2)) {
-                // 三项已选与只有标题和三项的候选几何相同，交由配对消歧。
-                return columns[1] == 3 ? Role.Owned | Role.Panel : Role.Owned;
+                // 三或四项已选与只有标题和同样项数的候选几何相同，交由配对消歧。
+                return (columns[1] == 3 || columns[1] == 4) ? Role.Owned | Role.Panel : Role.Owned;
             }
             if (rows.Count == 2 && columns[1] == 2 && Fits(rows, box.Height, 3)) return Role.Panel;
-            if (rows.Count >= 3 && columns[1] == 3 &&
+            if (rows.Count >= 3 && (columns[1] == 3 || columns[1] == 4) &&
                 (Fits(rows, box.Height, rows.Count) || Fits(rows, box.Height, 4))) return Role.Panel;
             return Role.None;
         }

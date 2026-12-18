@@ -41,7 +41,8 @@ namespace HexAssistant {
 
             var frame = s.Current;
             var names = frame.Names;
-            if (names == null || names.Length != 3) return new Advice();
+            // 音乐大师会给四张候选；只接受三或四张，其他数量无法确认面板而隐藏。
+            if (names == null || (names.Length != 3 && names.Length != 4)) return new Advice();
             var excluded = new HashSet<string>();
             foreach (string name in s.Chosen.Concat(names)) {
                 if (String.IsNullOrWhiteSpace(name) || !excluded.Add(name) ||
@@ -51,9 +52,10 @@ namespace HexAssistant {
             if (!scores.All(Valid)) return new Advice();
 
             bool separate = frame.SlotRemaining != null || frame.Golden != null;
-            bool valid = frame.Remaining >= -1 && frame.CanReroll != null && frame.CanReroll.Length == 3
-                && (frame.Golden == null || frame.Golden.Length == 3)
-                && (frame.SlotRemaining == null || (frame.SlotRemaining.Length == 3 && frame.SlotRemaining.All(x => x >= 0)));
+            int count = names.Length;
+            bool valid = frame.Remaining >= -1 && frame.CanReroll != null && frame.CanReroll.Length == count
+                && (frame.Golden == null || frame.Golden.Length == count)
+                && (frame.SlotRemaining == null || (frame.SlotRemaining.Length == count && frame.SlotRemaining.All(x => x >= 0)));
             // 两种计数同时出现时，无法判断是否共用额度。
             if (frame.SlotRemaining != null && frame.Remaining >= 0) valid = false;
             Func<int,int> left = i => frame.SlotRemaining == null ? frame.Remaining : frame.SlotRemaining[i];
@@ -78,7 +80,7 @@ namespace HexAssistant {
             }
             if (!valid) return advice;
             // 逐槽证据只匹配逐槽池。旧接口仅接受已核实的同品质共享池。
-            if (separate ? pools == null || pools.Length != 3
+            if (separate ? pools == null || pools.Length != count
                 : pool == null || !KnownTier(frame.Tier) || names.Any(n => GameData.Augments[n].Tier != frame.Tier))
                 return advice;
             if (frame.Seen == null) return advice;
@@ -156,9 +158,9 @@ namespace HexAssistant {
                 }
                 tips[swap].Label = "可刷新";
                 string action = frame.Golden != null && frame.Golden[swap] ? "升阶" : "刷新";
-                advice.Refresh = "左中右"[swap] + "栏" + action + "找" + target;
-                string count = "，余" + left(swap) + "次";
-                if (advice.Refresh.Length + count.Length <= 26) advice.Refresh += count;
+                advice.Refresh = (count == 3 ? "左中右"[swap].ToString() : "第" + (swap + 1)) + "栏" + action + "找" + target;
+                string rest = "，余" + left(swap) + "次";
+                if (advice.Refresh.Length + rest.Length <= 26) advice.Refresh += rest;
             } else if (complete && considered) {
                 advice.Refresh = !separate && frame.Remaining == 1 ? "留住最后一次刷新" : "暂不刷新";
             }

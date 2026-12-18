@@ -29,11 +29,16 @@ namespace HexAssistant {
         internal Observation Scan(string response, string session, Bitmap canvas) {
             var player = PlayerParser.Parse(response, session, true);
             Rectangle panel, owned;
+            Rectangle[] detached;
             if (canvas == null || player == null || !GameData.Heroes.ContainsKey(player.Champion) ||
-                !PanelLocator.Locate(canvas, out panel, out owned, true)) return null;
+                !PanelLocator.Locate(canvas, out panel, out owned, true, out detached)) return null;
             using (var section = panel.IsEmpty ? null : canvas.Clone(panel, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
             using (var history = canvas.Clone(owned, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
-                return Extract(player, canvas.Size, section, panel.Location, history, owned);
+            {
+                var input = Extract(player, canvas.Size, section, panel.Location, history, owned);
+                if (detached != null) input.Panel = reader.ReadSeparate(canvas, detached);
+                return input;
+            }
         }
 
         Observation Extract(Player player, Size client, Bitmap panel, Point offset, Bitmap owned, Rectangle badge) {
@@ -96,6 +101,12 @@ namespace HexAssistant {
             if (advice.Tips.Length == 0 || advice.Tips.Length != f.Anchors.Length) return new Advice();
             var layout = Layout.Place(new Rectangle(Point.Empty, client), f.Phase, f.Anchors, scale,
                 !String.IsNullOrWhiteSpace(advice.Refresh));
+            // 已选区挤占下方时优先压紧贴条，空间仍不足再由布局器尝试上方。
+            if (whole && f.Phase == Phase.Cards && input.Owned.Top >= f.Anchors.Max(a => a.Bottom) &&
+                (layout.Strips.Any(r => r.IntersectsWith(input.Owned)) || layout.Summary.IntersectsWith(input.Owned))) {
+                var free = new Rectangle(0,0,client.Width,input.Owned.Top);
+                layout = Layout.Place(free,f.Phase,f.Anchors,scale,!String.IsNullOrWhiteSpace(advice.Refresh));
+            }
             if (layout.Strips.Length != advice.Tips.Length || (whole &&
                 (layout.Strips.Any(r => r.IntersectsWith(input.Owned)) || layout.Summary.IntersectsWith(input.Owned)))) return new Advice();
             placement = layout;

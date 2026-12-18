@@ -195,7 +195,7 @@ namespace HexAssistant {
                 return new Frame { Phase = Phase.Shop, Anchors = new[] { Extent(shops.Concat(buttons), image.Size) } };
             }
             // 仅一处字形拆分或误读时，按同排坐标重读该短语一次，仍要求整词精确命中。
-            if (choice.Length == 1 && names.Length == 2) {
+            if (choice.Length == 1 && (names.Length == 2 || names.Length == 3)) {
                 int lineHeight = names.Max(n => n.Box.Height);
                 var missing = labels.Where(l => !names.Contains(l) && l != choice[0] &&
                     Math.Abs(l.Y - names[0].Y) <= lineHeight / 2).ToArray();
@@ -214,7 +214,7 @@ namespace HexAssistant {
                     }
                 }
             }
-            if (choice.Length != 1 || names.Length != 3 || names.Select(n => n.Text).Distinct().Count() != 3) return new Frame();
+            if (choice.Length != 1 || (names.Length != 3 && names.Length != 4) || names.Select(n => n.Text).Distinct().Count() != names.Length) return new Frame();
             return Cards(labels, names.OrderBy(n => n.X).ToArray(), choice[0], image.Size);
         }
 
@@ -233,19 +233,24 @@ namespace HexAssistant {
 
         static Frame Cards(List<Label> labels, Label[] row, Label title, Size size) {
             int height = row.Max(n => n.Box.Height);
-            int gap = Math.Min(row[1].X - row[0].X, row[2].X - row[1].X);
-            if (row.Min(n => n.Box.Top) < title.Box.Bottom || Math.Abs(title.X - row[1].X) > gap / 2 ||
+            int ncols = row.Length;
+            int center = (row[0].X + row[ncols - 1].X) / 2;
+            int gap = Enumerable.Range(1, ncols - 1).Min(i => row[i].X - row[i-1].X);
+            // 缺边列时剩余三列仍等距，须同时校验整张面板的中心和各栏占位。
+            if (Math.Abs(center - size.Width / 2) > gap * .18 ||
+                labels.Any(l => l != title && !row.Contains(l) && Math.Abs(l.Y - row[0].Y) <= height / 2)) return new Frame();
+            if (row.Min(n => n.Box.Top) < title.Box.Bottom || Math.Abs(title.X - center) > gap / 2 ||
                 row.Max(n => n.Y) - row.Min(n => n.Y) > height / 2 || gap < 3 * height ||
-                row[2].X - row[0].X > 2.45 * gap || row.Any(n => n.Box.Width + height > gap)) return new Frame();
+                row[ncols-1].X - row[0].X > (ncols - .55) * gap || row.Any(n => n.Box.Width + height > gap)) return new Frame();
             string tier = GameData.Augments[row[0].Text].Tier;
             if (row.Any(n => GameData.Augments[n.Text].Tier != tier)) tier = "";
             var frame = new Frame { Phase = Phase.Cards, Tier = tier, Names = row.Select(n => n.Text).ToArray(),
-                Anchors = new Rectangle[3] };
+                Anchors = new Rectangle[ncols] };
             // 离线样图只接受两套完整格式。标题、卡名和次数分开，避免把“终极刷新”当成按钮。
             var extras = labels.Where(l => l != title && !row.Contains(l)).ToArray();
             var counters = extras.Where(l => l.Text.StartsWith("剩余刷新") || l.Text.StartsWith("刷新次数")).ToArray();
             var controls = extras.Except(counters).ToArray();
-            var buttons = new Label[3];
+            var buttons = new Label[ncols];
             for (int i = 0; i < row.Length; i++) {
                 Label n = row[i];
                 var column = controls.Where(l => l.Box.Top >= n.Box.Bottom && Math.Abs(l.X - n.X) < gap * .45).ToArray();
@@ -256,7 +261,7 @@ namespace HexAssistant {
             }
             int shared = -1;
             if (counters.Length != 0) {
-                if (counters.Length != 1 || Math.Abs(counters[0].X - row[1].X) >= gap / 2) return frame;
+                if (counters.Length != 1 || Math.Abs(counters[0].X - center) >= gap / 2) return frame;
                 shared = Count(counters[0].Text, "^(?:剩余刷新|刷新次数)[:：]?([0-9])次?$");
                 if (shared < 0) return frame;
             }
@@ -265,7 +270,7 @@ namespace HexAssistant {
                 return frame;
             }
             // 额外碎片可能是拆开的升阶前缀或数字，不能只取能匹配的一段。
-            if (controls.Length != 3 || buttons.Any(b => b == null) ||
+            if (controls.Length != ncols || buttons.Any(b => b == null) ||
                 buttons.Max(b => b.Y) - buttons.Min(b => b.Y) > height / 2) return frame;
             if (buttons.All(b => b.Text == "可刷新" || b.Text == "已刷新" || b.Text == "不可刷新")) {
                 var enabled = buttons.Select(b => b.Text == "可刷新").ToArray();
@@ -275,8 +280,8 @@ namespace HexAssistant {
                 return frame;
             }
             if (counters.Length != 0) return frame;
-            var slots = new int[3];
-            var golden = new bool[3];
+            var slots = new int[ncols];
+            var golden = new bool[ncols];
             for (int i = 0; i < buttons.Length; i++) {
                 slots[i] = Count(buttons[i].Text, "^(?:金色)?刷新([0-9])次$");
                 if (slots[i] < 0) return frame;

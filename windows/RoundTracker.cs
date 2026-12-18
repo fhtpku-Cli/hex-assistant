@@ -80,9 +80,12 @@ namespace HexAssistant {
             if (f.Phase == Phase.Chosen) return f.Names.Length == count;
             if (f.Anchors.Any(r => r.Width <= 0 || r.Height <= 0)) return false;
             if (f.Phase == Phase.Shop) return f.Anchors.Length == 1;
-            return f.Phase == Phase.Cards && f.Names.Length == 3 && f.Remaining >= -1
-                && f.Anchors.Length == 3 && f.Anchors.Distinct().Count() == 3
-                && (f.CanReroll == null || f.CanReroll.Length == 3);
+            int n = f.Names.Length;
+            return f.Phase == Phase.Cards && (n == 3 || n == 4) && f.Remaining >= -1
+                && f.Anchors.Length == n && f.Anchors.Distinct().Count() == n
+                && (f.CanReroll == null || f.CanReroll.Length == n)
+                && (f.Golden == null || f.Golden.Length == n)
+                && (f.SlotRemaining == null || f.SlotRemaining.Length == n);
         }
 
         public Snapshot Step(Frame frame, Player player, int visibleOwnedCount, long timestampMs) {

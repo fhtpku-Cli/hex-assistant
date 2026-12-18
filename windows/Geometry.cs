@@ -4,8 +4,9 @@ using System.Drawing;
 namespace HexAssistant {
     public static class Layout {
         public static Placement Place(Rectangle bounds, Phase phase, Rectangle[] anchors, float scale, bool showRefresh = true) {
-            int count = phase == Phase.Cards ? 3 : phase == Phase.Shop ? 1 : 0;
-            if (count == 0 || anchors == null || anchors.Length != count || !Valid(bounds) ||
+            int count = phase == Phase.Cards ? (anchors == null ? 0 : anchors.Length) : phase == Phase.Shop ? 1 : 0;
+            if (count == 0 || anchors == null || (phase == Phase.Cards && count != 3 && count != 4) ||
+                (phase == Phase.Shop && anchors.Length != 1) || !Valid(bounds) ||
                 !(scale > 0 && scale <= Int32.MaxValue / 1024)) return new Placement();
 
             foreach (Rectangle a in anchors)
@@ -28,12 +29,14 @@ namespace HexAssistant {
         }
 
         static Placement Cards(Rectangle b, Rectangle[] a, float scale, bool showRefresh) {
+            int n = a.Length;
             int top = a[0].Top, bottom = a[0].Bottom, commonTop = top, commonBottom = bottom;
             int gap = Px(6, scale), width = Px(300, scale);
-            int[] centers = new int[3];
+            int[] centers = new int[n];
             // 按相邻卡片中心的中点分栏，贴近窗口边缘时只在本栏内调整。
-            int[] edges = { b.Left, 0, 0, b.Right };
-            for (int i = 0; i < 3; ++i) {
+            int[] edges = new int[n + 1];
+            edges[0] = b.Left; edges[n] = b.Right;
+            for (int i = 0; i < n; ++i) {
                 top = Math.Min(top, a[i].Top);
                 bottom = Math.Max(bottom, a[i].Bottom);
                 commonTop = Math.Max(commonTop, a[i].Top);
@@ -45,7 +48,7 @@ namespace HexAssistant {
                 edges[i] = centers[i-1] + distance / 2;
                 width = Math.Min(width, distance - gap);
             }
-            for (int i = 0; i < 3; ++i)
+            for (int i = 0; i < n; ++i)
                 width = Math.Min(width, edges[i+1] - edges[i] - gap);
             if (commonTop >= commonBottom || width < Px(112, scale)) return new Placement();
 
@@ -63,11 +66,13 @@ namespace HexAssistant {
                 int y = down ? bottom + gap : top - gap - height;
                 int sy = together ? (down ? y + height + gap : y - summarySpace)
                                   : (down ? top - summarySpace : bottom + gap);
-                int sx = Centered(centers[1], summaryWidth, b.Left, b.Right);
-                Placement p = new Placement { Strips = new Rectangle[3],
+                // 三栏沿用中间列中心，四栏取首末列中心的中点，摘要总居中。
+                int mid = n == 3 ? centers[1] : centers[0] + (centers[n-1] - centers[0]) / 2;
+                int sx = Centered(mid, summaryWidth, b.Left, b.Right);
+                Placement p = new Placement { Strips = new Rectangle[n],
                     Summary = showRefresh ? new Rectangle(sx, sy, summaryWidth, summaryHeight) : Rectangle.Empty,
                     Compact = width < Px(216, scale) || height < Px(70, scale) };
-                for (int i = 0; i < 3; ++i) {
+                for (int i = 0; i < n; ++i) {
                     int x = Centered(centers[i], width, edges[i] + gap / 2, edges[i+1] - (gap - gap / 2));
                     p.Strips[i] = new Rectangle(x, y, width, height);
                 }

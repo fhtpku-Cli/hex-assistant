@@ -10,9 +10,9 @@ namespace HexAssistant {
         public string[] Names = new string[0];
         public int Remaining = -1;
         public string Tier = "";
-        public bool[] CanReroll; // 无独立可刷新证据时不假定三个槽位均可用。
-        public int[] SlotRemaining; // 三槽独立计数，不能由总次数均分或补零。
-        public bool[] Golden; // 仅当三槽刷新种类可确认时提供；金色刷新使本槽升阶。
+        public bool[] CanReroll; // 无独立可刷新证据时不假定所有槽位均可用。
+        public int[] SlotRemaining; // 逐槽独立计数，不能由总次数均分或补零。
+        public bool[] Golden; // 仅当各槽刷新种类可确认时提供；金色刷新使本槽升阶。
         public string[] Seen = new string[0];
     }
     public sealed class Player {

@@ -136,7 +136,7 @@ namespace HexAssistant {
 
         static bool Valid(Placement p, Advice a, float scale) {
             if (p == null || a == null || p.Strips == null || a.Tips == null || !(scale > 0) || float.IsInfinity(scale)
-                || (p.Strips.Length != 3 && p.Strips.Length != 1) || p.Strips.Length != a.Tips.Length) return false;
+                || (p.Strips.Length != 3 && p.Strips.Length != 4 && p.Strips.Length != 1) || p.Strips.Length != a.Tips.Length) return false;
             for (int i = 0; i < p.Strips.Length; i++) {
                 Tip t = a.Tips[i];
                 if (p.Strips[i].Width < 20 || p.Strips[i].Height < 12 || t == null || string.IsNullOrWhiteSpace(t.Label)

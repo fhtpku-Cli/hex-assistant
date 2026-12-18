@@ -190,6 +190,64 @@ namespace HexAssistant {
             Check(run().Tips[2].Label == "可刷新", "共享次数加独立升阶");
             f.Remaining = -1;
             Check(run().Refresh == "", "升阶标记不能代替次数");
+            Four(n, silver);
+        }
+
+        // 音乐大师会让候选变成四张。四槽沿用逐槽判断，位置改用栏号。
+        static void Four(string[] n, string silver) {
+            string prism = GameData.Augments.Keys.First(k => GameData.Augments[k].Tier == "棱彩");
+            var f = new Frame { Phase = Phase.Cards, Names = new[] { n[0], n[1], n[2], n[3] }, Tier = "金色",
+                Remaining = 2, Seen = new string[0], CanReroll = new[] { true, true, true, true } };
+            var s = new Snapshot { Phase = Phase.Cards, Ready = true, Current = f, Chosen = new[] { n[5] },
+                Player = new Player { Champion = "芮尔", ExpectedPicks = 1 } };
+            var ratings = new[] { Score(75, 51), Score(62, 55), Score(52, 45), Score(45, 40), Score(90, 50) };
+            Func<Snapshot, string, Rating> rate = (state, name) => {
+                int i = Array.IndexOf(n, name);
+                Check(state == s && i >= 0 && i < ratings.Length, "四槽排除项不应参与评分");
+                return ratings[i];
+            };
+            var a = OfferPlan.Cards(s, new[] { n[4], n[0] }, rate);
+            Check(a.Tips.Length == 4 && a.Tips[3].Label == "可刷新" && a.Refresh == "第4栏刷新找" + n[4] + "，余2次" &&
+                a.Tips.Count(t => t.Highlight) == 1 && a.Tips[0].Highlight, "四槽共享池按第四栏提示");
+            f.CanReroll = new[] { true, true, true };
+            Check(a.Tips.Length == 4 && OfferPlan.Cards(s, new[] { n[4], n[0] }, rate).Refresh == "", "四槽却只有三条可刷证据不找卡");
+            f.CanReroll = new[] { true, true, true, true, true };
+            Check(OfferPlan.Cards(s, new[] { n[4], n[0] }, rate).Refresh == "", "五条位置证据不按四槽处理");
+            f.CanReroll = new[] { true, true, true, true };
+            f.Names = new[] { n[0], n[1], n[2], n[3], n[4] };
+            Check(OfferPlan.Cards(s, new[] { n[4], n[0] }, rate).Tips.Length == 0, "五张候选不套用三槽或四槽");
+            Check(OfferPlan.Cards(s, new[] { n[4], n[0] }, rate).Refresh == "", "五张候选不给刷新建议");
+            f.Names = new[] { n[0], n[1], n[2], n[3], n[4] }.Take(2).ToArray();
+            Check(OfferPlan.Cards(s, new[] { n[4], n[0] }, rate).Tips.Length == 0, "两张候选也不套用");
+            f.Names = new[] { n[0], n[1], n[2], n[3] };
+
+            var g = new Frame { Phase = Phase.Cards, Names = new[] { n[0], silver, n[2], n[3] },
+                CanReroll = new[] { true, true, true, true }, Seen = new[] { n[4] },
+                SlotRemaining = new[] { 0, 2, 1, 1 }, Golden = new[] { false, true, true, true } };
+            var f4 = new Snapshot { Phase = Phase.Cards, Ready = true, Current = g, Chosen = new[] { n[5] },
+                Player = new Player { Champion = "芮尔", ExpectedPicks = 1 } };
+            var pools = new[] { (string[])null, new[] { n[4], n[5], n[0], n[3], n[3] }, new[] { prism }, new[] { prism } };
+            Func<Snapshot, string, Rating> slotRate = (state, name) => {
+                if (name == n[0]) return Score(75, 55);
+                if (name == silver) return Score(60, 40);
+                if (name == n[2]) return Score(45, 40);
+                if (name == n[3]) return Score(45, 40);
+                if (name == prism) return Score(91, 52);
+                throw new Exception("四槽逐槽不应评分 " + name);
+            };
+            a = OfferPlan.BySlot(f4, pools, slotRate);
+            Check(a.Tips.Length == 4 && a.Tips[2].Label == "可刷新" && a.Refresh == "第3栏升阶找" + prism + "，余1次",
+                "四槽逐槽按第三栏升阶提示");
+            Check(OfferPlan.BySlot(f4, new[] { pools[0], pools[1], pools[2] }, slotRate).Refresh == "", "四槽不接受三条逐槽池");
+            g.Golden = new[] { false, true, true };
+            Check(OfferPlan.BySlot(f4, pools, slotRate).Refresh == "", "四槽却只有三条升阶证据不找卡");
+            g.Golden = new[] { false, true, true, true };
+            g.SlotRemaining = new[] { 0, 2, 1 };
+            Check(OfferPlan.BySlot(f4, pools, slotRate).Refresh == "", "四槽却只有三条次数证据不找卡");
+            g.SlotRemaining = new[] { 0, 0, 0, 0 };
+            Check(OfferPlan.BySlot(f4, pools, slotRate).Refresh == "刷新已用完", "四槽次数都为零");
+            g.SlotRemaining = new[] { 0, 2, 1, -1 };
+            Check(OfferPlan.BySlot(f4, pools, slotRate).Refresh == "", "四槽次数非法不找卡");
         }
     }
 }

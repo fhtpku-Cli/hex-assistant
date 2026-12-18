@@ -99,8 +99,8 @@ namespace HexAssistant {
 
         static List<Label> RecoverLabels(Bitmap image) {
             var ink = Ink(image);
-            var boxes = Phrases(ink).Take(9).ToArray();
-            if (boxes.Length == 0 || boxes.Length > 8) return null;
+            var boxes = Phrases(ink).Take(11).ToArray();
+            if (boxes.Length == 0 || boxes.Length > 10) return null;
             int height = boxes.Max(r => r.Height);
             if (height < MinFont - 2 || height > MaxFont + 2) return null;
             var keys = boxes.Select(r => Shape(ink,r)).ToArray();

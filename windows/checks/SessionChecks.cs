@@ -257,6 +257,12 @@ namespace HexAssistant {
                     step(cards,zero,0); step(cards,zero,3);
                     json = "{}"; step(cards,zero,0);
                     json = AnalysisChecks.Sample("卡莎"); step(cards,zero,0); step(cards,zero,3);
+                    using (var four = RegionReaderChecks.Draw(1280,380,32,false,"选择强化",
+                        "火上浇油|循环往复|坦克引擎|吞噬灵魂", "刷新0次|刷新0次|刷新0次|刷新0次", "")) {
+                        step(four,zero,0); step(four,zero,4);
+                        Check(host.Current.Tips[3].Title=="吞噬灵魂" && host.Current.Refresh=="刷新已用完", "第四栏或零次刷新未绘制");
+                        step(cards,zero,0); step(cards,zero,3);
+                    }
                     submit(cards,zero); session = "third";
                     using (var scene = Compose(owner.ClientSize,cards,zero))
                         Check(!host.Submit(json,session,scene,1f,now,now) && !host.Visible, "换局必须先撤销");

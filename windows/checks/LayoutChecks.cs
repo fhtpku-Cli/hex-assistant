@@ -11,7 +11,7 @@ namespace HexAssistant {
             Placement p = Layout.Place(b, phase, a, s);
             string detail = (++count) + " " + phase + " " + b + " scale=" + s;
             Require(p.Strips.Length == expected, detail);
-            if (expected == 3) {
+            if (expected == 3 || expected == 4) {
                 Require(p.Summary.Width > 0 && p.Summary.Height > 0 && b.Contains(p.Summary), detail);
                 foreach (Rectangle anchor in a) Require(!anchor.IntersectsWith(p.Summary), detail);
             } else Require(p.Summary == Rectangle.Empty, detail);
@@ -33,6 +33,14 @@ namespace HexAssistant {
             Rectangle[] cards = new Rectangle[3];
             for (int i = 0; i < 3; ++i)
                 cards[i] = new Rectangle(b.X + b.Width*(15 + 24*i)/100, y, b.Width*22/100, h);
+            return cards;
+        }
+
+        // 四张候选对称铺开：左缘 4% 起每 24%，卡宽 20%，中心 14/38/62/86%。
+        static Rectangle[] Cards4(Rectangle b, int y, int h) {
+            Rectangle[] cards = new Rectangle[4];
+            for (int i = 0; i < 4; ++i)
+                cards[i] = new Rectangle(b.X + b.Width*(4 + 24*i)/100, y, b.Width*20/100, h);
             return cards;
         }
 
@@ -62,6 +70,31 @@ namespace HexAssistant {
                     cards = Cards(b, b.Bottom - h/2, h/2);
                     row = Check(ref count, b, Phase.Cards, cards, s, 3);
                     Require(row.Strips[0].Bottom < cards[0].Top, "卡片触底未上移");
+                }
+            }
+
+            // 四张候选：每张贴条都压在自己卡的中心，摘要居中且完整可见，三栏行为不变。
+            foreach (Size size in sizes)
+            foreach (float s in new[] { 1f, 1.25f, 1.5f, 1.75f, 2f }) {
+                Placement original4 = null;
+                foreach (Point origin in new[] { Point.Empty, new Point(-4017,-211), new Point(1719,97) }) {
+                    Rectangle b = new Rectangle(origin, size);
+                    int w = b.Width, h = b.Height;
+                    Rectangle[] cards = Cards4(b, b.Top + h*16/100, h*41/100);
+                    Placement row = Check(ref count, b, Phase.Cards, cards, s, 4);
+                    Require(row.Strips[0].Top > cards[0].Bottom, "四栏未优先放卡下");
+                    int mid = cards[0].Left + cards[0].Width/2
+                        + ((cards[3].Left + cards[3].Width/2) - (cards[0].Left + cards[0].Width/2)) / 2;
+                    Require(Math.Abs(row.Summary.Left + row.Summary.Width/2 - mid) <= 1, "四栏摘要未居中");
+                    if (original4 == null) original4 = row;
+                    else {
+                        for (int i = 0; i < 4; ++i)
+                            Require(row.Strips[i] == Shift(original4.Strips[i], origin), "四栏移动后贴条漂移");
+                        Require(row.Summary == Shift(original4.Summary, origin), "四栏移动后刷新提示漂移");
+                    }
+                    cards = Cards4(b, b.Bottom - h/2, h/2);
+                    row = Check(ref count, b, Phase.Cards, cards, s, 4);
+                    Require(row.Strips[0].Bottom < cards[0].Top, "四栏卡片触底未上移");
                 }
             }
 
@@ -100,6 +133,16 @@ namespace HexAssistant {
                 Check(ref count, area, Phase.Cards, new[] { ok[0], bad, ok[2] }, 1, 0);
             Check(ref count, area, Phase.Shop, new[] { new Rectangle(1199,0,2,100) }, 1, 0);
             Check(ref count, Rectangle.Empty, Phase.Cards, ok, 1, 0);
+            // 四栏的异常输入同样拒绝；5 个锚点不是四栏也不该硬挤。
+            Rectangle[] ok4 = Cards4(area, 120, 300);
+            Check(ref count, area, Phase.Cards, ok4, 1, 4);
+            Check(ref count, area, Phase.Cards, new[] { ok4[3], ok4[0], ok4[1], ok4[2] }, 1, 0);
+            Check(ref count, area, Phase.Cards,
+                new[] { ok4[0], ok4[1], ok4[2], ok4[3], ok4[3] }, 1, 0);
+            foreach (Rectangle bad in new[] { Rectangle.Empty, ok4[0], new Rectangle(450,500,100,50),
+                new Rectangle(450,100,-10,50), new Rectangle(450,-1,100,200) })
+                Check(ref count, area, Phase.Cards, new[] { ok4[0], ok4[1], bad, ok4[3] }, 1, 0);
+            Check(ref count, area, Phase.Cards, Cards4(area, 0, area.Height), 1, 0);
             return count;
         }
 
