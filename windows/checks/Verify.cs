@@ -113,6 +113,8 @@ namespace HexAssistant {
             ShopMotionChecks.Run();
             ShopPanelChecks.Run();
             SessionChecks.Run();
+            PresenceChecks.Run();
+            BusyChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;
             if (dir!=null) Directory.CreateDirectory(dir);
             Console.WriteLine("layout={0} evidence={1} advice={2}",LayoutChecks.Run(),EvidenceChecks.Run(),AdviceChecks.Run());

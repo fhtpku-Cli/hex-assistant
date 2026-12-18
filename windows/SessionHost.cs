@@ -17,7 +17,9 @@ namespace HexAssistant {
         readonly Func<Snapshot,string[][]> slots;
         readonly Func<Snapshot,string[]> shared;
         Task<Analysis.Observation> pending;
-        long sampled, displayed, lastTime = -1, lastResponse = -1;
+        long sampled, displayed, lastTime = -1, lastResponse = -1, submitted;
+        Player submittedPlayer;
+        Rectangle[] regions;
         string session;
         float scale;
         bool discarded, disposed, committing;
@@ -55,6 +57,7 @@ namespace HexAssistant {
 
         internal void Interrupt() {
             discarded = true;
+            regions = null;
             analyzer.Interrupt();
             Clear();
         }
@@ -62,7 +65,7 @@ namespace HexAssistant {
         // 两个时间戳共用宿主单调时钟，不能把旧响应当成刚采到的数据。
         internal long Now { get { return clock(); } }
 
-        // 忙时让采样方跳过这一帧，绝不积压图像；换局或丢失数据必须先撤回。
+        // 忙时仍检查撤回条件和加载证据，返回 false 表示未接收图像，不积压。
         internal bool Submit(string response, string key, Bitmap canvas, float dpi, long responseMs, long imageMs) {
             return SubmitCore(response,key,canvas,dpi,responseMs,imageMs,false);
         }
@@ -83,30 +86,34 @@ namespace HexAssistant {
             if (imageMs < lastTime || responseMs < lastResponse || (imageMs == lastTime && !Busy)) {
                 Interrupt(); return false;
             }
-            Player parsed = null;
-            if (timed) {
-                if (Busy) return false;
-                parsed = sequence.Read(response,responseMs);
-                if (parsed == null) { Interrupt(); return false; }
-                key = parsed.Session;
-            }
+            lastTime = imageMs;
+            lastResponse = responseMs;
+            Player parsed = timed ? sequence.Read(response,responseMs) : PlayerParser.Parse(response,key,true);
+            if (parsed == null) { Interrupt(); return false; }
+            key = parsed.Session;
             if (key != session) {
                 Interrupt();
                 if (Busy) return false;
                 analyzer.Reset();
                 session = key;
             }
-            if (scale != dpi || (lastTime >= 0 && now - sampled > LifetimeMs)) Interrupt();
+            if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
+            // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
+            bool missing = regions != null && PanelPresence.Missing(canvas,regions);
+            if (missing || !RoundTracker.SameBuild(parsed,submittedPlayer)) {
+                if (Busy) Interrupt();
+                else { Clear(); if (missing) regions = null; }
+            }
             if (Busy) return false;
-            lastResponse = responseMs;
-            lastTime = imageMs;
+            submittedPlayer = parsed;
+            submitted = imageMs;
             sampled = Math.Min(responseMs, imageMs);
             scale = dpi;
             discarded = false;
             var copy = (Bitmap)canvas.Clone();
             pending = Task.Run(() => {
                 using (copy) {
-                    try { return timed ? analyzer.Scan(parsed, copy) : analyzer.Scan(response, key, copy); }
+                    try { return analyzer.Scan(parsed, copy); }
                     catch (Exception) { return null; }
                 }
             });
@@ -131,7 +138,8 @@ namespace HexAssistant {
                 var input = done.GetAwaiter().GetResult();
                 if (input == null || input.Client != owner.ClientSize) { Interrupt(); return; }
                 Placement placement;
-                var advice = analyzer.Commit(input, lastTime, scale, out placement, null, slots, shared);
+                regions = input.Regions;
+                var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);
                 if (advice.Tips.Length == 0) { Clear(); return; }
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
                 overlay.Update(owner.RectangleToScreen(owner.ClientRectangle), placement, advice, scale);

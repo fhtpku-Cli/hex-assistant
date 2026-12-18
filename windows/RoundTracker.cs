@@ -74,11 +74,16 @@ namespace HexAssistant {
                 && x.Names.SequenceEqual(y.Names) && x.Anchors.SequenceEqual(y.Anchors)
                 && EqualSlots(x.CanReroll, y.CanReroll) && EqualSlots(x.Golden, y.Golden)
                 && EqualSlots(x.SlotRemaining, y.SlotRemaining)
-                && EqualSlots(a.Player.AbilityRanks,b.Player.AbilityRanks)
-                && a.Player.HighHealth == b.Player.HighHealth && a.Player.HighPower == b.Player.HighPower
-                && a.Player.HighHaste == b.Player.HighHaste && a.Player.HasFlash == b.Player.HasFlash
-                && a.Player.HasSnowball == b.Player.HasSnowball && a.Player.Level == b.Player.Level && a.Player.ExpectedPicks == b.Player.ExpectedPicks
-                && a.Player.Items.SequenceEqual(b.Player.Items);
+                && SameBuild(a.Player,b.Player);
+        }
+
+        // 仅比较会改变建议的本人信息。金币自然增长时只关心是否刚好可以买泪。
+        internal static bool SameBuild(Player a, Player b) {
+            return a != null && b != null && a.Session == b.Session && a.Champion == b.Champion
+                && EqualSlots(a.AbilityRanks,b.AbilityRanks) && a.HighHealth == b.HighHealth && a.HighPower == b.HighPower
+                && a.HighHaste == b.HighHaste && a.HasFlash == b.HasFlash && a.HasSnowball == b.HasSnowball
+                && a.Level == b.Level && a.ExpectedPicks == b.ExpectedPicks && EqualSlots(a.Items,b.Items)
+                && ItemPlan.EarlyTear(a) == ItemPlan.EarlyTear(b);
         }
 
         private static bool Complete(Frame f, int count) {

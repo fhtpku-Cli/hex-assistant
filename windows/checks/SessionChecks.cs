@@ -10,7 +10,7 @@ namespace HexAssistant {
             if (!ok) throw new InvalidOperationException("连续画布：" + msg);
         }
 
-        static Bitmap Compose(Size client, Bitmap panel, Bitmap owned) {
+        internal static Bitmap Compose(Size client, Bitmap panel, Bitmap owned) {
             var canvas = new Bitmap(client.Width, client.Height);
             using (var g = Graphics.FromImage(canvas)) {
                 g.Clear(Color.SlateGray);
@@ -20,7 +20,7 @@ namespace HexAssistant {
             return canvas;
         }
 
-        static void Drain(SessionHost host) {
+        internal static void Drain(SessionHost host) {
             var timeout = Stopwatch.StartNew();
             while (host.Busy && timeout.ElapsedMilliseconds < 5000) {
                 Application.DoEvents();
@@ -145,7 +145,8 @@ namespace HexAssistant {
                         previous = p; total++;
                         host.Poll();
                         Check(!gap || !host.Visible, "断流未隐藏");
-                        Check(host.Submit(json,"timeline",scene,1f,now,now), "未接受历史帧");
+                        Check(host.SubmitTimed(json,scene,1f,now,now), "未接受历史帧");
+                        Check(!reset || !host.Visible, "整帧识别结束前仍保留已失效出装，序号 " + total);
                         Drain(host);
                         p.ExpectedPicks = 1;
                         var direct = ItemPlan.Shop(new Snapshot { Ready = true, Player = p, Phase = Phase.Shop,
@@ -188,10 +189,10 @@ namespace HexAssistant {
             return sessions>0 ? 0 : 1;
         }
 
-        static string TimedSample(double seconds, int level) {
+        internal static string TimedSample(double seconds, int level, int gold = 500) {
             return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {
                 gameData = new { gameMode = "KIWI", gameTime = seconds }, events = new { Events = new object[0] },
-                activePlayer = new { riotId = "测试#1", currentGold = 500 },
+                activePlayer = new { riotId = "测试#1", currentGold = gold },
                 allPlayers = new[] { new { riotId = "测试#1", championName = "芮尔", level, items = new object[0] } }
             });
         }
@@ -313,7 +314,11 @@ namespace HexAssistant {
                     step(cards,zero,0); step(cards,zero,3);
                     submit(shop,one); now += 900; Drain(host); Check(!host.Visible, "过期帧未失效");
                     step(cards,zero,0); step(cards,zero,3);
-                    json = "{}"; step(cards,zero,0);
+                    using (var invalid = Compose(owner.ClientSize,cards,zero)) {
+                        now += 100;
+                        Check(!host.Submit("{}",session,invalid,1f,now,now) && !host.Visible, "响应无效时立即撤回");
+                    }
+                    frames++;
                     json = AnalysisChecks.Sample("卡莎"); step(cards,zero,0); step(cards,zero,3);
                     using (var four = RegionReaderChecks.Draw(1280,380,32,false,"选择强化",
                         "火上浇油|循环往复|坦克引擎|吞噬灵魂", "刷新0次|刷新0次|刷新0次|刷新0次", "")) {

@@ -16,6 +16,7 @@ namespace HexAssistant {
             internal int Pick = -1;
             internal Player Player;
             internal Rectangle Owned, Proof;
+            internal Rectangle[] Regions;
             internal int Count;
             internal Point Origin;
             internal Size Client;
@@ -41,7 +42,10 @@ namespace HexAssistant {
                     if (text.Phase != Phase.Chosen || visible != text.Names.Length || !RegionReader.ExactOwned(area,text)) return null;
                 }
                 var input = Extract(player, canvas.Size, section, panel.Location, history, owned, text);
-                if (input != null && !proof.IsEmpty) input.Proof = proof;
+                if (input != null) {
+                    if (!proof.IsEmpty) input.Proof = proof;
+                    input.Regions = detached ?? (panel.IsEmpty || input.Panel.Phase == Phase.Quiet ? null : new[] { panel });
+                }
                 if (input != null && detached != null) {
                     input.Panel = reader.ReadSeparate(canvas, detached);
                     if (input.IconKeys!=null && grid.HasStates) {

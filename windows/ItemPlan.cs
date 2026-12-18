@@ -5,6 +5,16 @@ using System.Linq;
 namespace HexAssistant {
     // 只给下一个目标。没有即时合成价格或对手数据，不声称现在能买或针对某个对手。
     public static class ItemPlan {
+        static bool EarlyAD(string alias) { return alias == "Ezreal" || alias == "Jayce" || alias == "Smolder"; }
+        static bool EarlyAP(string alias) { return alias == "Ryze" || alias == "Anivia" || alias == "Cassiopeia" || alias == "Kassadin"; }
+
+        internal static bool EarlyTear(Player p) {
+            HeroInfo hero;
+            return p.Level <= 6 && p.Gold >= 400 && p.Items != null && p.Items.Length < 6 &&
+                !String.IsNullOrEmpty(p.Champion) && GameData.Heroes.TryGetValue(p.Champion, out hero) &&
+                (EarlyAD(hero.Alias) || EarlyAP(hero.Alias));
+        }
+
         public static Advice Shop(Snapshot s) {
             if (s == null || !s.Ready || s.Phase != Phase.Shop || s.Current == null ||
                 s.Current.Phase != Phase.Shop || s.Current.Anchors == null || s.Current.Anchors.Length != 1 ||
@@ -102,8 +112,8 @@ namespace HexAssistant {
 
             public Advice Choose() {
                 string role = hero.Roles[0];
-                bool tearAD = Is("Ezreal", "Jayce", "Smolder");
-                bool tearAP = Is("Ryze", "Anivia", "Cassiopeia", "Kassadin");
+                bool tearAD = EarlyAD(hero.Alias);
+                bool tearAP = EarlyAP(hero.Alias);
                 bool convertsMana = Pick("没法力，没问题");
                 bool magic = convertsMana || Pick("物理转魔法") || Has(3802, 6655, 3003, 3040, 4645, 3089, 3135) ||
                              (p.HighPower && !Pick("魔法转物理"));
@@ -146,7 +156,7 @@ namespace HexAssistant {
                 else if (role == "support") Support();
 
                 // 首轮叠泪只限明确依赖法力的路线。400 金是本地资料中的泪价格。
-                if ((tearAD || tearAP) && p.Level <= 6 && p.Gold >= 400 && p.Items.Length < 6 &&
+                if (EarlyTear(p) &&
                     !Has(3070) && !Has(Exclusive[0]) && !p.Items.Any(id => GameData.Items[id].Finished) &&
                     !Pick("物理转魔法", "魔法转物理", "没法力，没问题")) {
                     ItemInfo tear, target;
