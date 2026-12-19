@@ -73,9 +73,19 @@ namespace HexAssistant {
             }
         }
 
+        // 共用次数也可能带冒号，或省略末尾的“次”。
+        static IEnumerable<string> CounterVariants() {
+            foreach (string prefix in new[]{"剩余刷新","刷新次数"})
+            foreach (string separator in new[]{"",":","："})
+            for (int i=0;i<=9;i++) {
+                yield return prefix+separator+i;
+                if (separator.Length!=0) yield return prefix+separator+i+"次";
+            }
+        }
+
         static Dictionary<string,string> RenderWords(int px, bool centered = false, ISet<string> selected = null) {
             var map = new Dictionary<string,string>();
-            var words = (centered ? Vocabulary() : Vocabulary().Concat(new[]{"刷新","金色刷新","次"})).Distinct().ToArray();
+            var words = (centered ? Vocabulary().Concat(CounterVariants()) : Vocabulary().Concat(new[]{"刷新","金色刷新","次"})).Distinct().ToArray();
             using (var font = new Font("Microsoft YaHei", px, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var sheet = new Bitmap((words.Max(t => t.Length) + 2) * px, 2 * px))
             using (var format = new StringFormat { Alignment=StringAlignment.Center })
@@ -112,6 +122,59 @@ namespace HexAssistant {
             if (!new[]{"已选强化","已选海克斯","已获得强化","已获得海克斯"}.Any(s=>labels[0].Text==s+n)) return false;
             return labels.Skip(1).All(x=>x.Box.Top>=labels[0].Box.Bottom) &&
                 labels.Skip(1).OrderBy(x=>x.X).Select(x=>x.Text).SequenceEqual(text.Names);
+        }
+
+        static bool MatchShared(bool[,] ink,Rectangle[] boxes,TitleLookup font,Frame frame) {
+            int n=frame.Names.Length;
+            string word;
+            if (!font.TryGetValue(Shape(ink,boxes.Last()),out word) || word==null ||
+                Count(word,SharedCounter)!=frame.Remaining) return false;
+            if (frame.CanReroll==null) return boxes.Length==n+2;
+            if (boxes.Length!=2*n+2) return false;
+            for (int i=0;i<n;i++) {
+                if (!font.TryGetValue(Shape(ink,boxes[n+1+i]),out word)) return false;
+                if (frame.CanReroll[i] ? word!="可刷新" : word!="不可刷新" && word!="已刷新") return false;
+            }
+            return true;
+        }
+
+        // 原图标题能确定为居中整词时，用同一字号复核次数，防止重复两帧都把残缺数字读成另一个数。
+        static Frame CheckDigits(Bitmap image, Frame frame) {
+            if (frame.Phase!=Phase.Cards || (frame.Remaining<0 && frame.SlotRemaining==null)) return frame;
+            var ink=Ink(image);
+            var boxes=Phrases(ink,true).Take(12).ToArray();
+            if (boxes.Length==0) return frame;
+            var title=boxes[0];
+            if (title.Height<MinFont-2 || title.Height>MaxTitleFont+2) return frame;
+            string key=Shape(ink,title);
+            int n=frame.Names.Length;
+            for (int px=Math.Max(MinFont,title.Height-2);px<=Math.Min(MaxTitleFont,title.Height+2);px++) {
+                var font=CenteredFonts[px-MinFont].Value;
+                string word;
+                if (!font.TryGetValue(key,out word) || (word!="选择强化" && word!="选择海克斯")) continue;
+                // 只复核已有读数，不从断开的碎片恢复数字，也不猜缺字栏。
+                if (frame.SlotRemaining==null) {
+                    if (MatchShared(ink,boxes,font,frame)) return frame;
+                } else {
+                    var controls=boxes.Skip(1+n).ToArray();
+                    bool ok=true;
+                    for (int i=0;i<n;i++) {
+                        if (frame.SlotRemaining[i]<0) continue;
+                        var parts=controls.Where(r=>(r.X+r.Width/2)*n/image.Width==i).ToArray();
+                        string label=(frame.Golden[i]?"金色":"")+"刷新"+frame.SlotRemaining[i]+"次";
+                        if (parts.Length!=1 || !font.TryGetValue(Shape(ink,parts[0]),out word) || word!=label) {
+                            ok=false; break;
+                        }
+                    }
+                    if (ok) return frame;
+                }
+                frame.Remaining=-1;
+                frame.CanReroll=null;
+                frame.SlotRemaining=null;
+                frame.Golden=null;
+                break;
+            }
+            return frame;
         }
 
         // 全角标点可能把词分段。放宽分词间隙后仍要用同一字号核对整张图的所有字形。

@@ -127,71 +127,76 @@ namespace HexAssistant {
         }
 
         public Frame Read(Bitmap image, out int visibleOwnedCount) {
-            visibleOwnedCount = -1;
             try {
-                if (engine == null || image == null || image.Width > 4096 || image.Height > 4096) return new Frame();
-                int width = image.Width, height = image.Height;
-                // 宽高比只能用于初筛。同样外形的已选或候选面板仍要按原规则阅读。
-                if (PanelLocator.ShopShape(image.Size)) {
-                    var shop = ReadShop(image);
-                    if (shop.Phase == Phase.Shop) return shop;
-                }
-                // 同一帧最多重采样两次。大图先缩到系统识别器常见的字号范围。
-                var raw = Parse(image, out visibleOwnedCount);
-                if (width < 100 || height < 26) return raw;
-                bool large = width > 900 || height > 480;
-                for (int pass = 0; pass < 2; pass++) {
-                    if (raw.Phase != Phase.Quiet && !NeedsControls(raw)) break;
-                    double scale = large ? (pass == 0 ? .75 : .5)
-                        : pass == 0 ? 2.0 : Math.Min(4.0, Math.Min(1080.0/width,540.0/height));
-                    int w = (int)Math.Round(width*scale), h = (int)Math.Round(height*scale);
-                    using (var copy = new Bitmap(w,h)) {
-                        using (var g = Graphics.FromImage(copy)) {
-                            g.InterpolationMode = pass == 0 ? System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic
-                                : System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-                            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                            g.DrawImage(image,new Rectangle(0,0,w,h),0,0,width,height,GraphicsUnit.Pixel);
-                        }
-                        int count;
-                        var next = Parse(copy, out count);
-                        if (next.Phase == Phase.Quiet) continue;
-                        if (raw.Phase == Phase.Cards) {
-                            if (next.Phase != Phase.Cards || !next.Names.SequenceEqual(raw.Names)) return new Frame();
-                            if (!BetterControls(raw,next)) continue;
-                            next.Anchors = raw.Anchors;
-                        } else for (int i=0; i<next.Anchors.Length; i++) {
-                            var a = next.Anchors[i];
-                            // 使用一致的水平取整，防止相邻两列还原后产生 1px 交叠。
-                            next.Anchors[i] = Rectangle.FromLTRB((a.Left*width+w/2)/w, a.Top*height/h,
-                                (a.Right*width+w/2)/w, (a.Bottom*height+h-1)/h);
-                        }
-                        visibleOwnedCount = count;
-                        raw = next;
-                    }
-                }
-                // 横向四、五项已选区可能较宽，字高仍符合整词补读范围。
-                bool compact = !large || (width<=1800 && height<=240) || (width<=1200 && height<=360 && NeedsControls(raw));
-                bool centered = width<=1800 && height<=540;
-                if ((compact || centered) && (raw.Phase == Phase.Quiet || NeedsControls(raw))) {
-                    var labels = compact ? RecoverLabels(image) : null;
-                    if (labels==null && centered) labels=CenteredLabels(image);
-                    if (labels==null && compact) labels=ScaledLabels(image);
-                    if (labels != null) {
-                        int count;
-                        var recovered = Parse(image, labels, out count);
-                        if (raw.Phase == Phase.Quiet) { visibleOwnedCount = count; return recovered; }
-                        if (recovered.Phase != Phase.Quiet && (recovered.Phase != Phase.Cards ||
-                            !recovered.Names.SequenceEqual(raw.Names))) return new Frame();
-                        if (BetterControls(raw,recovered))
-                            return recovered;
-                    }
-                }
-                return raw;
+                return CheckDigits(image,ReadPanel(image,out visibleOwnedCount));
             } catch (Exception) {
                 // 无语言包、图像无效或系统 OCR 不可用时，不保留上次结果。
                 visibleOwnedCount = -1;
                 return new Frame();
             }
+        }
+
+        Frame ReadPanel(Bitmap image, out int visibleOwnedCount) {
+            visibleOwnedCount = -1;
+            if (engine == null || image == null || image.Width > 4096 || image.Height > 4096) return new Frame();
+            int width = image.Width, height = image.Height;
+            // 宽高比只能用于初筛。同样外形的已选或候选面板仍要按原规则阅读。
+            if (PanelLocator.ShopShape(image.Size)) {
+                var shop = ReadShop(image);
+                if (shop.Phase == Phase.Shop) return shop;
+            }
+            // 同一帧最多重采样两次。大图先缩到系统识别器常见的字号范围。
+            var raw = Parse(image, out visibleOwnedCount);
+            if (width < 100 || height < 26) return raw;
+            bool large = width > 900 || height > 480;
+            for (int pass = 0; pass < 2; pass++) {
+                if (raw.Phase != Phase.Quiet && !NeedsControls(raw)) break;
+                double scale = large ? (pass == 0 ? .75 : .5)
+                    : pass == 0 ? 2.0 : Math.Min(4.0, Math.Min(1080.0/width,540.0/height));
+                int w = (int)Math.Round(width*scale), h = (int)Math.Round(height*scale);
+                using (var copy = new Bitmap(w,h)) {
+                    using (var g = Graphics.FromImage(copy)) {
+                        g.InterpolationMode = pass == 0 ? System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic
+                            : System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                        g.DrawImage(image,new Rectangle(0,0,w,h),0,0,width,height,GraphicsUnit.Pixel);
+                    }
+                    int count;
+                    var next = Parse(copy, out count);
+                    if (next.Phase == Phase.Quiet) continue;
+                    if (raw.Phase == Phase.Cards) {
+                        if (next.Phase != Phase.Cards || !next.Names.SequenceEqual(raw.Names)) return new Frame();
+                        if (!BetterControls(raw,next)) continue;
+                        next.Anchors = raw.Anchors;
+                    } else for (int i=0; i<next.Anchors.Length; i++) {
+                        var a = next.Anchors[i];
+                        // 使用一致的水平取整，防止相邻两列还原后产生 1px 交叠。
+                        next.Anchors[i] = Rectangle.FromLTRB((a.Left*width+w/2)/w, a.Top*height/h,
+                            (a.Right*width+w/2)/w, (a.Bottom*height+h-1)/h);
+                    }
+                    visibleOwnedCount = count;
+                    raw = next;
+                }
+            }
+            // 横向四、五项已选区可能较宽，字高仍符合整词补读范围。
+            bool compact = !large || (width<=1800 && height<=240) || (width<=1200 && height<=360 && NeedsControls(raw));
+            // 四栏每栏最多十个字宽，四行最多十二个字高。
+            bool centered = width<=40*MaxTitleFont && height<=12*MaxTitleFont;
+            if ((compact || centered) && (raw.Phase == Phase.Quiet || NeedsControls(raw))) {
+                var labels = compact ? RecoverLabels(image) : null;
+                if (labels==null && centered) labels=CenteredLabels(image);
+                if (labels==null && compact) labels=ScaledLabels(image);
+                if (labels != null) {
+                    int count;
+                    var recovered = Parse(image, labels, out count);
+                    if (raw.Phase == Phase.Quiet) { visibleOwnedCount = count; return recovered; }
+                    if (recovered.Phase != Phase.Quiet && (recovered.Phase != Phase.Cards ||
+                        !recovered.Names.SequenceEqual(raw.Names))) return new Frame();
+                    if (BetterControls(raw,recovered))
+                        return recovered;
+                }
+            }
+            return raw;
         }
 
         Frame Parse(Bitmap image, out int visibleOwnedCount) {
@@ -251,6 +256,8 @@ namespace HexAssistant {
             return Cards(labels, names.OrderBy(n => n.X).ToArray(), choice[0], image.Size);
         }
 
+        const string SharedCounter = "^(?:剩余刷新|刷新次数)[:：]?([0-9])次?$";
+
         static int Count(string value, string pattern) {
             Match m = Regex.Match(value, pattern);
             return m.Success ? m.Groups[1].Value[0] - '0' : -1;
@@ -299,7 +306,7 @@ namespace HexAssistant {
                 // 共用计数必须居中且位于整排卡名和所有按钮下方，避免把别处的次数归到这一排。
                 if (counters.Length != 1 || Math.Abs(counters[0].X - center) > Math.Max(2,height*.5) ||
                     counters[0].Box.Top < row.Concat(controls).Max(l => l.Box.Bottom)) return frame;
-                shared = Count(counters[0].Text, "^(?:剩余刷新|刷新次数)[:：]?([0-9])次?$");
+                shared = Count(counters[0].Text, SharedCounter);
                 if (shared < 0) return frame;
             }
             if (controls.Length == 0) {

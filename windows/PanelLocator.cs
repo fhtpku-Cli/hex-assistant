@@ -151,10 +151,10 @@ namespace HexAssistant {
             }
         }
 
-        internal static bool Ink(int pixel, int bg) {
-            return Math.Abs((pixel & 255) - (bg & 255)) > 32 ||
-                Math.Abs(((pixel >> 8) & 255) - ((bg >> 8) & 255)) > 32 ||
-                Math.Abs(((pixel >> 16) & 255) - ((bg >> 16) & 255)) > 32;
+        internal static bool Ink(int pixel, int bg, int threshold = 32) {
+            return Math.Abs((pixel & 255) - (bg & 255)) > threshold ||
+                Math.Abs(((pixel >> 8) & 255) - ((bg >> 8) & 255)) > threshold ||
+                Math.Abs(((pixel >> 16) & 255) - ((bg >> 16) & 255)) > threshold;
         }
 
         // 梯度背景不要求同色边框。配对两条平行的长边，再核验左右两侧，避免把文字当外框。
@@ -319,8 +319,33 @@ namespace HexAssistant {
             }
             if (rows.Count == 2 && columns[1] == 2 && Fits(rows, box.Height, 3)) return Role.Panel;
             if (rows.Count >= 3 && (columns[1] == 3 || columns[1] == 4) &&
-                (Fits(rows, box.Height, rows.Count) || Fits(rows, box.Height, 4))) return Role.Panel;
+                (Fits(rows, box.Height, rows.Count) || Fits(rows, box.Height, 4) ||
+                (!textured && rows.Count==3 && columns[2]==1 && GrayControls(p,w,box,bg,rows,columns[1])))) return Role.Panel;
             return Role.None;
+        }
+
+        // 仅当强边缘已识别出四行中的标题、候选和底部计数，才在第三行找灰字。
+        // 找到每列也只允许送往完整识别，不能从灰度推出可用状态。
+        static bool GrayControls(int[] p,int w,Rectangle box,int bg,List<Band> rows,int n) {
+            double pitch=box.Height/4.0;
+            for (int i=0;i<3;i++) {
+                double expected=(i==2 ? 3.5 : i+.5)*pitch;
+                if (rows[i].Length>pitch*.8 || Math.Abs(rows[i].Center-expected)>pitch*.12) return false;
+            }
+            var columns=new bool[box.Width];
+            var lines=new bool[box.Height];
+            for (int y=box.Height/2;y<box.Height*3/4;y++) {
+                int start=(box.Top+y)*w+box.Left;
+                for (int x=0;x<box.Width;x++) {
+                    int v=p[start+x];
+                    if (v!=bg && Ink(v,bg,16)) lines[y]=columns[x]=true;
+                }
+            }
+            var found=Bands(lines,box.Height/50);
+            if (found.Count!=1 || Math.Abs(found[0].Center-2.5*pitch)>pitch*.12 ||
+                found[0].Length<rows[1].Length*.6 || found[0].Length>pitch*.8) return false;
+            var cells=Bands(columns,found[0].Length/2);
+            return cells.Count==n && Centered(cells,box.Width) && cells.TrueForAll(c=>c.Length>=found[0].Length*2);
         }
 
         static bool Fits(List<Band> rows, int height, int slots) {

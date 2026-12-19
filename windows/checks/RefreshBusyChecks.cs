@@ -20,6 +20,7 @@ namespace HexAssistant {
                 owner.Show();
                 BeforeLocation(owner);
                 PartialFrameChecks.Window(owner);
+                DigitInkChecks.Window(owner);
                 RapidColumns(owner);
                 ColumnBoundaries();
                 Scenario(owner,"整块三选换名",true,three,"火上浇油|急救用具|坦克引擎",shared,shared,"剩余刷新2次","剩余刷新2次");

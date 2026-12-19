@@ -75,6 +75,7 @@ namespace HexAssistant {
         }
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            if(args.Length==1 && args[0]=="--digit-ink") return DigitInkChecks.Run();
             if(args.Length==1 && args[0]=="--title-tables") return TitleTableChecks.Run();
             if(args.Length==1 && args[0]=="--dense-edges") return FontSceneChecks.DenseEdges();
             if(args.Length==1 && args[0]=="--large-sampler") return FontSceneChecks.LargeSampler();
