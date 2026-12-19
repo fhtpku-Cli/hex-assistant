@@ -75,6 +75,9 @@ namespace HexAssistant {
             }
             var champion = Get(self, "championName") as string;
             var level = Get(self, "level") as int?;
+            // 两处本人等级冲突时无法确认是否已达强化要求。缺少可选字段仍按名单读取。
+            var local = active as Map;
+            if (local != null && local.ContainsKey("level") && !Object.Equals(local["level"], level)) return null;
             var items = Get(self, "items") as object[];
             var gold = Get(active, "currentGold");
             if (String.IsNullOrWhiteSpace(champion) || level.GetValueOrDefault() <= 0 || items == null ||

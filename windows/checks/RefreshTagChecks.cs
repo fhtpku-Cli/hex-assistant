@@ -47,7 +47,7 @@ namespace HexAssistant {
 
         // 只测试引擎如何处理外部传入的候选。固定足以追刷的分数，不估计实际出现率。
         internal static void Sweep() {
-            int conflict=0, partial=0, passed=0;
+            int conflict=0, partial=0, passed=0, early=0;
             var heroes = GameData.Heroes.Values.Distinct().ToArray();
             foreach (var target in GameData.Augments.Values) {
                 var names = GameData.Augments.Values.Where(a=>a.Tier==target.Tier && a!=target)
@@ -55,11 +55,18 @@ namespace HexAssistant {
                 foreach (var hero in heroes) {
                     var s=Sample(hero.Alias,names,false);
                     int calls=0;
-                    var result=OfferPlan.Cards(s,new[]{target.Name},(state,name)=>{
+                    Func<Snapshot,string,Rating> score=(state,name)=>{
                         if (name==target.Name) calls++;
                         return new Rating { Value=name==target.Name ? 98 : (name==names[0] ? 68 : 30),
                             Floor=35, Reason="模拟机制" };
-                    });
+                    };
+                    if (target.Name=="厄运") {
+                        var before=OfferPlan.Cards(s,new[]{target.Name},score);
+                        Check(before.Tips.Length==3 && calls==0 && before.Refresh=="", hero.Alias+" / 9级厄运");
+                        early++;
+                        s.Player.Level=18;
+                    }
+                    var result=OfferPlan.Cards(s,new[]{target.Name},score);
                     int overlap=hero.ExcludedTags & target.Tags;
                     Check(result.Tips.Length==3 && (overlap==0 ? calls==1 && result.Refresh.Contains(target.Name)
                         : calls==0 && result.Refresh==""), hero.Alias+" / "+target.Name);
@@ -67,7 +74,8 @@ namespace HexAssistant {
                     else { conflict++; if (overlap!=target.Tags) partial++; }
                 }
             }
-            Check(conflict>0 && partial>0 && passed>0, "排除标签或对照组缺失");
+            Check(conflict>0 && partial>0 && passed>0 && early==heroes.Length, "排除标签或对照组缺失");
+            Console.WriteLine("另测9级厄运不追={0}",early);
             Console.WriteLine("刷新标签组合={0} 冲突={1} 其中部分相交={2} 无相交={3}",conflict+passed,conflict,partial,passed);
         }
     }

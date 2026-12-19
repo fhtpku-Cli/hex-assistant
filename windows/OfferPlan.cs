@@ -155,7 +155,10 @@ namespace HexAssistant {
                     }
                     // 已经出现的牌按实际内容评估。未来目标若与英雄排除标签相交，
                     // 不用它建议追刷，也不按删去它后的结果断言不刷或整栏都有收益。
-                    if ((hero.ExcludedTags & info.Tags) != 0) {
+                    // 16.24 五杀乐队说明仅在18级提到大招，更早时不主动建议追刷。
+                    // 达到等级也不能自行将厄运加入池中。
+                    if ((hero.ExcludedTags & info.Tags) != 0 ||
+                        (info.Key == "GoH_PentakillAug_R" && s.Player.Level < 18)) {
                         known = complete = false;
                         continue;
                     }

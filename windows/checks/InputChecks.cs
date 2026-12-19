@@ -272,18 +272,18 @@ namespace HexAssistant {
             }
         }
 
-        static void ChangedEquipmentWithdraws(TestOwner owner, string json, string bought, Bitmap shop) {
-            Check(bought != json, "装备变化样本与原响应相同");
+        static void ChangedResponseWithdraws(TestOwner owner, string json, string changed, Bitmap shop, string reason) {
+            Check(changed != json, reason + "样本与原响应相同");
             var clock = new Clock { Now = 1000 };
             using (var host = new SessionHost(owner, null, () => clock.Now))
             using (var input = new SessionInput(host)) {
                 Establish(host, input, clock, json, shop);
 
                 clock.Now += 100;
-                input.Response(bought, clock.Now);
-                Check(!host.Visible && host.Current == null, "新响应的装备变化未在无新画面时立即撤回");
+                input.Response(changed, clock.Now);
+                Check(!host.Visible && host.Current == null, reason + "未在无新画面时立即撤回");
                 SessionChecks.Drain(host);
-                Check(!host.Visible && host.Current == null, "装备变化的响应后迟到任务回填旧建议");
+                Check(!host.Visible && host.Current == null, reason + "的响应后迟到任务回填旧建议");
             }
         }
 
@@ -315,9 +315,11 @@ namespace HexAssistant {
                 NullImageWithdrawsImmediately(owner, json, shopScene);
                 BoundaryAndOrdering(owner, json, shopScene);
                 BadResponseInvalidatesPending(owner, json, shopScene);
-                ChangedEquipmentWithdraws(owner, json, bought, shopScene);
+                ChangedResponseWithdraws(owner, json, bought, shopScene, "装备变化");
+                string conflict=later.Replace("\"currentGold\"", "\"level\":18,\"currentGold\"");
+                ChangedResponseWithdraws(owner, json, conflict, cardsScene, "本人等级冲突");
                 owner.Close();
-                Console.WriteLine("输入配对：双响应确认、单次消费、同画面保持不续期、无响应换卡/关店撤回、重开不复用旧帧、null 画面、装备变化及 250/750 毫秒与非法顺序全部通过");
+                Console.WriteLine("输入配对：双响应确认、单次消费、同画面保持不续期、无响应换卡/关店撤回、重开不复用旧帧、null 画面、装备变化、本人等级冲突及 250/750 毫秒与非法顺序全部通过");
             }
         }
     }
