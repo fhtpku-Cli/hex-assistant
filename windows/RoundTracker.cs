@@ -121,13 +121,13 @@ namespace HexAssistant {
             return x == null ? y == null : y != null && x.SequenceEqual(y);
         }
 
-        private static bool SameRow(Snapshot a, Snapshot b) {
+        private static bool SameRow(Snapshot a, Snapshot b, bool compareShop = false) {
             var x = a.Current;
             var y = b.Current;
             return x.Phase == y.Phase && x.HasAvailableSlot == y.HasAvailableSlot && x.Tier == y.Tier && x.Remaining == y.Remaining
                 && x.Names.SequenceEqual(y.Names) && x.Anchors.SequenceEqual(y.Anchors)
                 && EqualSlots(x.Golden, y.Golden)
-                && SameBuild(a.Player,b.Player);
+                && SameBuild(a.Player,b.Player,compareShop);
         }
 
         private static int OnlyMissingDigit(Frame a, Frame b) {
@@ -158,14 +158,15 @@ namespace HexAssistant {
         }
 
         // 仅比较会改变建议的本人信息。金币自然增长时只关心是否刚好可以买泪。
-        internal static bool SameBuild(Player a, Player b) {
-            return a != null && b != null && a.Session == b.Session && a.Champion == b.Champion
-                && EqualSlots(a.AbilityRanks,b.AbilityRanks) && a.HighHealth == b.HighHealth && a.HighPower == b.HighPower
-                && a.Resource == b.Resource && a.HighMana == b.HighMana
-                && a.HighHaste == b.HighHaste && a.SpellsKnown == b.SpellsKnown
-                && a.HasFlash == b.HasFlash && a.HasSnowball == b.HasSnowball
-                && a.Level == b.Level && a.ExpectedPicks == b.ExpectedPicks && EqualSlots(a.Items,b.Items)
-                && ItemPlan.EarlyTear(a) == ItemPlan.EarlyTear(b);
+        internal static bool SameBuild(Player a, Player b, bool shop = false) {
+            if (a == null || b == null || a.Session != b.Session || a.Champion != b.Champion ||
+                a.HighHealth != b.HighHealth || a.HighPower != b.HighPower || a.Resource != b.Resource ||
+                a.Level != b.Level || a.ExpectedPicks != b.ExpectedPicks || !EqualSlots(a.Items,b.Items) ||
+                ItemPlan.EarlyTear(a) != ItemPlan.EarlyTear(b)) return false;
+            // 出装只看上述信息和已选名单。加点、召唤师技能、急速和法力上限仅参与选牌。
+            return shop || (EqualSlots(a.AbilityRanks,b.AbilityRanks) && a.HighMana == b.HighMana &&
+                a.HighHaste == b.HighHaste && a.SpellsKnown == b.SpellsKnown &&
+                a.HasFlash == b.HasFlash && a.HasSnowball == b.HasSnowball);
         }
 
         private static bool Complete(Frame f, int count) {
@@ -309,7 +310,7 @@ namespace HexAssistant {
                 previous.Current.Names.Contains("潘朵拉的盒子") &&
                 (!complete || f.Phase != Phase.Cards || !f.Names.Contains("潘朵拉的盒子"))) Interrupt();
             var prior = complete && previous != null && previousCount == count ? previous.Current : null;
-            bool aligned = prior != null && SameRow(previous, result);
+            bool aligned = prior != null && SameRow(previous, result, f.Phase == Phase.Shop);
             bool stable = aligned && EqualSlots(prior.CanReroll,f.CanReroll) && EqualSlots(prior.SlotRemaining,f.SlotRemaining);
             int missing = aligned && !stable && recent && dual ? OnlyMissingDigit(prior, f) : -1;
             // 保存原始读数，输出中的未知栏不能阻止下一对完整读数重新确认。

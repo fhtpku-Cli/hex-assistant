@@ -32,6 +32,13 @@ namespace HexAssistant {
         }
 
         static void Pairs() {
+            // 只有第二槽由缺失变为幽灵疾步，闪现与标记的存在性均不变。
+            var partial=State(flash,null).Player;
+            var full=State(flash,ghost).Player;
+            Check(!partial.SpellsKnown && full.SpellsKnown && partial.HasFlash && full.HasFlash &&
+                !partial.HasSnowball && !full.HasSnowball,"单独补全双槽证据");
+            Check(!RoundTracker.SameBuild(partial,full) && RoundTracker.SameBuild(partial,full,true),
+                "技能证据变化只要求选牌重新确认");
             var choices = new[]{flash,snow,ghost,rocket};
             foreach (var first in choices) foreach (var second in choices) {
                 if (first==second) continue;

@@ -174,6 +174,7 @@ namespace HexAssistant {
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
             SpellPairChecks.Run();
+            ShopContinuityChecks.Run();
             InactiveRollChecks.Run();
             FirstRollChecks.Run();
             PoolFailureChecks.Run();

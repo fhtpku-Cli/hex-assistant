@@ -195,12 +195,10 @@ namespace HexAssistant {
                         }
                         var p = PlayerParser.Parse(json,"timeline",true);
                         Check(p != null, "历史响应解析失败");
+                        // 固定商店画面，先按出装输入判断撤回，再独立调用 ItemPlan 核对每一帧的实际目标与理由。
                         bool reset = previous == null || gap || p.Champion != previous.Champion || p.Level != previous.Level ||
-                            p.HasFlash != previous.HasFlash || p.HasSnowball != previous.HasSnowball ||
-                            p.Resource != previous.Resource || p.HighMana != previous.HighMana ||
-                            p.HighHealth != previous.HighHealth || p.HighPower != previous.HighPower || p.HighHaste != previous.HighHaste ||
-                            !p.Items.SequenceEqual(previous.Items) ||
-                            !(p.AbilityRanks ?? new int[0]).SequenceEqual(previous.AbilityRanks ?? new int[0]);
+                            p.Resource != previous.Resource || p.HighHealth != previous.HighHealth || p.HighPower != previous.HighPower ||
+                            ItemPlan.EarlyTear(p) != ItemPlan.EarlyTear(previous) || !p.Items.SequenceEqual(previous.Items);
                         previous = p; total++;
                         host.Poll();
                         Check(!gap || !host.Visible, "断流未隐藏");
