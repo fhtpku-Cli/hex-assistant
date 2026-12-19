@@ -47,6 +47,40 @@ namespace HexAssistant {
             }
         }
 
+        // 只平移旧局间隔。出兵后的模拟进度按真实时钟推进，不能用两条相近读数提前换局。
+        static void Wave(TestOwner owner, Bitmap first) {
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            long shift=0, firstImage=-1, origin=0;
+            int reads=0, before=0;
+            const string events="\"Events\":[{\"EventID\":0,\"EventName\":\"GameStart\",\"EventTime\":0.021},{\"EventID\":1,\"EventName\":\"MinionsSpawning\",\"EventTime\":50.049}]";
+            using (var host=new SessionHost(owner,null,()=>shift+watch.ElapsedMilliseconds)) {
+                host.SubmitTimed(SessionChecks.TimedSample(400,9),null,0,host.Now,-1);
+                shift=120000;
+                using (var sampler=new SessionSampler(host,token=>{
+                    Interlocked.Increment(ref reads);
+                    double progress=50.2+(watch.ElapsedMilliseconds-origin)/1000.0;
+                    return SessionChecks.TimedSample(progress,3).Replace("\"Events\":[]",events);
+                },()=>{
+                    if (firstImage<0) {
+                        firstImage=watch.ElapsedMilliseconds-origin;
+                        before=Volatile.Read(ref reads);
+                    }
+                    return (Bitmap)first.Clone();
+                },()=>1f)) {
+                    origin=watch.ElapsedMilliseconds;
+                    sampler.Start();
+                    while (!host.Visible && watch.ElapsedMilliseconds-origin<5000) {
+                        Application.DoEvents();
+                        Thread.Sleep(2);
+                    }
+                    if (firstImage<500 || before<3 || reads<=before || !host.Visible || owner.ContainsFocus ||
+                        String.Join("|",host.Current.Tips.Select(t=>t.Title))!=First)
+                        throw new Exception("出兵后接续失败，取图="+firstImage+" 读取="+reads);
+                    Console.WriteLine("出兵后接续 首次取图={0}ms 第{1}份 首次显示={2}ms",firstImage,before,watch.ElapsedMilliseconds-origin);
+                }
+            }
+        }
+
         internal static void Run() {
             var size=new Size(1440,810);
             using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0,
@@ -114,6 +148,7 @@ namespace HexAssistant {
                 Console.WriteLine("自动采样三栏、换栏、开店、购买、关店、再开店 响应={0} 取图={1} 读取中取图={2} 转场撤回={3}",
                     String.Join("/",returned),frames,overlap,withdrawals);
                 foreach (var failure in new[]{"空串","残缺","超时"}) Restart(owner,first,failure);
+                Wave(owner,first);
                 owner.Close();
             }
         }

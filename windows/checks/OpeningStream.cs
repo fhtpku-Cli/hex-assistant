@@ -96,7 +96,7 @@ namespace HexAssistant {
                         long t;
                         if (cut<1 || !long.TryParse(line.Substring(0,cut),out t) || t<0) return 1;
                         if (origin<0) origin=t;
-                        now=45200+(t-origin);
+                        now=(withheld==2 ? 120200 : 45200)+(t-origin);
                         string json=line.Substring(cut+1);
                         bool loading; double seconds;
                         var p=PlayerParser.Parse(json,"history",true,out seconds,out loading);

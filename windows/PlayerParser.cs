@@ -28,23 +28,35 @@ namespace HexAssistant {
         }
 
         internal static Player Parse(string json, string session, bool strictInventory, out double seconds, out bool loading) {
-            double start;
-            return Parse(json, session, strictInventory, out seconds, out loading, out start);
+            double start, wave;
+            return Parse(json, session, strictInventory, out seconds, out loading, out start, out wave);
         }
 
-        // 首条公开事件只用于辨别开局，不返回或保存事件明细。
-        static double GameStart(object[] events, double now, int level) {
-            if (events == null || events.Length != 1 || now < 0 || (level != 1 && level != 3)) return -1;
-            var first = events[0];
-            if (!Object.Equals(Get(first, "EventID"), 0) || Get(first, "EventName") as string != "GameStart") return -1;
-            object raw = Get(first, "EventTime");
+        // 仅核对开局和首次出兵的时间，不保留事件列表。
+        static double EventTime(object entry, int id, string name, double now) {
+            if (!Object.Equals(Get(entry, "EventID"), id) || Get(entry, "EventName") as string != name) return -1;
+            object raw = Get(entry, "EventTime");
             if (!(raw is int || raw is decimal || raw is double)) return -1;
             double at = Convert.ToDouble(raw);
-            return at >= 0 && at < 1 && at <= now ? at : -1;
+            return at >= 0 && at <= now ? at : -1;
         }
 
-        internal static Player Parse(string json, string session, bool strictInventory, out double seconds, out bool loading, out double start) {
-            seconds = start = -1;
+        static double GameStart(object[] events, double now, int level, out double wave) {
+            wave = -1;
+            if (events == null || events.Length < 1 || events.Length > 2 || (level != 1 && level != 3)) return -1;
+            double start = EventTime(events[0], 0, "GameStart", now);
+            if (start < 0 || start >= 1) return -1;
+            if (events.Length == 2) {
+                // 只承认历史样本可核对的三级、50 秒出兵。额外事件或其他模式时序不推定开局。
+                double at = EventTime(events[1], 1, "MinionsSpawning", now);
+                if (level != 3 || at < 50 || at >= 51) return -1;
+                wave = at;
+            }
+            return start;
+        }
+
+        internal static Player Parse(string json, string session, bool strictInventory, out double seconds, out bool loading, out double start, out double wave) {
+            seconds = start = wave = -1;
             loading = false;
             if (String.IsNullOrEmpty(json) || json.Length > Limit || String.IsNullOrWhiteSpace(session)) return null;
             object root;
@@ -120,7 +132,7 @@ namespace HexAssistant {
                 if (value >= 0 && value <= Int32.MaxValue) seconds = value;
             }
             var events = Get(Get(root, "events"), "Events") as object[];
-            start = GameStart(events, seconds, level.Value);
+            start = GameStart(events, seconds, level.Value, out wave);
             loading = seconds >= 0 && seconds < 1 && level.Value == 1 && events != null && events.Length == 0;
             return new Player { Session = session, Champion = champion, Level = level.Value,
                                 HasSnowball = names.Contains("GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName"),

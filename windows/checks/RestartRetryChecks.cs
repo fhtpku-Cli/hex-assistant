@@ -42,12 +42,12 @@ namespace HexAssistant {
         static void LateRetry() {
             string old;
             var seq = Old(out old);
-            Check(seq.Read(Start(7, 3, .1), 3001) == null, "首份晚启动不得确认");
+            Check(seq.Read(Start(7, 3, .1), 13001) == null, "首份晚启动不得确认");
             seq.CancelPending();
-            Check(seq.Read(Start(7.3, 3, .1), 3351) == null, "晚启动重试第一份不得确认");
-            Check(seq.Read(Start(7.6, 3, .1), 3611) == null, "晚启动重试第二份不得确认");
-            var p = seq.Read(Start(7.9, 3, .1), 3871);
-            Check(p != null && p.Session != old && seq.RestartedAt == 3871, "晚启动三份且跨度 500ms 才确认");
+            Check(seq.Read(Start(7.3, 3, .1), 13351) == null, "晚启动重试第一份不得确认");
+            Check(seq.Read(Start(7.6, 3, .1), 13611) == null, "晚启动重试第二份不得确认");
+            var p = seq.Read(Start(7.9, 3, .1), 13871);
+            Check(p != null && p.Session != old && seq.RestartedAt == 13871, "晚启动三份且跨度 500ms 才确认");
         }
         static void Gap(long gap) {
             string old;
@@ -90,9 +90,9 @@ namespace HexAssistant {
             foreach (int delay in new[] {175, 750, 751, 2000}) {
                 string old;
                 var seq = Old(out old);
-                Check(seq.Read(Start(7,3,.1),3001) == null && seq.Read(Start(7.3,3,.1),3301) == null, "中断前两份");
-                Check(seq.Read(Start(7.3,3,.1),3401) == null, "重复进度不得确认");
-                long first = 3401 + delay;
+                Check(seq.Read(Start(7,3,.1),13001) == null && seq.Read(Start(7.3,3,.1),13301) == null, "中断前两份");
+                Check(seq.Read(Start(7.3,3,.1),13401) == null, "重复进度不得确认");
+                long first = 13401 + delay;
                 double seconds = 7.4 + delay/1000.0;
                 foreach (int offset in new[] {0,200,499})
                     Check(seq.Read(Start(seconds+offset/1000.0,3,.1),first+offset) == null, "晚启动不得沿用旧跨度");

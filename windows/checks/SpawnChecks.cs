@@ -87,14 +87,14 @@ namespace HexAssistant {
         static void LateStart() {
             string old;
             var seq=Previous(60,out old);
-            Check(seq.Read(Start(7,3,.1),4000)==null,"晚启动第一份");
-            Check(seq.Read(Start(7.3,3,.1),4300)==null,"晚启动第二份");
-            var confirmed=seq.Read(Start(7.6,3,.1),4600);
-            Check(confirmed!=null && confirmed.Session!=old && seq.RestartedAt==4600,"时间与等级回退，三次相符后才确认");
+            Check(seq.Read(Start(7,3,.1),14000)==null,"晚启动第一份");
+            Check(seq.Read(Start(7.3,3,.1),14300)==null,"晚启动第二份");
+            var confirmed=seq.Read(Start(7.6,3,.1),14600);
+            Check(confirmed!=null && confirmed.Session!=old && seq.RestartedAt==14600,"时间与等级回退，三次相符后才确认");
             for (int n=0;n<12;n++) {
                 seq=new MatchSequence();
                 var initial=seq.Read(SessionChecks.TimedSample(n==0 ? 12 : 60,n==1 ? 3 : 9),1000);
-                long begin=n==2 ? 3000 : 4000;
+                long begin=n==2 ? 3000 : 14000;
                 Check(initial!=null && seq.Read(Start(7,3,.1),begin)==null,"晚启动反例第一份");
                 string middle=Start(7.3,3,.1);
                 if(n==3) middle=Start(7.3,3,.2);
@@ -144,7 +144,8 @@ namespace HexAssistant {
             Accepts("进度增量比采样间隔快 250ms 的边界", Start(1, 1, 0.5), 3001, Start(1.45, 3, 0.5), 3201);
             Accepts("进度增量比采样间隔慢 250ms 的边界", Start(1, 1, 0.5), 3001, Start(1.05, 3, 0.5), 3301);
             Accepts("两份进度允许从 0 秒起点严格递增", Start(0, 1, 0), 3001, Start(0.0005, 1, 0), 3002);
-            Accepts("第二份进度可为 5 秒", Start(4.9, 3, 0.5), 3001, Start(5, 3, 0.5), 3101);
+            Rejects("前局结束仅两秒，新局不足五秒", Start(4.9, 3, 0.5), 3001, Start(5, 3, 0.5), 3101);
+            Accepts("第二份进度可为 5 秒", Start(4.9, 3, 0.5), 13001, Start(5, 3, 0.5), 13101);
             Accepts("EventTime 可取 0.999", Start(1, 1, 0.999), 3001, Start(1.1, 3, 0.999), 3101);
             Accepts("EventTime 等于 gameTime 可接受", Start(0.3, 1, 0.3), FirstStamp, Start(0.62, 3, 0.3), SecondStamp);
             Accepts("EventTime 整数与小数写法数值相等可接受",
@@ -162,8 +163,8 @@ namespace HexAssistant {
             Rejects("第二份进度未严格递增", Start(FirstTime, 1, 0.1), 3001, Start(FirstTime, 1, 0.1), 3100);
             Rejects("同局首 5 秒回退且进度倒退", Start(2.5, 3, 0.5), 3001, Start(2, 3, 0.5), 3331);
             Rejects("第一份进度为负", Start(-0.01, 1, 0), 3001, Start(0.3, 1, 0), 3101);
-            Rejects("第二份进度超过 5 秒", Start(4.9, 3, 0.5), 3001, Start(5.01, 3, 0.5), 3101);
-            Rejects("第一份进度超过 5 秒", Start(5.01, 3, 0.5), 3001, Start(5.02, 3, 0.5), 3101);
+            Rejects("第二份进度超过 5 秒", Start(4.9, 3, 0.5), 13001, Start(5.01, 3, 0.5), 13101);
+            Rejects("第一份进度超过 5 秒", Start(5.01, 3, 0.5), 13001, Start(5.02, 3, 0.5), 13101);
             Rejects("进度增量比采样间隔快 251ms", Start(1, 1, 0.5), 3001, Start(1.451, 3, 0.5), 3201);
             Rejects("进度增量比采样间隔慢 251ms", Start(1, 1, 0.5), 3001, Start(1.049, 3, 0.5), 3301);
 
