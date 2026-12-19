@@ -134,6 +134,7 @@ namespace HexAssistant {
             QuestShopChecks.Run();
             QuestSequenceChecks.Run();
             SynergyChecks.Run();
+            ConversionChecks.Run();
             SkillEffectsChecks.Run();
             RankReplay.CheckPanels();
             PartialRankChecks.Run();

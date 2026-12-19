@@ -56,6 +56,7 @@ namespace HexAssistant {
         private sealed class Build {
             readonly HeroInfo hero;
             readonly HashSet<string> picks, gear;
+            readonly bool toAttack, toPower, toSpeed, speedConverted;
             readonly bool snowball, late, early, marksman, front, attack, caster, physical, magic, poke, dot, dash, control;
             readonly bool heal, shield, sustain, crit, onHit, burn, health, usesMana, manaGear, mana, hybrid, ultimate, engage;
 
@@ -74,6 +75,11 @@ namespace HexAssistant {
                 int level = player.Level;
                 snowball = player.HasSnowball;
                 hero = h; picks = chosen; gear = items;
+                // 属性换算不改变伤害类型。法术穿透、技能触发和主动效果仍单独判断。
+                toAttack = Has("魔法转物理");
+                toPower = Has("物理转魔法");
+                toSpeed = Has("嗡嗡怪兽");
+                speedConverted = Has("大腕", "纯粹主义者 - 术师");
                 // 只估计叠层窗口，不以等级推断已选次数或实际层数。
                 late = level >= 15 || picks.Count >= 3;
                 early = !late && level > 0 && level <= 8 && picks.Count <= 1;
@@ -88,12 +94,12 @@ namespace HexAssistant {
                 heal = shield || Is("Alistar Bard Kayle Nami Nidalee Soraka") || Has("咏叹奏鸣") || Own("花晓之剑");
                 sustain = heal || Is("Aatrox Briar Darius DrMundo Fiora Gwen Illaoi Maokai Nasus Olaf Soraka Swain Trundle Udyr Vladimir Volibear Warwick Zac") || Has("渴血", "海洋龙魂", "术士果汁盒", "灵魂虹吸");
                 hybrid = Is("Azir Corki Diana Ekko Ezreal Gwen Jax Kaisa Kayle Kennen KogMaw Lucian Nidalee Shyvana Teemo TwistedFate Varus Volibear Warwick Yone Zeri");
-                attack = (marksman || hybrid || Is("Belveth Briar Fiora Irelia MasterYi Nocturne Olaf Tryndamere Trundle Viego XinZhao Yasuo Yunara Udyr Warwick")) && !Is("Jhin Graves") && !Has("纯粹主义者 - 术师", "大腕");
+                attack = (marksman || hybrid || Is("Belveth Briar Fiora Irelia MasterYi Nocturne Olaf Tryndamere Trundle Viego XinZhao Yasuo Yunara Udyr Warwick")) && !Is("Jhin Graves") && !speedConverted;
                 physical = marksman || Is("Aatrox Ambessa Belveth Briar Camille Darius Draven Ezreal Fiora Gangplank Garen Graves Hecarim Irelia Illaoi Jayce Jax Jhin JarvanIV Kayn Kled Khazix LeeSin MasterYi MonkeyKing Naafiri Nasus Nocturne Olaf Pantheon Pyke Qiyana Quinn RekSai Rengar Renekton Riven Samira Sett Shaco Smolder Talon Trundle Tryndamere Urgot Vi Viego XinZhao Yasuo Yone Zed");
                 magic = (Role("mage") && !Is("Ezreal Jayce Varus Smolder Jhin")) || Is("Akali Amumu Azir Diana Ekko Evelynn Fizz Gragas Gwen Ivern Kassadin Katarina Kayle Kennen Leblanc Malphite Mordekaiser Nunu Rumble Shaco Singed Sylas Teemo Vladimir Zac") || Own("纳什之牙", "灭世者的死亡之帽", "兰德里的折磨", "黯炎火炬") || Has("超凡邪恶", "物理转魔法");
                 caster = magic || poke || dot || Is("Aatrox Jayce Zed Talon Smolder MissFortune Gangplank Karthus");
                 crit = Own("无尽之刃", "收集者", "幻影之舞", "疾射火炮", "多米尼克领主的致意", "狂热", "灵巧披风", "夺萃之镰", "卢安娜的飓风") || Has("关键暴击", "珠光护手", "双发快射", "易损", "暴击律动", "灵魂虹吸", "会心防御", "会心治疗", "珠光手镯", "双生火焰");
-                onHit = Own("纳什之牙", "破败王者之刃", "鬼索的狂暴之刃", "智慧末刃", "巨型九头蛇") || Has("火上浇油", "注魔", "重量级打击手", "点亮他们！", "秘术冲拳") || Is("KogMaw Kayle Kaisa Vayne MasterYi Varus Teemo");
+                onHit = toSpeed || Own("纳什之牙", "破败王者之刃", "鬼索的狂暴之刃", "智慧末刃", "巨型九头蛇") || Has("火上浇油", "注魔", "重量级打击手", "点亮他们！", "秘术冲拳") || Is("KogMaw Kayle Kaisa Vayne MasterYi Varus Teemo");
                 burn = Own("兰德里的折磨", "黯炎火炬", "日炎圣盾", "璀璨回响") || Has("火上浇油", "炼狱导管");
                 health = player.HighHealth || Own("心之钢", "狂徒铠甲", "巨型九头蛇", "日炎圣盾", "璀璨回响") || Has("歌利亚巨人", "坦克引擎", "星界躯体", "吞噬灵魂") || Is("Chogath Sion DrMundo");
                 usesMana = hero.CanUseMana(player);
@@ -116,7 +122,23 @@ namespace HexAssistant {
                 return Score(66, 42, "需补对应装备才成型");
             }
 
+            Rating PowerGain() {
+                return magic ? Score(76, 74, "法强提升主力技能收益") : Score(41, 34, "当前路线对法强需求低");
+            }
+
+            Rating AttackGain() {
+                return physical ? Score(76, 74, "攻击力提升物理输出") : Score(41, 34, "攻击力难强化主力技能");
+            }
+
             public Rating Evaluate(string name) {
+                // 两种相反转换同时出现时没有顺序证据，不能指定哪些属性留下。
+                if (toAttack && toPower) {
+                    switch (name) {
+                        case "超强大脑": case "尤里卡": case "神射法师": case "狂热者":
+                        case "大力": case "巫师式思考": case "巫妖大脑": case "超凡邪恶":
+                        case "物法皆修": case "王冠之重": case "没法力，没问题": return null;
+                    }
+                }
                 switch (name) {
                     case "珠光护手":
                         if (caster && (Has("关键暴击") || Own("无尽之刃"))) return Score(94, 79, "现有暴击能放大技能伤害");
@@ -153,16 +175,29 @@ namespace HexAssistant {
                     case "穿针引线":
                         if (physical || magic) return Score(78, 76, "穿透直接提高输出");
                         return Score(41, 34, "以辅助为主，穿透收益有限");
-                    case "巫师式思考": case "巫妖大脑": case "物理转魔法":
-                        if (magic && !Has("魔法转物理")) return Score(76, 74, "法强提升主力技能收益");
-                        return Score(41, 34, "当前路线对法强需求低");
-                    case "大力": case "魔法转物理":
-                        if (physical && !Has("物理转魔法")) return Score(76, 74, "攻击力提升物理输出");
-                        return Score(41, 34, "攻击力难强化主力技能");
+                    case "巫师式思考": case "巫妖大脑":
+                        if (toAttack) return physical ? Score(76, 70, "新增法强转为攻击力") :
+                            Score(41, 34, "法强会转成攻击力，难补技能伤害");
+                        return PowerGain();
+                    case "大力":
+                        if (toSpeed && (toPower || speedConverted)) return null;
+                        if (toSpeed) return attack ? Score(76, 70, "攻击力转攻速，多打攻击特效") :
+                            Score(41, 34, "攻击力转攻速，难补单次爆发");
+                        if (toPower) return Score(76, 70, "额外攻击力转为法强");
+                        return AttackGain();
+                    case "物理转魔法":
+                        if (toAttack || toSpeed) return null;
+                        return PowerGain();
+                    case "魔法转物理":
+                        if (toPower || toSpeed) return null;
+                        if (Has("超强大脑", "尤里卡", "神射法师")) return Score(12, 8, "转走法强会削弱已有强化");
+                        return AttackGain();
                     case "超强大脑":
+                        if (toAttack) return Rating.NoTrigger("法强转攻击力，难撑起护盾");
                         if (magic) return Score(78, 76, "法强同时提供保命护盾");
                         return Score(41, 34, "法强不足，护盾难撑高");
                     case "尤里卡":
+                        if (toAttack) return Rating.NoTrigger("法强转攻击力，难再换急速");
                         if (magic) return Score(81, 74, "法强转急速，技能转得快");
                         return Score(41, 34, "法强偏少，转化急速有限");
                     case "回归基本功":
@@ -173,15 +208,17 @@ namespace HexAssistant {
                         if (Is("KogMaw Ezreal Zoe")) return Score(64, 38, "强化基础技能但会失去大招");
                         return Score(36, 30, "封印大招影响团战");
                     case "纯粹主义者 - 术师":
+                        if (Has("大腕")) return null;
                         if (caster && !attack) return Score(82, 74, "主要靠技能，攻速换急速");
                         return Score(36, 26, "攻速转急速会拖慢普攻");
                     case "循环往复": case "大法师":
                         if (caster || control || heal) return Score(77, 69, "技能轮转更快");
                         return Score(41, 34, "普攻为主，技能回转收益小");
                     case "急急小子":
-                        if (Has("循环往复", "尤里卡", "无限循环往复")) return Score(85, 77, "已有急速还能换移速");
+                        if (Has("循环往复", "无限循环往复") || (!toAttack && Has("尤里卡"))) return Score(85, 77, "已有急速还能换移速");
                         return Score(60, 51, "急速堆高后移速更强");
                     case "超凡邪恶":
+                        if (toAttack) return Growth(physical, "技能命中叠法强，再转攻击力");
                         return Growth(magic, "反复命中能永久叠法强");
                     case "无限循环往复": case "缩小引擎":
                         return Growth(caster || heal || control, "参与击杀能继续叠急速");
@@ -194,10 +231,19 @@ namespace HexAssistant {
                         if (onHit) return Score(84, 71, "现有特效多了技能触发途径");
                         return Score(54, 38, "还缺高收益攻击特效");
                     case "神射法师": case "狂热者":
+                        if (toAttack) {
+                            if (name == "神射法师") return Rating.NoTrigger("法强转攻击力，普攻难再附伤");
+                            return attack ? Score(74, 60, "还能补暴击，少了法强加成") :
+                                Score(39, 30, "法强已转走，暴击也难利用");
+                        }
                         if (magic && (attack || Own("纳什之牙"))) return Score(91, 77, "法强和持续普攻都能利用");
                         if (magic) return Score(65, 46, "需穿插普攻兑现法强");
                         return Score(39, 30, "当前法强收益低");
-                    case "物法皆修": case "鼓声暴起 低音轰鸣": case "装甲冲击": case "吸元秘术": case "扳机炼狱":
+                    case "物法皆修":
+                        if (toAttack && attack && physical) return Score(83, 68, "普攻叠法强，再转攻击力");
+                        if (toPower && caster) return Score(83, 68, "技能命中叠攻击力，再转法强");
+                        goto case "鼓声暴起 低音轰鸣";
+                    case "鼓声暴起 低音轰鸣": case "装甲冲击": case "吸元秘术": case "扳机炼狱":
                         if (hybrid || (attack && caster) || Own("三相之力", "巫妖之祸")) return Score(83, 68, "技能穿插普攻容易触发");
                         return Score(41, 34, "技能后难稳定衔接普攻");
                     case "双刀流": case "台风": case "双发快射":
@@ -206,10 +252,15 @@ namespace HexAssistant {
                         if (attack) return Score(74, 60, "普攻多，补特效后更强");
                         return Score(47, 36, "普攻频率限制特效收益");
                     case "灵巧":
+                        if (Has("大腕") && Has("纯粹主义者 - 术师")) return null;
+                        if (Has("大腕")) return crit ? Score(79, 68, "攻速转暴伤，放大已有暴击") :
+                            Score(55, 39, "攻速转暴伤，还需要暴击率");
+                        if (Has("纯粹主义者 - 术师")) return caster ? Score(77, 69, "攻速转急速，加快技能轮转") :
+                            Score(52, 39, "攻速转急速，难加快普攻");
                         if (attack) return Score(79, 78, "攻速直接提升持续普攻");
                         return Score(41, 34, "普攻频率受限或依赖技能");
                     case "火上浇油": case "点亮他们！": case "注魔": case "秘术冲拳": case "踢踏舞": case "战争交响乐": case "伤不过三": case "缩小射线":
-                        if (attack || Has("嗡嗡怪兽")) return Score(85, 72, "持续普攻容易反复触发");
+                        if (attack || (toSpeed && !speedConverted)) return Score(85, 72, "持续普攻容易反复触发");
                         return Score(41, 34, "普攻少，触发频率低");
                     case "暴击律动":
                         if (attack && crit) return Score(89, 74, "已有暴击，普攻更快叠攻速");
@@ -218,12 +269,18 @@ namespace HexAssistant {
                         if (crit || marksman || Is("Yasuo Yone Tryndamere")) return Score(82, 65, "适合继续走暴击路线");
                         return Score(54, 40, "缺少暴击配合");
                     case "大腕":
+                        if (Has("纯粹主义者 - 术师")) return null;
                         if (Is("Jhin Graves") || (physical && crit && !onHit)) return Score(87, 61, "攻速换暴伤，强化单发爆发");
                         return Score(41, 34, "失去攻速会影响持续普攻");
                     case "嗡嗡怪兽":
+                        if (toPower || toAttack) return null;
+                        if (speedConverted) return Score(41, 34, "仍有攻击特效，攻速则会转走");
                         if (attack && onHit && !crit) return Score(86, 59, "攻速能多次触发已有特效");
                         return Score(41, 34, "攻击力转换会损失爆发");
                     case "王冠之重":
+                        if (toAttack && physical) return Score(82, 53, "法强转攻击力，但移速降低");
+                        if (toPower && magic) return Score(82, 53, "额外攻击力转法强，但移速降低");
+                        if (toAttack || toPower) return Score(58, 44, "降低移速，拉扯更难");
                         return hybrid ? Score(82, 53, "双加成换输出，但移速降低") : Score(58, 44, "降低移速，拉扯更难");
                     case "罪恶快感": case "屹立不倒":
                         if (attack) return Score(80, 54, "持续普攻能发挥攻速加成");
@@ -253,7 +310,7 @@ namespace HexAssistant {
                         if (heal && (front || Own("锁子甲", "负极斗篷", "日炎圣盾"))) return Score(85, 75, "双抗还能增强治疗护盾");
                         return Score(41, 34, "还需双抗配合治疗或护盾");
                     case "强力护盾":
-                        if (Has("巨像的勇气", "超强大脑", "快中求稳") || (usesMana && Has("蓝色屏障")) || Is("Karma Shen Janna Mordekaiser Sion Sett Riven Vi Nautilus Udyr")) return Score(83, 70, "已有护盾可触发适应之力");
+                        if (Has("巨像的勇气", "快中求稳") || (!toAttack && Has("超强大脑")) || (usesMana && Has("蓝色屏障")) || Is("Karma Shen Janna Mordekaiser Sion Sett Riven Vi Nautilus Udyr")) return Score(83, 70, "已有护盾可触发适应之力");
                         return Score(41, 34, "缺少稳定护盾来源");
                     case "咏叹奏鸣":
                         if (Has("天音爆", "全心为你", "风语者的祝福", "急救用具", "死亡之环")) return Score(92, 83, "自动治疗联动已有强化");
@@ -291,6 +348,7 @@ namespace HexAssistant {
                             Score(83, 65, "法力上限高，技能增强但耗蓝翻倍");
                         return Score(41, 34, "法力储备有限，加成偏低");
                     case "没法力，没问题":
+                        if (toAttack) return Score(41, 34, "法强会转走，还会损失装备法力");
                         if (magic && manaGear && !Is("Ryze Kassadin Anivia Karthus Cassiopeia")) return Score(82, 60, "装备法力可换法强");
                         if (!usesMana) return Score(49, 32, "可把法力装备转为法强");
                         return Score(49, 32, "需权衡法力损失");

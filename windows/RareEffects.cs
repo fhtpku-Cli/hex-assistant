@@ -42,7 +42,8 @@ namespace HexAssistant {
                     return front ? Score(86, 68, "贴身施法恐惧周围敌人") : Score(67, 46, "被近身时施法恐惧自保");
                 case "弹跳蜜蜂":
                     if (late) return Score(53, 38, "后期难叠满弹跳任务");
-                    return gear.Contains("三相之力") || hero.Alias == "Lucian" ? Score(86, 64, "施法接普攻弹跳叠攻击力") : Score(64, 40, "需施法后普攻弹到英雄");
+                    if (!gear.Contains("三相之力") && hero.Alias != "Lucian") return Score(64, 40, "需施法后普攻弹到英雄");
+                    return Score(86, 64, picks.Overlaps(new[]{"物理转魔法", "嗡嗡怪兽"}) ? "施法接普攻，叠任务多弹跳" : "施法接普攻弹跳叠攻击力");
                 case "前进时间到":
                     return front ? Score(72, 54, "技能期间加速方便追击") : Score(63, 48, "技能期间加速方便走位");
                 case "装填":

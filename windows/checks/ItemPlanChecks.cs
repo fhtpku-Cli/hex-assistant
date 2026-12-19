@@ -27,6 +27,34 @@ namespace HexAssistant {
             return t.Title;
         }
 
+        static void CheckConversionPlans(HeroInfo[] heroes) {
+            // 同一批输入覆盖五种转换、当前法强、泪变体、在途材料、已合成装备和满格。
+            var bags = new[]{new int[0],new[]{3070},new[]{3070,3802},new[]{323070},new[]{3115},new[]{3124},
+                new[]{3157},new[]{4645},new[]{1058,1058},new[]{3070,3115,3124},new[]{3070,3004},
+                new[]{1058,1058,3157,3115,4645,3116}};
+            foreach (string conversion in new[]{"魔法转物理","物理转魔法","大腕","纯粹主义者 - 术师","嗡嗡怪兽"}) {
+                int shown = 0, total = 0, full = 0;
+                foreach (var hero in heroes) foreach (bool high in new[]{true,false}) foreach (var bag in bags) {
+                    var s = Shop(hero.Alias,conversion);
+                    s.Player.HighPower = high;
+                    string name = Next(s,bag);
+                    total++;
+                    if (name == "") continue;
+                    shown++;
+                    if (bag.Length == 6) full++;
+                    var t = ItemPlan.Shop(s).Tips.Single();
+                    string why = t.Reason;
+                    bool wrong = conversion == "魔法转物理" ?
+                        (why.Contains("法强") && !why.Contains("转为攻击力") && !why.Contains("转攻击力") && !why.Contains("队友")) :
+                        conversion == "大腕" || conversion == "纯粹主义者 - 术师" ?
+                        (why.Contains("攻速") && !why.Contains("队友")) :
+                        (why.Contains("攻击力") && !why.Contains("转为法强") && !why.Contains("转法强"));
+                    Check(!wrong,hero.Alias+" "+conversion+" "+name+" "+why);
+                }
+                Console.WriteLine("{0} 商店对照={1} 有建议={2} 其中满格={3} 静默={4}",conversion,total,shown,full,total-shown);
+            }
+        }
+
         internal static int AllFinished() {
             var heroes = GameData.Heroes.Values.Distinct().ToArray();
             var items = GameData.Items.Values.Where(i => i.Finished).ToArray();
@@ -43,6 +71,7 @@ namespace HexAssistant {
             }
             Console.WriteLine("成装判重 英雄={0} 物品={1} 有建议={2} 静默={3}",heroes.Length,items.Length,shown,heroes.Length*items.Length-shown);
             Check(shown > 0, "全部静默");
+            CheckConversionPlans(heroes);
             FullBags(heroes.OrderBy(h=>h.Alias, StringComparer.Ordinal).ToArray());
             return 0;
         }
@@ -136,7 +165,45 @@ namespace HexAssistant {
                     Check(other != item.Id && GameData.Items[other].Conflicts.Contains(item.Id), "互斥关系必须双向");
         }
 
+        static void ConversionRoutes() {
+            foreach (var hero in new[]{"Kaisa","Ezreal","Varus","KogMaw","Jayce","Ashe"}) {
+                var attack = Shop(hero,"魔法转物理");
+                attack.Player.HighPower = true;
+                Check(Next(attack,3070,3802) == "魔宗",hero+" 法强转走后不能被章节带回大天使");
+                Check(Next(Shop(hero,"物理转魔法"),3070,3802) == "大天使之杖",hero+" 额外攻击力转法强后泪路线");
+            }
+            foreach (var hero in new[]{"Kaisa","Varus","KogMaw","Ezreal","Twitch","Lux","Jinx"}) {
+                var full = Shop(hero,"魔法转物理");
+                Check(Next(full,1058,1058,3157,3115,4645,3116) == "灭世者的死亡之帽" &&
+                    ItemPlan.Shop(full).Tips.Single().Reason.Contains("腾出一格"),hero+" 满栏大棒可合并");
+                Check(Next(full,1058,3157,3115,4645,3116,3089) == "女妖面纱",hero+" 只剩一根大棒不能重复推帽子");
+                Check(Next(full,1058,1058) != "灭世者的死亡之帽",hero+" 未满栏不为腾格买帽子");
+            }
+            var quest = Shop("Lux","魔法转物理","沃格勒特的巫师帽");
+            Check(Next(quest,3157) == "灭世者的死亡之帽" && !ItemPlan.Shop(quest).Tips[0].Reason.Contains("放大法强"),
+                "保留巫师帽任务，不能把转走的法强计为收益");
+            Check(Next(Shop("Lux","魔法转物理","升级：中娅")) == "中娅沙漏","转化后仍能使用凝滞");
+            foreach (var hero in new[]{"Kaisa","Jinx"}) {
+                Check(Next(Shop(hero,"大腕"),3124) == "无尽之刃",hero+" 攻速已转为暴伤");
+                Check(Next(Shop(hero,"大腕","升级：收集者"),3124) == "收集者",hero+" 保留独立装备升级");
+            }
+            var mixed = Shop("Kaisa","魔法转物理","没法力，没问题");
+            Check(Next(mixed,3070,3802) != "" && !ItemPlan.Shop(mixed).Tips[0].Reason.Contains("法强"),
+                "保留独立收益，不推断装备法力的连续转化");
+            Check(Next(Shop("Kaisa","魔法转物理","物理转魔法"),3070,3802) == "", "双向转换不猜泪路线");
+            foreach (var id in new[]{3031,6676,3157,6333,6610,4646,124011,3074,3068,3078}) {
+                string name = GameData.Items[id].Name;
+                string upgrade = id == 3068 ? "献祭" : id == 3078 ? "耀光" : id == 3157 ? "中娅" : name;
+                var dual = Shop("Jinx","魔法转物理","物理转魔法","升级：" + upgrade);
+                Check(Next(dual) == name && Next(dual,id) == "", "双转换保留独立升级并排除已购 " + upgrade);
+            }
+            Check(Next(Shop("Lux","魔法转物理","物理转魔法","升级：中娅"),228002) == "",
+                "已有任务奖励不重复追中娅");
+            Check(Next(Shop("Zed","物理转魔法")) == "幽梦之灵", "攻击力转化不取消物理伤害的穿甲收益");
+        }
+
         public static void Run() {
+            ConversionRoutes();
             ModeLimits();
             MapRecipes();
             var s = Shop("芮尔");
