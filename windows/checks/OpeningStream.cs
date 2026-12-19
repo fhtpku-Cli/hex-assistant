@@ -65,7 +65,7 @@ namespace HexAssistant {
             Console.WriteLine("同帧就绪和选中：三四栏连续、换栏、少一帧与超时共 8 组");
         }
 
-        internal static int Run(bool pending=false, bool compact=false, int withheld=0) {
+        internal static int Run(bool pending=false, bool compact=false, int withheld=0, bool split=false) {
             Console.InputEncoding=new System.Text.UTF8Encoding(false);
             const string names="火上浇油|循环往复|坦克引擎";
             long now=0, origin=-1, first=-1, shown=-1;
@@ -79,7 +79,8 @@ namespace HexAssistant {
             using (var opening=compact ? CompactGridChecks.Scene(1280,0,"",3) : pending ? Pending(owner.ClientSize,3) : SessionChecks.Compose(owner.ClientSize,cards,zero)) {
                 Expect(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"只允许离屏验证");
                 owner.Show();
-                using (var host=new SessionHost(owner,null,()=>now,references:pending ? References() : null)) {
+                using (var host=new SessionHost(owner,null,()=>now,references:pending ? References() : null))
+                using (var input=split ? new SessionInput(host) : null) {
                     for (int i=0;i<2;i++) {
                         now+=100;
                         Expect(host.SubmitTimed(SessionChecks.TimedSample(400,9),previous,1,now,now),"前局初始化");
@@ -97,15 +98,17 @@ namespace HexAssistant {
                         bool loading; double seconds;
                         var p=PlayerParser.Parse(json,"history",true,out seconds,out loading);
                         Expect(p!=null && seconds>=0,"响应无效");
+                        if (split) input.Response(json,now);
                         if (loading && frames==0) {
                             loadingCount++;
-                            Expect(!host.SubmitTimed(json,null,0,now,-1) && !host.Visible && host.Current==null && !host.Busy,
+                            bool queued=split ? input.Frame(null,0,now) : host.SubmitTimed(json,null,0,now,-1);
+                            Expect(!queued && !host.Visible && host.Current==null && !host.Busy,
                                 "无画面时不得显示或排队");
                             continue;
                         }
                         if (first<0) first=now;
                         frames++;
-                        bool took=host.SubmitTimed(json,opening,1,now,now);
+                        bool took=split ? input.Frame(opening,1,now) : host.SubmitTimed(json,opening,1,now,now);
                         if (withheld>0) Expect(took==(frames>withheld),"新局确认之前须撤回，确认后应接收新画面");
                         if (took) accepted++;
                         SessionChecks.Drain(host);

@@ -82,12 +82,15 @@ namespace HexAssistant {
             if(args.Length==1 && args[0]=="--compact-stream") return OpeningStream.Run(true,true);
             if(args.Length==1 && args[0]=="--pending-stream") return OpeningStream.Run(true);
             if(args.Length==1 && args[0]=="--sequence-stream") return SessionChecks.SequenceStream();
+            if(args.Length==1 && args[0]=="--input-opening") return OpeningStream.Run(true,true,0,true);
+            if(args.Length==1 && args[0]=="--input-stream") return SessionChecks.ReplayTimeline(true);
             if(args.Length==1 && args[0]=="--timeline-stream") return SessionChecks.ReplayTimeline();
             if(args.Length==1 && args[0]=="--shop-stream") return SessionChecks.ReplayShop();
             if(args.Length==1 && args[0]=="--stream") {
                 Console.InputEncoding=new System.Text.UTF8Encoding(false);
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
+            if(args.Length==1 && args[0]=="--input-loop") return InputLoopChecks.Run();
             if(args.Length==1 && args[0]=="--cadence") return CadenceChecks.Run();
             if(args.Length==1 && args[0]=="--transitions") return TransitionChecks.Run();
             if(args.Length==1 && args[0]=="--item-stress") {
@@ -145,6 +148,8 @@ namespace HexAssistant {
             PresenceChecks.Run();
             BusyChecks.Run();
             LoadingChecks.Run();
+            InputChecks.Run();
+            InputLoopChecks.CheckLoading();
             SpawnChecks.Run();
             OpeningStream.CheckTransitions();
             PendingSlotChecks.Run();

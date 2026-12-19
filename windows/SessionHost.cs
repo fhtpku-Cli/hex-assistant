@@ -52,6 +52,7 @@ namespace HexAssistant {
         internal bool Visible { get { return overlay.Visible; } }
         internal Advice Current { get; private set; }
 
+        internal event Action Interrupted;
         void Lost(object sender, EventArgs args) { Interrupt(); }
         void Closed(object sender, EventArgs args) { Dispose(); }
         void Tick(object sender, EventArgs args) { Poll(); }
@@ -67,6 +68,7 @@ namespace HexAssistant {
             iconPanel = Rectangle.Empty;
             row = null;
             Discard();
+            if (Interrupted != null) Interrupted();
         }
 
         void Discard(int slot = -1) {
@@ -121,14 +123,51 @@ namespace HexAssistant {
             lastResponse = responseMs;
             Player parsed = timed ? sequence.Read(response,responseMs) : PlayerParser.Parse(response,key,true);
             if (parsed == null || (timed && imageMs < sequence.RestartedAt)) { Interrupt(); return false; }
-            key = parsed.Session;
-            if (key != session) {
-                Interrupt();
-                if (Busy) return false;
-                analyzer.Reset();
-                session = key;
+            return Process(parsed,canvas,dpi,responseMs,imageMs);
+        }
+
+        // 只在收到新的本人响应后允许一张画面进入识别。只保存解析后的本人状态。
+        internal Player Receive(string response,long stamp) {
+            if (disposed) return null;
+            long now = clock();
+            if (stamp < 0 || stamp <= lastResponse || stamp > now || now - stamp > LifetimeMs) {
+                RejectInput();
+                return null;
             }
-            if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
+            lastResponse = stamp;
+            var player = sequence.Read(response,stamp);
+            if (player == null || (submittedPlayer != null && !RoundTracker.SameBuild(player,submittedPlayer)))
+                Interrupt();
+            return player;
+        }
+
+        internal void RejectInput() {
+            if (disposed) return;
+            sequence.CancelPending();
+            Interrupt();
+        }
+
+        internal bool ReceiveFrame(Player player,long stamp,Bitmap canvas,float dpi,long imageMs) {
+            if (disposed) return false;
+            long now = clock();
+            // 明确缺图只撤回显示，不抹掉连续两次合法的加载响应。
+            if (canvas == null) { Interrupt(); return false; }
+            if (canvas.Size != owner.ClientSize || !overlay.CanShow() ||
+                imageMs < 0 || imageMs <= lastTime || imageMs > now || now-imageMs > LifetimeMs ||
+                !(dpi > 0 && dpi <= 8) || (player != null && (stamp != lastResponse ||
+                imageMs < stamp || imageMs-stamp > 250 || now-stamp > LifetimeMs))) {
+                RejectInput();
+                return false;
+            }
+            lastTime = imageMs;
+            if (player != null) return Process(player,canvas,dpi,stamp,imageMs);
+            // 无独立响应时，新图只用于撤回，既不积累读数也不延长旧建议寿命。
+            if (scale != dpi || (submittedPlayer != null && now-sampled > LifetimeMs)) Interrupt();
+            else if (submittedPlayer != null) ObserveChanges(submittedPlayer,canvas,imageMs,true);
+            return false;
+        }
+
+        void ObserveChanges(Player parsed,Bitmap canvas,long imageMs,bool onlyCheck) {
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             bool missing = (regions != null && PanelPresence.Missing(canvas,regions)) ||
                 (buttons != null && PanelPresence.Missing(canvas,buttons,true)) ||
@@ -141,7 +180,7 @@ namespace HexAssistant {
             bool changedRecord = history != null && records.Differs(history);
             bool sameBuild = RoundTracker.SameBuild(parsed,submittedPlayer);
             if (missing || changed || changedRecord || selected || !sameBuild) {
-                if (Busy) {
+                if (Busy || onlyCheck) {
                     if (missing || !sameBuild) Interrupt();
                     else {
                         // 只在确认原排没动且出现配套标记时保留槽位约束。
@@ -157,11 +196,22 @@ namespace HexAssistant {
                     markers = status;
                 }
             }
-            if (Busy) {
-                // 还没有框时不能核对中途出现的画面。重复提交同一采样时刻不算新帧。
-                if (pending != null && regions == null && imageMs > submitted) unlocatedGap = true;
-                return false;
+            // 还没有框时不能核对中途出现的画面。重复提交同一采样时刻不算新帧。
+            if (pending != null && regions == null && imageMs > submitted) unlocatedGap = true;
+        }
+
+        bool Process(Player parsed,Bitmap canvas,float dpi,long responseMs,long imageMs) {
+            long now = clock();
+            string key = parsed.Session;
+            if (key != session) {
+                Interrupt();
+                if (Busy) return false;
+                analyzer.Reset();
+                session = key;
             }
+            if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
+            ObserveChanges(parsed,canvas,imageMs,false);
+            if (Busy) return false;
             unlocatedGap = false;
             submittedPlayer = parsed;
             submitted = imageMs;

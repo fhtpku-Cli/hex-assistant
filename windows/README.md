@@ -4,7 +4,7 @@
 
 ## 当前开发路径
 
-`SessionHost` 把同一时刻的本地响应和自有画布送入后台识别。`PanelLocator` 定位候选、商店和已选区域，`Analysis` 合并读数，`RoundTracker.Follow` 确认连续证据，`OfferPlan` 和 `ItemPlan` 计算建议，最后由 `StripOverlay` 绘制。`Build.ps1 -Test` 会在自有离屏窗体验证这条路径。复现结果和样本限制见[联调记录](联调记录.md)。目前没有连接游戏的输入源。
+`SessionInput` 可在自有窗体线程分别接收接口响应和画面，最新一份本人状态只能配一张画面。`SessionHost` 也接受直接配好的样本。两条路径共用后台识别和贴条撤回逻辑。`PanelLocator` 定位候选、商店和已选区域，`Analysis` 合并读数，`RoundTracker.Follow` 确认连续证据，`OfferPlan` 和 `ItemPlan` 计算建议，最后由 `StripOverlay` 绘制。`Build.ps1 -Test` 会在自有离屏窗体验证这条路径。复现结果和样本限制见[联调记录](联调记录.md)。目前没有连接游戏的输入源。
 
 ## 旧版 0.2 演示路径
 

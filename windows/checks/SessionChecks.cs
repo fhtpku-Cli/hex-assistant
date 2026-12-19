@@ -151,10 +151,10 @@ namespace HexAssistant {
 
         // 每行是采样毫秒、制表符和一份响应。原时间间隔只用于过期判断，不模拟真实耗时。
         // 始终使用同一张自绘商店，逐帧重走识别和异步绘制，不还原实际开店或选卡时刻。
-        internal static int ReplayTimeline() {
+        internal static int ReplayTimeline(bool split=false) {
             Console.InputEncoding = new System.Text.UTF8Encoding(false);
             long now = 0;
-            int total = 0, changed = 0, gaps = 0, shown = 0, noTarget = 0;
+            int total = 0, changed = 0, gaps = 0, shown = 0, noTarget = 0, extra = 0;
             Player previous = null;
             using (var owner = new TestOwner { FormBorderStyle = FormBorderStyle.None, Opacity = 0,
                 StartPosition = FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new Rectangle(-24000,-23000,1440,810) })
@@ -163,13 +163,25 @@ namespace HexAssistant {
             using (var scene = Compose(owner.ClientSize,shop,one)) {
                 Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
                 owner.Show();
-                using (var host = new SessionHost(owner,null,() => now)) {
+                using (var host = new SessionHost(owner,null,() => now))
+                using (var input = split ? new SessionInput(host) : null) {
                     string line;
                     while ((line = Console.ReadLine()) != null) {
                         int sep = line.IndexOf((char)9);
                         long stamp;
                         if (sep < 1 || !Int64.TryParse(line.Substring(0,sep),out stamp) || stamp <= now) return 1;
                         bool gap = previous != null && stamp - now > 750;
+                        if (split && previous != null) {
+                            long previousStamp=now;
+                            // 检查到首次超过有效期即可，长时间断流不补造整段采样。
+                            for (int age=50; age<=800 && age<stamp-previousStamp; age+=50) {
+                                bool visible=host.Visible;
+                                now=previousStamp+age; host.Poll();
+                                Check(!input.Frame(scene,1,now),"一份响应重复使用");
+                                Check(host.Visible==(age<=750 && visible),"中间帧改变了贴条寿命");
+                                extra++;
+                            }
+                        }
                         if (gap) gaps++;
                         now = stamp;
                         string json = line.Substring(sep+1);
@@ -184,7 +196,11 @@ namespace HexAssistant {
                         previous = p; total++;
                         host.Poll();
                         Check(!gap || !host.Visible, "断流未隐藏");
-                        Check(host.SubmitTimed(json,scene,1f,now,now), "未接受历史帧");
+                        if (split) {
+                            input.Response(json,now);
+                            Check(!reset || !host.Visible,"只有响应时未及时撤回 "+total);
+                            Check(input.Frame(scene,1,now),"未接受独立历史采样 "+total);
+                        } else Check(host.SubmitTimed(json,scene,1f,now,now), "未接受历史帧");
                         Check(!reset || !host.Visible, "整帧识别结束前仍保留已失效出装，序号 " + total);
                         Drain(host);
                         p.ExpectedPicks = 1;
@@ -205,6 +221,7 @@ namespace HexAssistant {
                 }
                 owner.Close();
             }
+            if (split) Console.WriteLine("独立画面额外检查={0}",extra);
             Console.WriteLine("逐条回放={0} 首帧或变化撤回={1} 其中超时={2} 单件建议={3} 稳定无目标={4}",total,changed,gaps,shown,noTarget);
             return shown > 0 && total == changed + shown + noTarget ? 0 : 1;
         }
