@@ -18,7 +18,7 @@ namespace HexAssistant {
             new[] { "周末在公园散步", "看云慢慢飘过去" },
             new[] { "厨房里飘着饭香", "窗外刚下过小雨" }
         };
-        static readonly Size[] Sizes = { new Size(1920, 1080), new Size(2560, 1440) };
+        static readonly Size[] Sizes = { new Size(1440, 900), new Size(1600, 900), new Size(1920, 1080), new Size(2560, 1440) };
         static readonly int[] ColumnCounts = { 3, 4 };
         const string ChosenName = "急救用具";
 
@@ -356,6 +356,35 @@ namespace HexAssistant {
         internal static Bitmap CadenceScene(Size size, int count, out OwnedGrid grid) {
             grid=BuildGrid();
             return Draw(size,count,Defect.None,ResolveFaces(),GameData.Augments[ChosenName].SmallIcon);
+        }
+
+        // 每个高度从新进程启动。只计自动采样开始到四条贴条可见，包含首次构建参考字形。
+        internal static int FirstDisplay(int height) {
+            if (!new[]{720,768,900,1050,1080,1152,1200,1296,1440}.Contains(height)) return 2;
+            var size=new Size(height*16/9,height);
+            var json=SessionChecks.TimedSample(400,9);
+            using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0, ShowInTaskbar=false,
+                StartPosition=FormStartPosition.Manual, Bounds=new Rectangle(new Point(-24000,-23000),size) }) {
+                Expect(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"窗口必须离屏");
+                owner.Show();
+                Expect(owner.ClientSize==size,"宿主尺寸变化");
+                OwnedGrid grid;
+                using (var canvas=CadenceScene(size,4,out grid))
+                using (var host=new SessionHost(owner,references:grid))
+                using (var sampler=new SessionSampler(host,token=>json,()=>(Bitmap)canvas.Clone(),()=>1f)) {
+                    long start=host.Now;
+                    sampler.Start();
+                    while (!host.Visible && host.Now-start<4000) {
+                        Application.DoEvents();
+                        System.Threading.Thread.Sleep(1);
+                    }
+                    long elapsed=host.Now-start;
+                    Expect(host.Visible && host.CompletedFrames>=2 && !owner.ContainsFocus &&
+                        host.Current.Tips.Select(t=>t.Title).SequenceEqual(Titles),"首次展示未通过");
+                    Console.WriteLine("初次四栏 高={0} 确认={1} 耗时={2}ms",height,host.CompletedFrames,elapsed);
+                }
+            }
+            return 0;
         }
 
         internal static void Run() {

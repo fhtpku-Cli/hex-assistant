@@ -6,8 +6,8 @@ using System.Linq;
 
 namespace HexAssistant {
     internal static class InkChecks {
-        static Bitmap Image(string name, int px, FontFamily family, FontStyle style, int shift, bool body, bool flat) {
-            Func<int,int> u=d=>(int)Math.Round(d*px/24.0);
+        static Bitmap Image(string name, int px, FontFamily family, FontStyle style, int shift, bool body, bool flat, int height=0) {
+            Func<int,int> u=d=>(int)Math.Round(height==0 ? d*px/24.0 : d*height/1200.0);
             var card=new Bitmap(u(364),u(586));
             using(var g=Graphics.FromImage(card))
             using(var title=new Font(family,px,style,GraphicsUnit.Pixel))
@@ -69,6 +69,43 @@ namespace HexAssistant {
                 Console.WriteLine("字体 {0} {1} 原位={2}/36 上移={3}/36 纯底对照={4}/6 无效={5} 错认={6}",family.Name,style,full,raised,control,negative,wrong);
             }
             if(errors>0) throw new Exception("渐变卡面漏读或误报");
+        }
+
+        // 卡框随画面高度缩放，字号却按设计值分别取整；取整后的整词仍须读对。
+        internal static void Rounding() {
+            var reader=new RegionReader();
+            string[] positive={"火上浇油","循环往复","坦克引擎","吞噬灵魂","大力","灵巧"};
+            string[] invalid={"火上涂油","全心为","循环往复？"};
+            int hit=0, total=0, raisedHit=0, raisedTotal=0, negatives=0, wrong=0;
+            foreach (var font in new[]{"Microsoft YaHei","DengXian"})
+            using (var family=new FontFamily(font))
+            foreach (int design in new[]{22,24})
+            foreach (int height in new[]{768,900,1080,1440}) {
+                double exact=design*height/1200.0;
+                foreach (int px in new[]{(int)Math.Floor(exact),(int)Math.Ceiling(exact)}.Distinct())
+                foreach (int shift in new[]{0,-22}) {
+                    foreach (string word in positive.Concat(invalid)) {
+                        bool ok=positive.Contains(word);
+                        using (var img=Image(word,px,family,FontStyle.Regular,shift,true,false,height)) {
+                            var seen=reader.ReadSeparate(img,new[]{new Rectangle(Point.Empty,img.Size)}).Names.SingleOrDefault();
+                            if (ok) {
+                                total++;
+                                if (shift!=0) raisedTotal++;
+                                if (seen==word) { hit++; if (shift!=0) raisedHit++; }
+                                else Console.WriteLine("字号取整漏读 {0} 设计{1} 字{2} 高{3} 移{4}: {5} => {6}",font,design,px,height,shift,word,seen??"无");
+                            } else {
+                                negatives++;
+                                if (seen!=null) {
+                                    wrong++;
+                                    Console.WriteLine("字号取整错认 {0} 设计{1} 字{2} 高{3} 移{4}: {5} => {6}",font,design,px,height,shift,word,seen);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Console.WriteLine("字号取整 正例={0}/{1} 上移={2}/{3} 反例={4} 错认={5}",hit,total,raisedHit,raisedTotal,negatives,wrong);
+            if (total!=360 || raisedTotal!=180 || negatives!=180 || hit!=total || raisedHit!=raisedTotal || wrong>0) throw new Exception("字号取整漏读或误报");
         }
     }
 }

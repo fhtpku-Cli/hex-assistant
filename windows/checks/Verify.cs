@@ -109,6 +109,10 @@ namespace HexAssistant {
                 SamplerPickChecks.Run();
                 return 0;
             }
+            if(args.Length>0 && args[0]=="--first-display") {
+                int height;
+                return args.Length==2 && Int32.TryParse(args[1],out height) ? FontSceneChecks.FirstDisplay(height) : 2;
+            }
             if(args.Length==1 && args[0]=="--cadence") return CadenceChecks.Run();
             if(args.Length==1 && args[0]=="--transitions") return TransitionChecks.Run();
             if(args.Length==1 && args[0]=="--item-stress") {
@@ -132,6 +136,7 @@ namespace HexAssistant {
                 ToneSequenceChecks.Edges();
                 TextureChecks.Run();
                 InkChecks.Run();
+                InkChecks.Rounding();
                 FontSceneChecks.Run();
                 ExtraLabelChecks.Run();
                 return 0;

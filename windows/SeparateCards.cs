@@ -315,16 +315,33 @@ namespace HexAssistant {
 
         // 720p 窄卡下，按 16 个设计单位缩放后可能只有 9px。
         const int MinContrastFont = 9, MinLabelFont = 7;
-        static bool MatchTitle(string key, int size, out string word) {
-            foreach (var fonts in ContrastFonts)
-                if (fonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return true;
-            word=null;
-            return false;
+        // 卡框和字号各自取整。例如 900 高时卡框为 440，22 号字可能落在 16 或 17 像素。
+        // 只试三个设计字号对应的上下整数。按字宽安排顺序，不缩放笔画或拼接近似名称。
+        static string MatchTitle(string key, Rectangle box, int cardHeight) {
+            var sizes=new List<int>(6);
+            foreach (int design in new[]{24,22,16}) {
+                int scaled=design*cardHeight;
+                int nearest=(scaled+293)/586;
+                sizes.Add(nearest);
+                if (scaled%586!=0) sizes.Add(nearest+(nearest*586<scaled ? 1 : -1));
+            }
+            // 优先试接近整数字宽的字号，给两端留白约十分之一字宽。笔画高过字号时降低优先级。
+            // 打平时先试常用的 22 号设计值。这里只改变加载次序，仍要核对完整字形。
+            foreach (int size in sizes.Distinct().Where(s=>s>=MinContrastFont && s<=MaxTitleFont && box.Height<=s+2)
+                .OrderBy(s=>Math.Abs(box.Width+Math.Round(s*.10)-Math.Round((double)box.Width/s)*s)+2*Math.Max(0,box.Height-s))
+                .ThenBy(s=>Math.Abs(22*cardHeight-586*s))) {
+                foreach (var fonts in ContrastFonts.Reverse()) {
+                    string word;
+                    if (fonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return word;
+                }
+            }
+            return null;
         }
 
         // 单独卡名可能因全角冒号、空格或中英文混排被切成数段。
         // 对整个标题的所有笔画一次匹配，不删除标点，也不拼接已知词的子串。
-        static Label WholeTitle(Bitmap area, int px, int small, int compact) {
+        static Label WholeTitle(Bitmap area, int cardHeight) {
+            int px=(24*cardHeight+293)/586;
             if (px < MinFont || px > MaxTitleFont) return null;
             var ink = Ink(area);
             var parts = Phrases(ink).ToArray();
@@ -335,12 +352,7 @@ namespace HexAssistant {
                 !CenteredFonts[px-MinFont].Value.TryGetValue(Shape(ink,box),out word)) {
                 string key=TitleShape(area,new int[area.Width*area.Height],false,out box);
                 if (key==null || !IsolatedWord(area,box)) return null;
-                // 先试宽度更接近整数字数的字号，仅决定加载顺序，命中仍须逐像素一致。
-                int first=px, second=small;
-                if (small>=MinFont && Math.Abs(box.Width-Math.Round((double)box.Width/small)*small)<
-                    Math.Abs(box.Width-Math.Round((double)box.Width/px)*px)) { first=small; second=px; }
-                if (!MatchTitle(key,first,out word) && (second<MinContrastFont || !MatchTitle(key,second,out word)) &&
-                    compact>=MinContrastFont && box.Height<=compact+2) MatchTitle(key,compact,out word);
+                word=MatchTitle(key,box,cardHeight);
             }
             if (word == null || !GameData.Augments.ContainsKey(word)) return null;
             return new Label { Text=word, Box=box };
@@ -453,7 +465,7 @@ namespace HexAssistant {
                     var words = raised ? null : Recognize(area);
                     if (raised || words.Count != 1 || !GameData.Augments.ContainsKey(words[0].Text) ||
                         !IsolatedWord(area,words[0].Box)) {
-                        var titleWord = WholeTitle(area,(24*c.Height+293)/586,(22*c.Height+293)/586,(16*c.Height+293)/586);
+                        var titleWord = WholeTitle(area,c.Height);
                         if (titleWord == null) return new Frame();
                         words = new List<Label> { titleWord };
                     }
