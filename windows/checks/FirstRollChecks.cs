@@ -149,7 +149,65 @@ namespace HexAssistant {
             }
         }
 
+        // 留下的两张各有一项更弱，不能把两者拼成一张零损失替代牌。
+        static void SingleReplacement(int count, bool shared, bool golden) {
+            var names = TierNames("金色");
+            var target = golden ? TierNames("棱彩")[0] : names[count];
+            var f = new Frame { Phase=Phase.Cards, Tier="金色", Names=names.Take(count).ToArray(),
+                CanReroll=new bool[count], Remaining=shared ? 2 : -1 };
+            f.CanReroll[1]=true;
+            if (!shared) { f.SlotRemaining=new int[count]; f.SlotRemaining[1]=2; }
+            if (golden) { f.Golden=new bool[count]; f.Golden[1]=true; }
+            var s=State(f);
+            var table=Scores(f.Names,new[]{67,56,49,39},new[]{32,35,35,34});
+            var rate=Rater(s,table);
+            var pools=new string[count][];
+            pools[1]=new[]{target};
+            Func<Advice> read=()=>shared && !golden ? OfferPlan.Cards(s,pools[1],rate) : OfferPlan.BySlot(s,pools,rate);
+            // 67/32 少 3 点保底，49/35 少 7 点上限。普通门槛 77，升阶门槛 82。
+            int threshold=golden ? 82 : 77;
+            table[target]=Score(threshold+2,60);
+            Check(read().Refresh=="暂不刷新", "不能分别从两张牌取上限与保底");
+            table[target]=Score(threshold+3,60);
+            Check(read().Tips[1].Label=="可刷新", "达到单张替代的损失后可刷");
+            table[names[2]]=Score(55,35);
+            table[target]=Score(threshold+1,60);
+            Check(read().Tips[1].Label=="可刷新", "另一张只差一点上限");
+            table[target]=Score(threshold,60);
+            Check(read().Refresh=="暂不刷新", "仍需补回一点上限");
+            table[names[2]]=Score(56,35);
+            Check(read().Tips[1].Label=="可刷新", "一张牌能同时保留两项时不加价");
+        }
+
+        // 同一组自绘金色牌，候选来源只为中栏提供一张模拟目标。
+        static void RefreshFlow(string hero) {
+            var engine = new Analysis();
+            var size = new System.Drawing.Size(1920,1080);
+            var pools = new string[][] { null, new[]{"命运之武器"}, null };
+            int[] left = { 2,2,3,3,3,3,1,1 };
+            using (var owned = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+            for (int i=0; i<left.Length; i++) {
+                const string names = "质变：棱彩阶|装填|缩小引擎";
+                using (var panel = RegionReaderChecks.Draw(960,380,32,false,"选择强化",names,
+                    "刷新0次|刷新"+left[i]+"次|刷新0次",""))
+                using (var image = SessionChecks.Compose(size,panel,owned)) {
+                    var frame = engine.Scan(AnalysisChecks.Sample(hero),"刷新代价",image);
+                    Check(frame!=null && String.Join("|",frame.Panel.Names)==names, "全角冒号不能切断卡名");
+                    Placement layout;
+                    var advice = engine.Commit(frame,(i+1)*120,1,out layout,null,s=>i==4 ? null : pools);
+                    bool pending = i==0 || left[i]!=left[i-1];
+                    bool replace = hero=="DrMundo" && left[i]==3 && i!=4 && !pending;
+                    string expected = pending || i==4 ? "" : replace ? "中栏刷新找命运之武器，余3次" : "暂不刷新";
+                    Check(advice.Refresh==expected && layout.Summary.IsEmpty==(expected=="") &&
+                        advice.Tips.Length==(pending ? 0 : 3) && layout.Strips.Length==advice.Tips.Length &&
+                        (pending || (advice.Tips[1].Label=="可刷新")==replace),hero+" 刷新代价第"+(i+1)+"帧");
+                }
+            }
+        }
+
         internal static void Run() {
+            RefreshFlow("DrMundo");
+            RefreshFlow("Rell");
             int thresholdCases = 0, swapCases = 0;
             foreach (int count in new[] { 3, 4 })
                 foreach (bool shared in new[] { true, false })
@@ -159,9 +217,10 @@ namespace HexAssistant {
                             thresholdCases += 9;
                         }
                         Swap(count, shared, golden);
+                        SingleReplacement(count, shared, golden);
                         swapCases += 2;
                     }
-            Console.WriteLine("首次刷新门槛：{0} 组分数档位；双栏机会成本换位：{1} 组", thresholdCases, swapCases);
+            Console.WriteLine("首次刷新门槛：{0} 组分数档位；双栏机会成本换位：{1} 组，单张替代 40 项，整窗 16 帧", thresholdCases, swapCases);
         }
     }
 }

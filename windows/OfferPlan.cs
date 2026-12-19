@@ -84,7 +84,7 @@ namespace HexAssistant {
             if (safe >= 0 && !IsAlternative(scores[best], scores[safe])) safe = -1;
             var tips = slots.Select(i => new Tip {
                 Title = names[i], Reason = scores[i].Reason, Highlight = i == best || i == safe,
-                Label = best < 0 ? "不适合" : i == best ? (safe < 0 ? "推荐" : "上限") : i == safe ? "稳健" : "备选"
+                Label = scores[i].Inactive ? "不适合" : i == best ? (safe < 0 ? "推荐" : "上限") : i == safe ? "稳健" : "备选"
             }).ToArray();
             var advice = new Advice();
             if (best >= 0) advice.Tips = tips;
@@ -130,13 +130,12 @@ namespace HexAssistant {
                     complete = false;
                     continue;
                 }
-                int retainedFloor = slots.Where(j => j != i).Max(j => scores[j].Floor);
-                int lostFloor = Math.Max(0, scores[i].Floor - retainedFloor);
+                // 失去一张可用牌的代价，以剩下某一张能同时保住的上限与保底计算。
+                // 一项更高不抵消另一项的损失。整排都失效时没有需要保留的收益。
+                int loss = scores[i].Inactive ? 0 : slots.Where(j => j != i && !scores[j].Inactive)
+                    .Min(j => Math.Max(0, scores[i].Value - scores[j].Value) + Math.Max(0, scores[i].Floor - scores[j].Floor));
                 int gap = bestValue - scores[i].Value;
-                // 同一张留下的牌必须同时保住上限与保底。不能把两张不同牌的优势拼起来。
-                bool covered = slots.Any(j => j != i && scores[j].Value >= scores[i].Value &&
-                    scores[j].Floor >= scores[i].Floor);
-                int cost = scores[i].Inactive || covered ? 0 : lostFloor + Math.Max(0, 10 - gap);
+                int cost = loss == 0 ? 0 : loss + Math.Max(0, 10 - gap);
                 // 升阶标记只证明下一刷。剩余刷新数不能证明有多次升阶机会。
                 int margin = upgrade || left(i) == 1 ? 15 : left(i) == 2 ? 10 : 7;
                 bool scored = false, known = true;

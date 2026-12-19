@@ -53,7 +53,7 @@ namespace HexAssistant {
                 context + " 应主推不依赖蓝量的尤里卡，实际 " + highlights[0].Title + "/" + highlights[0].Label);
             foreach (string name in ManaPicks) {
                 Tip tip = TipFor(advice, name);
-                Check(!tip.Highlight && tip.Label == "备选", context + " 不应主推 " + name + "（" + tip.Label + "）");
+                Check(!tip.Highlight && tip.Label == "不适合", context + " 无法触发时标错了 " + name + "（" + tip.Label + "）");
             }
             Check(advice.Refresh == "暂不刷新", context + " 不应追刷（" + advice.Refresh + "）");
         }
@@ -92,6 +92,8 @@ namespace HexAssistant {
                 var four=Offer(p,new[]{"蓝色屏障","溢流","由心及物","尤里卡"},new[]{2,2,2,2});
                 var a=OfferPlan.BySlot(four,null);
                 Check(a.Tips.Length==4 && a.Tips.Single(t=>t.Highlight).Title=="尤里卡",context+" 错误首选");
+                Check(a.Tips.Where(t=>ManaPicks.Contains(t.Title)).All(t=>!t.Highlight && t.Label=="不适合"),
+                    context+" 不能把耗蓝强化列为备选");
                 var three=Offer(p,new[]{"大力","灵巧","强力护盾"},new[]{2,2,2});
                 a=OfferPlan.BySlot(three,new[]{pool,pool,pool});
                 Check(a.Tips.Length==3 && a.Refresh=="" && !a.Tips.Any(t=>t.Label=="可刷新"),

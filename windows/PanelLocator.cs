@@ -267,6 +267,14 @@ namespace HexAssistant {
             return result;
         }
 
+        static bool Centered(List<Band> cells, int width) {
+            for (int i = 0; i < cells.Count; i++) {
+                double expected = (i + .5) * width / cells.Count;
+                if (Math.Abs(cells[i].Center - expected) > width * .07 / cells.Count) return false;
+            }
+            return true;
+        }
+
         static Role Classify(int[] p, int w, Rectangle box, bool textured = false) {
             // 已选标题至少容纳数个汉字。回、目等字形内圈也可能形成闭合边界。
             if (box.Width < 36 || box.Height < 12) return Role.None;
@@ -296,13 +304,13 @@ namespace HexAssistant {
                 if (r==1 && rows.Count==2 && cells.Count>1 && Fits(rows,box.Height,2) &&
                     cells[cells.Count-1].End-cells[0].Start < box.Width/2)
                     cells = Bands(horizontal,band.Length);
+                // 候选行的全角冒号也会分开两侧汉字。只在原分列不成立时重试，
+                // 合并后仍须三或四栏各自居中，名称和刷新按钮另由识别器核对。
+                if (r == 1 && rows.Count >= 3 && (cells.Count > 4 || !Centered(cells,box.Width)))
+                    cells = Bands(horizontal,band.Length);
                 columns[r] = cells.Count;
-                if (cells.Count > (rows.Count==2 && r==1 ? 5 : 4) || (r == 0 && cells.Count != 1)) return Role.None;
-                for (int i = 0; i < cells.Count; i++) {
-                    double expected = (i + .5) * box.Width / cells.Count;
-                    if (Math.Abs(cells[i].Center - expected) > box.Width * .07 / cells.Count)
-                        return Role.None;
-                }
+                if (cells.Count > (rows.Count==2 && r==1 ? 5 : 4) || (r == 0 && cells.Count != 1) ||
+                    !Centered(cells,box.Width)) return Role.None;
             }
             if (rows.Count == 1) return Fits(rows, box.Height, 1) ? Role.Owned : Role.None;
             if (rows.Count == 2 && Fits(rows, box.Height, 2)) {
