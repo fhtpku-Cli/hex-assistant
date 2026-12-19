@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Text;
 using System.Threading;
 
@@ -10,6 +11,22 @@ namespace HexAssistant {
         const int ByteLimit = 3 * PlayerParser.Limit + 3;
         static readonly UTF8Encoding Utf8 = new UTF8Encoding(false,true);
 
+        // 由调用者建立连接并负责请求超时。这里只接收已经返回的响应，不发起请求。
+        internal static string Read(HttpWebResponse response,CancellationToken token) {
+            if (response==null) return null;
+            using (response) {
+                if (response.StatusCode!=HttpStatusCode.OK || token.IsCancellationRequested ||
+                    !String.IsNullOrEmpty(response.ContentEncoding)) return null;
+                string transfer=response.Headers[HttpResponseHeader.TransferEncoding];
+                bool chunks=String.Equals(transfer,"chunked",StringComparison.OrdinalIgnoreCase);
+                // 不能用断开连接代替完整性证明，即便已读内容恰好能解析。
+                if (chunks ? response.Headers[HttpResponseHeader.ContentLength]!=null :
+                    transfer!=null || response.ContentLength<0) return null;
+                return Read(response.GetResponseStream(),(int)response.StatusCode,
+                    chunks ? -1 : response.ContentLength,token);
+            }
+        }
+
         internal static string Read(Stream body,int status,long length,CancellationToken token) {
             if (body==null) return null;
             try {
@@ -19,6 +36,7 @@ namespace HexAssistant {
                     using (token.Register(() => {
                         try { body.Dispose(); }
                         catch (IOException) { }
+                        catch (WebException) { }
                         catch (ObjectDisposedException) { }
                     })) {
                         var decoder=Utf8.GetDecoder();
@@ -49,6 +67,7 @@ namespace HexAssistant {
               catch (ObjectDisposedException) { }
               catch (IOException) { }
               catch (OperationCanceledException) { }
+              catch (WebException) { }
             return null;
         }
     }

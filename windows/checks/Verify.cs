@@ -94,6 +94,7 @@ namespace HexAssistant {
             if(args.Length==1 && args[0]=="--input-stream") return SessionChecks.ReplayTimeline(true);
             if(args.Length==1 && args[0]=="--body-stream") return SessionChecks.ReplayTimeline(true,true);
             if(args.Length==1 && args[0]=="--body-flow") { BodyChecks.Run(); BodyFlowChecks.Run(); return 0; }
+            if(args.Length==1 && args[0]=="--local-flow") return LocalRequestChecks.Run();
             if(args.Length==1 && args[0]=="--timeline-stream") return SessionChecks.ReplayTimeline();
             if(args.Length==1 && args[0]=="--shop-stream") return SessionChecks.ReplayShop();
             if(args.Length==1 && args[0]=="--stream") {
