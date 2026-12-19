@@ -49,7 +49,7 @@ namespace HexAssistant {
                     !GameData.Augments.ContainsKey(name)) return new Advice();
             }
             var scores = names.Select(n => rate(s, n)).ToArray();
-            if (!scores.All(Valid) || scores.All(r => r.Inactive)) return new Advice();
+            if (!scores.All(Valid)) return new Advice();
 
             bool separate = frame.SlotRemaining != null || frame.Golden != null;
             int count = names.Length;
@@ -74,19 +74,22 @@ namespace HexAssistant {
             // 等价项优先保留锁定槽位，避免仅因界面顺序不同而浪费唯一可换的槽。
             Func<int,bool> available = i => valid && frame.CanReroll[i] && left(i) != 0;
             int best = slots.Where(i => !scores[i].Inactive).OrderByDescending(i => scores[i].Value).ThenByDescending(i => scores[i].Floor)
-                .ThenBy(available).ThenBy(i => names[i], StringComparer.Ordinal).First();
-            int safe = slots.Where(i => !scores[i].Inactive && scores[i].Value >= 70 && scores[best].Value - scores[i].Value <= 20)
+                .ThenBy(available).ThenBy(i => names[i], StringComparer.Ordinal).DefaultIfEmpty(-1).First();
+            // 整排都无法触发时，不选在场牌。只有查到值得刷的目标才展示。
+            int bestValue = best < 0 ? 0 : scores[best].Value;
+            int safe = slots.Where(i => !scores[i].Inactive && scores[i].Value >= 70 && bestValue - scores[i].Value <= 20)
                 .OrderByDescending(i => scores[i].Floor).ThenByDescending(i => scores[i].Value).ThenBy(available)
                 .ThenBy(i => names[i], StringComparer.Ordinal).DefaultIfEmpty(-1).First();
             // 先选最稳者，避免为凑分差推荐被另一张全面超过的卡。
             if (safe >= 0 && !IsAlternative(scores[best], scores[safe])) safe = -1;
             var tips = slots.Select(i => new Tip {
                 Title = names[i], Reason = scores[i].Reason, Highlight = i == best || i == safe,
-                Label = i == best ? (safe < 0 ? "推荐" : "上限") : i == safe ? "稳健" : "备选"
+                Label = best < 0 ? "不适合" : i == best ? (safe < 0 ? "推荐" : "上限") : i == safe ? "稳健" : "备选"
             }).ToArray();
-            var advice = new Advice { Tips = tips };
+            var advice = new Advice();
+            if (best >= 0) advice.Tips = tips;
             if ((!separate || valid) && slots.All(i => left(i) == 0)) {
-                advice.Refresh = "刷新已用完";
+                if (best >= 0) advice.Refresh = "刷新已用完";
                 return advice;
             }
             if (!valid) return advice;
@@ -129,15 +132,15 @@ namespace HexAssistant {
                 }
                 int retainedFloor = slots.Where(j => j != i).Max(j => scores[j].Floor);
                 int lostFloor = Math.Max(0, scores[i].Floor - retainedFloor);
-                int gap = scores[best].Value - scores[i].Value;
+                int gap = bestValue - scores[i].Value;
                 // 同一张留下的牌必须同时保住上限与保底。不能把两张不同牌的优势拼起来。
                 bool covered = slots.Any(j => j != i && scores[j].Value >= scores[i].Value &&
                     scores[j].Floor >= scores[i].Floor);
-                int cost = covered ? 0 : lostFloor + Math.Max(0, 10 - gap);
+                int cost = scores[i].Inactive || covered ? 0 : lostFloor + Math.Max(0, 10 - gap);
                 // 升阶标记只证明下一刷。剩余刷新数不能证明有多次升阶机会。
                 int margin = upgrade || left(i) == 1 ? 15 : left(i) == 2 ? 10 : 7;
                 bool scored = false, known = true;
-                int required = Math.Max(70,scores[best].Value + margin + cost);
+                int required = Math.Max(70,bestValue + margin + cost);
                 string local = null;
                 int lowest = 101;
                 foreach (var name in candidates) {
@@ -182,7 +185,7 @@ namespace HexAssistant {
                 // 上限和目标保底相同才比较整栏。只认可每种结果都能达到本次门槛的优势。
                 // 不计票、不平均，不从目标数量推断概率。
                 int cushion = known && lowest >= required ? lowest-required : -1;
-                int gain = cache[local].Value - scores[best].Value - margin - cost;
+                int gain = cache[local].Value - bestValue - margin - cost;
                 if (swap >= 0) {
                     int order = gain.CompareTo(bestGain);
                     if (order == 0) order = cache[local].Floor.CompareTo(cache[target].Floor);
@@ -200,6 +203,7 @@ namespace HexAssistant {
                 target = local;
             }
             if (swap >= 0) {
+                advice.Tips = tips;
                 if (replacement >= 0) {
                     tips[replacement].Highlight = true;
                     tips[replacement].Label = tips[swap].Label;
@@ -211,7 +215,7 @@ namespace HexAssistant {
                 advice.Refresh = (count == 3 ? "左中右"[swap].ToString() : "第" + (swap + 1)) + "栏" + action + "找" + target;
                 string rest = (upgrading && left(swap) > 1 ? "，刷新余" : "，余") + left(swap) + "次";
                 if (advice.Refresh.Length + rest.Length <= 26) advice.Refresh += rest;
-            } else if (complete && considered) {
+            } else if (best >= 0 && complete && considered) {
                 advice.Refresh = !separate && frame.Remaining == 1 ? "留住最后一次刷新" : "暂不刷新";
             }
             return advice;

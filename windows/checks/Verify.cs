@@ -147,6 +147,7 @@ namespace HexAssistant {
             AlternatingChecks.Run();
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
+            InactiveRollChecks.Run();
             FirstRollChecks.Run();
             PoolFailureChecks.Run();
             SecondPickChecks.Run();
