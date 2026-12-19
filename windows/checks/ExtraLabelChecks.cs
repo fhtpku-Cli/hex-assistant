@@ -9,7 +9,7 @@ namespace HexAssistant {
 
         // 左边界取公开记录的四个读数。三栏与另一档四栏取预告素材的宽度和间距比例。
         // 垂直位置、按钮、字体、已选图案均为独立假设。
-        static Bitmap Scene(Size size, int n, bool measured, string kind, string bad) {
+        static Bitmap Scene(Size size, int n, bool measured, string kind, string bad, bool clearType) {
             int w=size.Width, h=size.Height;
             int width=(int)Math.Round(w*(measured ? .167 : .174));
             Func<double,int> px=d=>(int)Math.Round(d*width/364);
@@ -23,7 +23,7 @@ namespace HexAssistant {
             using (var fmt=new StringFormat { Alignment=StringAlignment.Center })
             using (var history=GridChecks.Panel(60,OpeningStream.AvailableTile)) {
                 g.Clear(Color.SlateGray);
-                g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint=clearType ? TextRenderingHint.ClearTypeGridFit : TextRenderingHint.AntiAliasGridFit;
                 g.DrawImageUnscaled(history,8,h-history.Height);
                 for (int i=0;i<n;i++) {
                     int x=measured ? (int)Math.Round(new[]{256,642,1026,1410}[i]*w/2000.0)
@@ -52,7 +52,7 @@ namespace HexAssistant {
             return image;
         }
 
-        internal static void Run() {
+        internal static void Run(bool clearType=false) {
             string json=AnalysisChecks.Sample("芮尔");
             var app=new Analysis(OpeningStream.References());
             int hit=0, missed=0, wrong=0, rejected=0;
@@ -62,7 +62,7 @@ namespace HexAssistant {
                 foreach(string bad in new[]{"","错字","缺符号","另一张","错位","缺字","无名","多字","双行"}) {
                     if(bad!="" && (group!=0 || (kind!="标记" && bad!="缺字" && bad!="无名" && bad!="多字" && bad!="双行"))) continue;
                     app.Reset();
-                    using(var image=Scene(new Size(w,w*9/16),n,group==0,kind,bad)) {
+                    using(var image=Scene(new Size(w,w*9/16),n,group==0,kind,bad,clearType)) {
                         var obs=app.Scan(json,"labels",image);
                         string where=w+" 组"+group+" "+kind+bad;
                         if(obs==null || obs.Panel.Phase!=Phase.Cards) {
@@ -82,7 +82,7 @@ namespace HexAssistant {
                     }
                 }
             }
-            Console.WriteLine("外部卡距与标签 正确={0} 漏读={1} 误判={2} 拒绝={3}",hit,missed,wrong,rejected);
+            Console.WriteLine("外部卡距与标签 正确={0} 漏读={1} 误判={2} 拒绝={3} ClearType={4}",hit,missed,wrong,rejected,clearType);
             if(hit!=48 || rejected!=80 || wrong+missed>0) throw new Exception("外部卡距与标签");
         }
     }

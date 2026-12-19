@@ -111,7 +111,9 @@ namespace HexAssistant {
             }
             if(args.Length>0 && args[0]=="--first-display") {
                 int height;
-                return args.Length==2 && Int32.TryParse(args[1],out height) ? FontSceneChecks.FirstDisplay(height) : 2;
+                bool clearType=args.Length==3 && args[2]=="--cleartype";
+                return (args.Length==2 || clearType) && Int32.TryParse(args[1],out height)
+                    ? FontSceneChecks.FirstDisplay(height,clearType) : 2;
             }
             if(args.Length==1 && args[0]=="--cadence") return CadenceChecks.Run();
             if(args.Length==1 && args[0]=="--transitions") return TransitionChecks.Run();
@@ -140,6 +142,9 @@ namespace HexAssistant {
                 SmallTitleChecks.Run();
                 FontSceneChecks.Run();
                 ExtraLabelChecks.Run();
+                RegionReader.CheckSubpixelTitles();
+                ClearTypeChecks.Run();
+                ExtraLabelChecks.Run(true);
                 return 0;
             }
             if(args.Length==1 && args[0]=="--scale-stress") {

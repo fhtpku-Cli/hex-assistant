@@ -241,12 +241,37 @@ namespace HexAssistant {
         static readonly Lazy<Dictionary<string,string>>[] CenteredFonts = Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
             .Select(px=>new Lazy<Dictionary<string,string>>(()=>RenderWords(px,true))).ToArray();
 
+        // 普通抗锯齿的红、绿笔画覆盖率接近。ClearType 在字的两侧会分别偏红和偏绿。
+        // 扣除每行底色并按各自峰值归一，避免把金字本身的色差当成分色边缘。
+        static bool HasFringes(int[] pixels, int width) {
+            int red=0, green=0;
+            foreach (int p in pixels) {
+                red=Math.Max(red,(p>>16)&255);
+                green=Math.Max(green,(p>>8)&255);
+            }
+            int warm=0, cold=0;
+            for (int row=0;row<pixels.Length;row+=width) {
+                int a=pixels[row], b=pixels[row+width-1];
+                int r=(a>>16)&255, g=(a>>8)&255;
+                int dr=((b>>16)&255)-r, dg=((b>>8)&255)-g;
+                for (int x=1;x<width-1;x++) {
+                    int p=pixels[row+x];
+                    int rp=r+dr*x/(width-1), gp=g+dg*x/(width-1);
+                    if (red-rp<90 || green-gp<60) continue;
+                    int diff=(((p>>16)&255)-rp)*255/(red-rp)-(((p>>8)&255)-gp)*255/(green-gp);
+                    if (diff>=32) warm++;
+                    if (diff<=-32) cold++;
+                    if (warm>=4 && cold>=4) return true;
+                }
+            }
+            return false;
+        }
+
         // 深色渐变上以每行两端估计底色，用最亮红通道估计金色或白色字心。
-        // 同时比较实心与半亮笔画。GDI+ 字体的两条分界分别在 107 到 122、174 到 195 之间。
-        static string TitleShape(Bitmap image, int[] pixels, bool reference, out Rectangle box) {
+        // 同时比较实心与半亮笔画。GDI+ 灰阶字体的两条分界分别在 107 到 122、174 到 195 之间。
+        static string TitleShape(Size size, int[] pixels, bool reference, out Rectangle box, bool clearType) {
             box=Rectangle.Empty;
-            int w=image.Width, h=image.Height;
-            CopyPixels(image,new Rectangle(Point.Empty,image.Size),pixels);
+            int w=size.Width, h=size.Height;
             if (!reference) {
                 int peak=0;
                 for (int i=0;i<pixels.Length;i++) {
@@ -263,10 +288,12 @@ namespace HexAssistant {
                 }
             }
             int left=w, right=-1, top=h, bottom=-1;
-            // 白字黑底的参考图低字节就是覆盖率。输入在上方已经转换到同一范围。
+            // ClearType 分色渲染时，输入和参考均取红通道。深底归一后相邻两档
+            // 大约落在 72 与 90、156 与 174 之间。灰阶抗锯齿保留原来的分档。
+            int solid=clearType ? 166 : 184, edge=clearType ? 84 : 114;
             for (int i=0;i<pixels.Length;i++) {
-                int intensity=reference ? pixels[i]&255 : pixels[i];
-                pixels[i]=intensity>=184 ? 2 : intensity>=114 ? 1 : 0;
+                int intensity=reference ? (pixels[i]>>16)&255 : pixels[i];
+                pixels[i]=intensity>=solid ? 2 : intensity>=edge ? 1 : 0;
                 if (pixels[i]==0) continue;
                 int x=i%w, y=i/w;
                 left=Math.Min(x,left); right=Math.Max(x,right);
@@ -283,7 +310,7 @@ namespace HexAssistant {
         }
 
         static Dictionary<string,string> ContrastWords(int px, bool half, IEnumerable<string> words,
-            TextRenderingHint hint=TextRenderingHint.AntiAliasGridFit, Dictionary<string,string> map=null) {
+            TextRenderingHint hint=TextRenderingHint.AntiAliasGridFit, Dictionary<string,string> map=null, int boxOffset=0) {
             if (map==null) map=new Dictionary<string,string>();
             foreach (var group in words.GroupBy(s=>s.Length<=5))
             using (var sheet=new Bitmap((group.Max(s=>s.Length)+2)*px,(px*3+1)/2))
@@ -291,16 +318,26 @@ namespace HexAssistant {
             using (var g=Graphics.FromImage(sheet)) {
                 g.TextRenderingHint=hint;
                 if (half) g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                // 改变文字框的居中位置，覆盖黑体及混排词的分色笔画差异。
+                var bounds=new RectangleF(0,0,sheet.Width+boxOffset,sheet.Height);
+                if (boxOffset!=0) {
+                    format.LineAlignment=StringAlignment.Center;
+                    format.FormatFlags=StringFormatFlags.NoClip|StringFormatFlags.NoWrap;
+                }
                 // 参考字形用同一画布和缓冲区，避免高分辨率下反复分配大块内存。
                 var pixels=new int[sheet.Width*sheet.Height];
                 foreach (string family in new[]{"Microsoft YaHei","DengXian","SimHei"})
                 foreach (var style in family=="Microsoft YaHei" ? new[]{FontStyle.Regular,FontStyle.Bold} : new[]{FontStyle.Regular}) {
                     using (var font=new Font(family,px,style,GraphicsUnit.Pixel)) {
                         foreach (string name in group) {
+                            // 微软雅黑和等线纯汉字已由中心点覆盖，额外排版只用于含标点或混排的词。
+                            if (boxOffset!=0 && family!="SimHei" && name.All(c=>c>=0x4e00 && c<=0x9fff)) continue;
                             g.Clear(Color.Black);
-                            g.DrawString(name,font,Brushes.White,sheet.Width/2,0,format);
+                            if (boxOffset!=0) g.DrawString(name,font,Brushes.White,bounds,format);
+                            else g.DrawString(name,font,Brushes.White,sheet.Width/2,0,format);
                             Rectangle box;
-                            string key=TitleShape(sheet,pixels,true,out box), existing;
+                            CopyPixels(sheet,new Rectangle(Point.Empty,sheet.Size),pixels);
+                            string key=TitleShape(sheet.Size,pixels,true,out box,hint==TextRenderingHint.ClearTypeGridFit), existing;
                             if (key==null) continue;
                             map[key]=map.TryGetValue(key,out existing) && existing!=name ? null : name;
                         }
@@ -318,6 +355,12 @@ namespace HexAssistant {
         // 720p 窄卡下，按 16 个设计单位缩放后可能只有 9px。
         const int MinContrastFont = 9, MinLabelFont = 7;
 
+        // 中心点未命中时再补矩形排版。只改留白，不变更字号或拉伸字形。
+        static readonly Lazy<Dictionary<string,string>>[][] SubpixelFonts=new[]{0,-1,-2,-3}.SelectMany(offset=>
+            new[]{true,false}.Select(half=>Enumerable.Range(MinContrastFont,MaxTitleFont-MinContrastFont+1)
+                .Select(px=>new Lazy<Dictionary<string,string>>(()=>ContrastWords(px,half,GameData.Augments.Keys,
+                    TextRenderingHint.ClearTypeGridFit,null,offset))).ToArray())).ToArray();
+
         // 小字的整词轮廓还会受抗锯齿影响。常用方式没有命中时才生成额外参考。
         // 合并时把不同名字产生的同形键记为空，不能按字体或词表顺序二选一。
         const int SmallTitleMax = 14;
@@ -334,7 +377,7 @@ namespace HexAssistant {
 
         // 卡框和字号各自取整。例如 900 高时卡框为 440，22 号字可能落在 16 或 17 像素。
         // 只试三个设计字号对应的上下整数。按字宽安排顺序，不缩放笔画或拼接近似名称。
-        static string MatchTitle(string key, Rectangle box, int cardHeight) {
+        static string MatchTitle(string key, Rectangle box, int cardHeight, bool clearType) {
             var sizes=new List<int>(6);
             foreach (int design in new[]{24,22,16}) {
                 int scaled=design*cardHeight;
@@ -348,6 +391,11 @@ namespace HexAssistant {
                 .OrderBy(s=>Math.Abs(box.Width+Math.Round(s*.10)-Math.Round((double)box.Width/s)*s)+2*Math.Max(0,box.Height-s))
                 .ThenBy(s=>Math.Abs(22*cardHeight-586*s))) {
                 string word;
+                if (clearType) {
+                    foreach (var fonts in SubpixelFonts)
+                        if (fonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return word;
+                    continue;
+                }
                 foreach (var fonts in ContrastFonts.Reverse()) {
                     if (fonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return word;
                 }
@@ -368,9 +416,12 @@ namespace HexAssistant {
             string word=null;
             if (box.Width==area.Width || box.Height==area.Height ||
                 !CenteredFonts[px-MinFont].Value.TryGetValue(Shape(ink,box),out word)) {
-                string key=TitleShape(area,new int[area.Width*area.Height],false,out box);
+                var pixels=new int[area.Width*area.Height];
+                CopyPixels(area,new Rectangle(Point.Empty,area.Size),pixels);
+                bool clearType=HasFringes(pixels,area.Width);
+                string key=TitleShape(area.Size,pixels,false,out box,clearType);
                 if (key==null || !IsolatedWord(area,box)) return null;
-                word=MatchTitle(key,box,cardHeight);
+                word=MatchTitle(key,box,cardHeight,clearType);
             }
             if (word == null || !GameData.Augments.ContainsKey(word)) return null;
             return new Label { Text=word, Box=box };
@@ -409,20 +460,28 @@ namespace HexAssistant {
             var head=Rectangle.FromLTRB(band.Left,band.Top,band.Right,normal.Top+1);
             using (var label=canvas.Clone(head,PixelFormat.Format32bppArgb)) {
                 Rectangle box;
-                string key=TitleShape(label,new int[head.Width*head.Height],false,out box);
+                var pixels=new int[head.Width*head.Height];
+                CopyPixels(label,new Rectangle(Point.Empty,label.Size),pixels);
+                bool clearType=HasFringes(pixels,head.Width);
+                string key=TitleShape(label.Size,pixels,false,out box,clearType);
                 int px=(18*card.Height+293)/586;
                 int x=head.Left+box.Left+box.Width/2-card.Left;
                 int y=head.Top+box.Top+box.Height/2-card.Top;
                 if (key==null || px<MinLabelFont || px>MaxTitleFont || box.Top<1 || box.Bottom>=head.Height ||
                     Math.Abs(x-110*card.Width/364)>px/2+2 || Math.Abs(y-251*card.Height/586)>px/3+1 ||
                     !IsolatedWord(label,box)) return false;
-                return NewLabels[px-MinLabelFont].Value.Contains(key);
+                return (clearType ? SubpixelLabels : NewLabels)[px-MinLabelFont].Value.Contains(key);
             }
         }
 
-        static readonly Lazy<HashSet<string>>[] NewLabels=Enumerable.Range(MinLabelFont,MaxTitleFont-MinLabelFont+1)
-            .Select(px=>new Lazy<HashSet<string>>(()=>new HashSet<string>(new[]{false,true}
-            .SelectMany(half=>ContrastWords(px,half,new[]{"全新！"}).Keys)))).ToArray();
+        static readonly Lazy<HashSet<string>>[] NewLabels=Labels(TextRenderingHint.AntiAliasGridFit);
+        static readonly Lazy<HashSet<string>>[] SubpixelLabels=Labels(TextRenderingHint.ClearTypeGridFit);
+
+        static Lazy<HashSet<string>>[] Labels(TextRenderingHint hint) {
+            return Enumerable.Range(MinLabelFont,MaxTitleFont-MinLabelFont+1)
+                .Select(px=>new Lazy<HashSet<string>>(()=>new HashSet<string>(new[]{false,true}
+                .SelectMany(half=>ContrastWords(px,half,new[]{"全新！"},hint).Keys)))).ToArray();
+        }
 
         // 快速排除完全没有正文的过渡帧。完整正文至少占连续七行，横向跨度至少二十像素。
         // 达标只允许等待原识别，不能确认卡名。逐行复用两个缓冲区，不保留字形。

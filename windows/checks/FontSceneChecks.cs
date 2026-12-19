@@ -200,6 +200,7 @@ namespace HexAssistant {
                     g.DrawString(title, font, ink, (RectangleF)titleBox, format);
                 }
             }
+            g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             if (defect == Defect.MissingBody && i == 1) return;
             Rectangle body = BodyBox(card, scale);
             using (var font = MakeFont(faces[(i + 1) % faces.Length], Math.Max(1, Px(20, scale))))
@@ -215,7 +216,7 @@ namespace HexAssistant {
             }
         }
 
-        static Bitmap Draw(Size size, int n, Defect defect, Face[] faces, string chosenKey) {
+        static Bitmap Draw(Size size, int n, Defect defect, Face[] faces, string chosenKey, bool clearType=false) {
             double scale = Scale(size);
             var image = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
             try {
@@ -242,6 +243,7 @@ namespace HexAssistant {
                             edge.Alignment = PenAlignment.Inset;
                             g.DrawRectangle(edge, card);
                         }
+                        if (clearType) g.TextRenderingHint=TextRenderingHint.ClearTypeGridFit;
                         DrawText(g, size, card, i, defect, scale, faces);
                         if (defect!=Defect.MissingButton || i!=1) DrawButton(g, ButtonBox(card, scale), scale);
                     }
@@ -359,7 +361,7 @@ namespace HexAssistant {
         }
 
         // 每个高度从新进程启动。只计自动采样开始到四条贴条可见，包含首次构建参考字形。
-        internal static int FirstDisplay(int height) {
+        internal static int FirstDisplay(int height, bool clearType) {
             if (!new[]{720,768,900,1050,1080,1152,1200,1296,1440}.Contains(height)) return 2;
             var size=new Size(height*16/9,height);
             var json=SessionChecks.TimedSample(400,9);
@@ -368,8 +370,8 @@ namespace HexAssistant {
                 Expect(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"窗口必须离屏");
                 owner.Show();
                 Expect(owner.ClientSize==size,"宿主尺寸变化");
-                OwnedGrid grid;
-                using (var canvas=CadenceScene(size,4,out grid))
+                var grid=BuildGrid();
+                using (var canvas=Draw(size,4,Defect.None,ResolveFaces(),GameData.Augments[ChosenName].SmallIcon,clearType))
                 using (var host=new SessionHost(owner,references:grid))
                 using (var sampler=new SessionSampler(host,token=>json,()=>(Bitmap)canvas.Clone(),()=>1f)) {
                     long start=host.Now;
@@ -381,7 +383,7 @@ namespace HexAssistant {
                     long elapsed=host.Now-start;
                     Expect(host.Visible && host.CompletedFrames>=2 && !owner.ContainsFocus &&
                         host.Current.Tips.Select(t=>t.Title).SequenceEqual(Titles),"首次展示未通过");
-                    Console.WriteLine("初次四栏 高={0} 确认={1} 耗时={2}ms",height,host.CompletedFrames,elapsed);
+                    Console.WriteLine("初次四栏 高={0} 确认={1} 耗时={2}ms ClearType={3}",height,host.CompletedFrames,elapsed,clearType);
                 }
             }
             return 0;
