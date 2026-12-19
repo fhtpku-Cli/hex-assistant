@@ -50,7 +50,7 @@ namespace HexAssistant {
                     g.DrawImageUnscaled(text,1050,920);
                 var proof=new Analysis(grid).Scan(before,"冲突",conflict);
                 Check(proof!=null && proof.History!=null && proof.History.Names.SequenceEqual(new[]{first[2]}),"同图异名反例");
-                string[] pass={"正常","买装","独立关店","独立关卡","独立动画","忙时关店","买装关店","忙时买装"};
+                string[] pass={"正常","买装","独立关店","独立关卡","独立动画","忙时关店","买装关店","忙时买装","忙时买装重开"};
                 string[] fail={"断流","过期","另图关店","单帧标记","在途异名","在途换图","在途盒子","遮挡后还原","同英雄新局","缩放切换","仅一帧候选"};
                 foreach (string mode in pass.Concat(fail)) {
                     long now=0;
@@ -74,7 +74,7 @@ namespace HexAssistant {
                         send(picked,false);
                         if (mode!="单帧标记") send(picked,false);
                         if (mode=="独立关卡" || mode=="单帧标记") probe(quiet);
-                        send(quiet,false); send(quiet,false);
+                        if (mode!="忙时买装重开") { send(quiet,false); send(quiet,false); }
                         send(shop,false); send(shop,mode!="单帧标记" && mode!="仅一帧候选");
                         if (mode=="独立关店") probe(quiet);
                         if (mode=="忙时关店") { start(shop); probe(quiet); }
@@ -87,13 +87,20 @@ namespace HexAssistant {
                         if (mode=="缩放切换") Check(!input.Frame(quiet,1.25f,now+=10) && !host.Visible,mode+" 未撤回");
                         if (mode=="断流") probe(null);
                         if (mode=="过期") { now+=741; probe(quiet); }
-                        if (mode.StartsWith("在途") || mode=="忙时买装") {
+                        int completed=host.CompletedFrames;
+                        if (mode.StartsWith("在途") || mode.StartsWith("忙时买装")) {
                             start(mode=="在途异名" ? conflict : mode=="在途换图" ? other : mode=="在途盒子" ? box : shop);
                             response=after;
                             Check(input.Response(response,now+=10) && !host.Visible,mode+" 在途未撤回");
                             Check(!input.Frame(quiet,1,now),mode+" 在途不应接收");
+                            if (mode=="忙时买装重开") {
+                                Check(input.Response(response,now+=10) && !host.Visible,mode+" 重开前旧建议复现");
+                                Check(!input.Frame(shop,1,now+=10) && !host.Visible,mode+" 旧帧未完成就接受新图");
+                            }
                         }
                         SessionChecks.Drain(host);
+                        if (mode=="忙时买装重开")
+                            Check(!host.Visible && host.Current==null && completed==host.CompletedFrames,mode+" 旧响应参与确认");
                         if (mode.Contains("买装")) {
                             response=after;
                             if (mode!="买装关店") {

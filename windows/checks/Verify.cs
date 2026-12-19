@@ -97,6 +97,7 @@ namespace HexAssistant {
             if(args.Length==1 && args[0]=="--late-icon") return SharedFlowChecks.Run(false,true);
             if(args.Length==1 && args[0]=="--shared-flow") return SharedFlowChecks.Run(false);
             if(args.Length==1 && args[0]=="--shared-stream") return SharedFlowChecks.Run(true);
+            if(args.Length==1 && args[0]=="--shop-timing") return ShopTimingChecks.Run();
             if(args.Length==1 && args[0]=="--wave-timing") return SamplerFlowChecks.MeasureWave();
             if(args.Length==1 && args[0]=="--sampler") {
                 SamplerPauseChecks.Run();

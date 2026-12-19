@@ -13,6 +13,14 @@ namespace HexAssistant {
         int pending = -1, expected = -1;
         bool boxVisible, readySlot;
         int leadingMarks;
+        // 仅提示下一次读取提前。标记本身不增加已选名单的确认次数。
+        internal bool AwaitingPick {
+            get {
+                int slot = expected >= 0 ? expected : pending;
+                return row != null && confirmed == null && slot >= 0 && slot < row.Length &&
+                    RoundTracker.GrantFor(row[slot]) == RandomGrant.None;
+            }
+        }
         internal bool MarkedOpening { get; private set; }
         internal RandomGrant PendingGrant { get; private set; }
 

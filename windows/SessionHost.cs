@@ -58,6 +58,7 @@ namespace HexAssistant {
         // 首次展示后即使选中动画暂时撤下贴条，也不能按初次定位处理。
         bool shown;
         internal bool Confirming { get { return !shown && !discarded && regions != null && cards != null; } }
+        internal bool AwaitingPick { get { return shown && Selecting && analyzer.AwaitingPick; } }
         internal bool Visible { get { return overlay.Visible; } }
         internal Advice Current { get; private set; }
 

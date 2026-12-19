@@ -19,7 +19,7 @@ namespace HexAssistant {
         CancellationTokenSource cancel;
         Task draining;
         long started, nextRead, nextFrame;
-        int confirmations;
+        int confirmations, pickReads;
         bool stopped, interrupted, ticking;
 
         internal SessionSampler(SessionHost host, Func<CancellationToken,string> read, Func<Bitmap> frame, Func<float> dpi) {
@@ -42,7 +42,7 @@ namespace HexAssistant {
 
         void Invalidate() {
             interrupted = true;
-            confirmations = 0;
+            confirmations = pickReads = 0;
             if (request == null) return;
             var source = cancel;
             // 取消通知可能执行读取方注册的回调。让它在后台完成，立即解除对原响应的引用。
@@ -52,7 +52,9 @@ namespace HexAssistant {
             cancel = null;
         }
 
-        void Begin(long now) {
+        bool Begin(long now) {
+            if (request != null || (draining != null && !draining.IsCompleted)) return false;
+            draining = null;
             started = now;
             nextRead = now + (host.Selecting ? SelectionPeriod : Period);
             cancel = new CancellationTokenSource(Deadline);
@@ -65,6 +67,7 @@ namespace HexAssistant {
                     return token.IsCancellationRequested ? null : value;
                 } catch (Exception) { return null; }
             });
+            return true;
         }
 
         void Capture(long responseStamp = -1) {
@@ -105,18 +108,26 @@ namespace HexAssistant {
                         cancel = null;
                         if (String.IsNullOrEmpty(body)) { host.RejectInput(); return; }
                         // 从开始读取计时，后台排队和读取耗时也计入新鲜度。
-                        if (input.Response(body,started)) Capture(started);
+                        if (input.Response(body,started)) {
+                            Capture(started);
+                            // 若读取已用完一个周期，取图结束后直接启动下一次。仍只允许一份在途响应。
+                            long finished = host.Now;
+                            if (!stopped && !interrupted && host.CanSample && finished >= nextRead) Begin(finished);
+                        }
                         return;
                     }
                 }
-                // 只在首次定位后加快确认。若首图期间又来过画面，仍需两次全新响应。
+                // 首次定位后加快确认。若首图期间又来过画面，仍需两次全新响应。
                 // 没有可用建议时也只提前两次，显示后恢复常规周期。
                 bool confirm = host.Confirming && !host.Busy && confirmations < 2 && now-started >= ConfirmPeriod;
-                if (request == null && (confirm || now >= nextRead)) {
-                    if (draining != null && !draining.IsCompleted) return;
-                    draining = null;
+                // 选中标记可能很短。看到标记后至多提前两次，独立帧仍不能充当选中依据。
+                bool waiting = host.AwaitingPick;
+                if (!waiting) pickReads = 0;
+                bool pick = waiting && !host.Busy && pickReads < 2 && now-started >= ConfirmPeriod;
+                if (request == null && (confirm || pick || now >= nextRead)) {
+                    if (!Begin(now)) return;
                     if (confirm) confirmations++;
-                    Begin(now);
+                    if (pick) pickReads++;
                 }
                 // 两次读取之间只检查撤回，独立画面不生成推荐、不延长上一次显示。
                 // 第一份有效画面和下一份响应之间也检查变化，防止换回原牌时误认连续。
