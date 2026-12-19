@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace HexAssistant {
     public static partial class PanelLocator {
         // 16.24 公开元素的设计尺寸。以每张完整卡框换算比例，不假定固定屏宽或绝对坐标。
         static bool Collect(List<Rectangle> shapes, Rectangle r, Size canvas) {
-            if (!IsCard(r, canvas) && !IsControl(r,canvas)) return false;
+            if (!IsCard(r, canvas) && !IsControl(r,canvas.Height)) return false;
             if (shapes.Count < 12 && !shapes.Any(a => Math.Abs(a.Left-r.Left)<=3 && Math.Abs(a.Top-r.Top)<=3 &&
                 Math.Abs(a.Right-r.Right)<=3 && Math.Abs(a.Bottom-r.Bottom)<=3)) shapes.Add(r);
             return true;
@@ -75,7 +76,7 @@ namespace HexAssistant {
             return found;
         }
 
-        static Rectangle ControlEdges(int[] p, Size size, Rectangle near) {
+        static Rectangle ControlEdges(int[] p, Size size, Rectangle near, int canvasHeight) {
             int w=size.Width, x=near.Left, y=near.Top;
             if (x<=3 || y<=3 || near.Right+6>=w || near.Bottom+6>=size.Height || near.Height<16)
                 return Rectangle.Empty;
@@ -87,7 +88,7 @@ namespace HexAssistant {
             var b=Edge(p,(y+near.Height)*w+x+4,1,w,near.Width-8,3,true);
             if (!r.HasValue || !b.HasValue) return Rectangle.Empty;
             var box = new Rectangle(x,y,near.Width+r.Value,near.Height+b.Value);
-            return IsControl(box,size) ? box : Rectangle.Empty;
+            return IsControl(box,canvasHeight) ? box : Rectangle.Empty;
         }
 
         // 双像素亮描边会产生两个相邻梯度。只把两侧都比背景亮的连续细线作为一个边缘。
@@ -106,7 +107,7 @@ namespace HexAssistant {
             return found;
         }
 
-        static Rectangle RoundedControl(int[] pixels, Size size, Rectangle r) {
+        static Rectangle RoundedControl(int[] pixels, Size size, Rectangle r, int canvasHeight) {
             int w=size.Width, dx=r.Width/4, dy=r.Height/4;
             if (r.Left<5 || r.Top<5 || r.Right+5>w || r.Bottom+5>size.Height || r.Height<16) return Rectangle.Empty;
             var l=RimEdge(pixels,(r.Top+dy)*w+r.Left,w,1,r.Height-2*dy);
@@ -115,20 +116,72 @@ namespace HexAssistant {
             var right=RimEdge(pixels,(r.Top+dy)*w+r.Right-1,w,-1,r.Height-2*dy);
             if (!l.HasValue || !t.HasValue || !right.HasValue || !b.HasValue) return Rectangle.Empty;
             var box=Rectangle.FromLTRB(r.Left+l.Value,r.Top+t.Value,r.Right-right.Value,r.Bottom-b.Value);
-            return IsControl(box,size) ? box : Rectangle.Empty;
+            return IsControl(box,canvasHeight) ? box : Rectangle.Empty;
         }
 
-        static bool IsControl(Rectangle r, Size canvas) {
-            return r.Height >= 16 && r.Height <= canvas.Height / 10 &&
+        // 纯色框可能和背景只差几个色阶。仅在四边同色且框外逐点不同，
+        // 周围没有额外强边时保留这类已定位按钮。渐变和描边仍走各自的规则。
+        static bool SolidButton(int[] p, Size size, Rectangle r) {
+            int w=size.Width;
+            if (r.Left<1 || r.Top<1 || r.Right>=w || r.Bottom>=size.Height) return false;
+            int fill=p[r.Top*w+r.Left];
+            for (int side=0;side<4;side++) {
+                int step=side<2 ? 1 : w, outward=side<2 ? w : 1;
+                if (side%2==0) outward=-outward;
+                int start=(side==1 ? r.Bottom-1 : r.Top)*w+(side==3 ? r.Right-1 : r.Left);
+                int length=side<2 ? r.Width : r.Height;
+                for (int i=0; i<length; i++) {
+                    int at=start+i*step;
+                    if (p[at]!=fill || p[at+outward]==fill) return false;
+                }
+                int space=side==0 ? r.Top : side==1 ? size.Height-r.Bottom : side==2 ? r.Left : w-r.Right;
+                for (int d=1;d<=3 && d<space;d++) {
+                    int marks=0;
+                    for (int i=4;i<length-4;i++) {
+                        int at=start+i*step+d*outward;
+                        if (Ink(p[at],p[at+outward])) marks++;
+                    }
+                    if (marks >= (length-8)*.86) return false;
+                }
+            }
+            return true;
+        }
+
+        static bool ConfirmButton(int[] pixels, Size size, Rectangle button, int canvasHeight) {
+            if (HollowButton(pixels,size.Width,button)) return false;
+            if (SolidButton(pixels,size,button)) return true;
+            var found=ControlEdges(pixels,size,button,canvasHeight);
+            if (found.IsEmpty) found=RoundedControl(pixels,size,button,canvasHeight);
+            return found==button;
+        }
+
+        // 高频撤回只复核原位置的按钮和邻近边缘，不扫描画布，也不解释图案。
+        internal static bool SameButton(Bitmap image, Rectangle button) {
+            if (image==null || !IsControl(button,image.Height)) return false;
+            // 近边可偏三像素，远边还要再搜索三像素，并检查其外侧。
+            Rectangle area=Rectangle.Inflate(button,7,7);
+            area.Intersect(new Rectangle(Point.Empty,image.Size));
+            var pixels=new int[area.Width*area.Height];
+            var data=image.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try {
+                for (int y=0; y<area.Height; y++)
+                    Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),pixels,y*area.Width,area.Width);
+            } finally { image.UnlockBits(data); }
+            button.Offset(-area.Left,-area.Top);
+            return ConfirmButton(pixels,area.Size,button,image.Height);
+        }
+
+        static bool IsControl(Rectangle r, int canvasHeight) {
+            return r.Height >= 16 && r.Height <= canvasHeight / 10 &&
                 Math.Abs(r.Width - 78.0 * r.Height / 48) <= 3;
         }
 
         // 全局找框可能把描边本身当成按钮。若内侧和框外完全相同，只有轮廓。
-        internal static bool HollowButton(Rectangle r, int width, Func<int,int,int> pixel) {
+        static bool HollowButton(int[] pixels, int width, Rectangle r) {
             if (r.Left < 1 || r.Right >= width) return false;
             for (int j=1;j<=5;j++) {
-                int y=r.Top+j*r.Height/6;
-                if (pixel(r.Left+3,y)!=pixel(r.Left-1,y) || pixel(r.Right-4,y)!=pixel(r.Right,y))
+                int at=(r.Top+j*r.Height/6)*width;
+                if (pixels[at+r.Left+3]!=pixels[at+r.Left-1] || pixels[at+r.Right-4]!=pixels[at+r.Right])
                     return false;
             }
             return true;
@@ -156,9 +209,9 @@ namespace HexAssistant {
                     Math.Abs(r.Width-control.Width)<=3 && Math.Abs(r.Height-control.Height)<=3).ToArray();
                 if (exact.Length > 1) return false;
                 accounted += exact.Length;
-                var button = exact.Length==1 ? exact[0] : ControlEdges(pixels,canvas,control);
-                if (button.IsEmpty) button=RoundedControl(pixels,canvas,control);
-                if (button.IsEmpty || HollowButton(button,canvas.Width,(x,y)=>pixels[y*canvas.Width+x])) return false;
+                var button = exact.Length==1 ? exact[0] : ControlEdges(pixels,canvas,control,canvas.Height);
+                if (button.IsEmpty) button=RoundedControl(pixels,canvas,control,canvas.Height);
+                if (button.IsEmpty || !ConfirmButton(pixels,canvas,button,canvas.Height)) return false;
                 // 按钮两侧可以容纳上移的已选栏。卡片或按钮本体被挡住仍拒绝。
                 if (c.IntersectsWith(history) || button.IntersectsWith(history) ||
                     (!proof.IsEmpty && (c.IntersectsWith(proof) || button.IntersectsWith(proof)))) return false;
@@ -341,6 +394,33 @@ namespace HexAssistant {
             .Select(px=>new Lazy<HashSet<string>>(()=>new HashSet<string>(new[]{false,true}
             .SelectMany(half=>ContrastWords(px,half,new[]{"全新！"}).Keys)))).ToArray();
 
+        // 快速排除完全没有正文的过渡帧。完整正文至少占连续七行，横向跨度至少二十像素。
+        // 达标只允许等待原识别，不能确认卡名。逐行复用两个缓冲区，不保留字形。
+        internal static bool DetailPresent(Bitmap canvas, Rectangle card) {
+            var area=DetailBand(card);
+            int width=area.Width, first=0, left=width, right=0;
+            if (width<20 || area.Height<7) return false;
+            int[] prev=new int[width], row=new int[width];
+            var data=canvas.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+            try {
+                Marshal.Copy(data.Scan0,prev,0,width);
+                for (int y=1;y<area.Height;y++) {
+                    Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,width);
+                    bool any=false;
+                    for (int x=1;x<width;x++) {
+                        if (!PanelLocator.Ink(row[x],row[x-1]) && !PanelLocator.Ink(row[x],prev[x])) continue;
+                        any=true; left=Math.Min(left,x); right=Math.Max(right,x);
+                    }
+                    if (!any) { first=y; left=width; right=0; }
+                    else if (y-first>=7 && right-left+1>=20) return true;
+                    var swap=prev; prev=row; row=swap;
+                }
+                return false;
+            } finally { canvas.UnlockBits(data); }
+        }
+
+        static Rectangle DetailBand(Rectangle card) { return PanelLocator.Relative(card,44,348,276,194); }
+
         // 正文只用来确认存在文字行。检测相邻像素边缘，缓慢变化的底色不能填满整行。
         static bool HasDetailLine(Bitmap area) {
             int w=area.Width, h=area.Height;
@@ -360,7 +440,7 @@ namespace HexAssistant {
             var anchors = new List<Rectangle>();
             foreach (Rectangle c in slots) {
                 var title = PanelLocator.TitleBand(c);
-                var details = PanelLocator.Relative(c,44,348,276,194);
+                var details = DetailBand(c);
                 using (var area = canvas.Clone(details,PixelFormat.Format32bppArgb)) {
                     if (!HasDetailLine(area)) return new Frame();
                 }

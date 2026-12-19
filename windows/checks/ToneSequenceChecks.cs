@@ -25,6 +25,39 @@ namespace HexAssistant {
             }
         }
 
+        internal static void Edges() {
+            var app = new Analysis();
+            string json = AnalysisChecks.Sample("芮尔");
+            int rows=0, faults=0;
+            foreach (int h in new[]{720,1080,1440,2160}) foreach (int n in new[]{3,4})
+            foreach (var tone in new[]{RerollTone.Unknown,RerollTone.Warm,RerollTone.Cool})
+            using (var image=SeparateChecks.Draw(h*16/9,h,n,h/1080.0,"")) {
+                if (tone!=RerollTone.Unknown) for (int i=0;i<n;i++) Paint(image,n,i,tone,h/1080.0);
+                var input=app.Scan(json,"分栏",image);
+                string label=h+"p/"+n+"栏/"+tone;
+                Check(input!=null && input.Buttons!=null && input.Buttons.Length==n &&
+                    !PanelPresence.Missing(image,input.Buttons,true),label+" 完整按钮丢失");
+                rows++;
+                foreach (var r in input.Buttons) {
+                    var area=Rectangle.Inflate(r,4,4);
+                    using (var original=image.Clone(area,image.PixelFormat))
+                    for (int fault=0;fault<4;fault++) {
+                        using (var g=Graphics.FromImage(image)) {
+                            if (fault==0) g.FillRectangle(Brushes.SlateGray,r.X+r.Width/3,r.Y,r.Width/3,5);
+                            if (fault==1) g.FillRectangle(Brushes.SlateGray,r.X,r.Y+r.Height/3,5,r.Height/3);
+                            if (fault==2) g.FillRectangle(Brushes.White,r.X,r.Y-3,r.Width,1);
+                            if (fault==3) g.FillRectangle(Brushes.SlateGray,r.X+r.Width/3,r.Bottom-4,r.Width/3,4);
+                        }
+                        Check(PanelPresence.Missing(image,input.Buttons,true),label+" 未撤回 "+r+"/"+fault);
+                        using (var g=Graphics.FromImage(image)) g.DrawImageUnscaled(original,area.Location);
+                        Check(!PanelPresence.Missing(image,input.Buttons,true),label+" 还原后误撤");
+                        faults++;
+                    }
+                }
+            }
+            Console.WriteLine("独立按钮逐栏检查：正常 {0}，边框破损及还原 {1}",rows,faults);
+        }
+
         internal static void Run() {
             var json = AnalysisChecks.Sample("芮尔");
             int rows=0, frames=0;
@@ -53,7 +86,7 @@ namespace HexAssistant {
                             } else if (fault==2) g.FillRectangle(Brushes.SlateGray,button.X,button.Y,button.Width/2,6);
                             else g.FillRectangle(Brushes.White,button.X,button.Y-3,button.Width,1);
                         }
-                        if (fault==0) Check(PanelPresence.Missing(broken,input.Buttons,true),"空框未撤");
+                        Check(PanelPresence.Missing(broken,input.Buttons,true),height+"p 按钮异常未立即撤回 "+fault);
                         var bad=app.Scan(json,"色差",broken);
                         Check(bad==null || bad.Panel.Phase!=Phase.Cards,height+"p 误认边缘 "+fault);
                     }

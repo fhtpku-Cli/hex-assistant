@@ -123,6 +123,7 @@ namespace HexAssistant {
                 return CatalogChecks.Run();
             }
             if(args.Length==1 && args[0]=="--texture-stress") {
+                ToneSequenceChecks.Edges();
                 TextureChecks.Run();
                 InkChecks.Run();
                 FontSceneChecks.Run();
@@ -189,6 +190,7 @@ namespace HexAssistant {
             CompactGridChecks.Run();
             HudWindowChecks.Run();
             RefreshBusyChecks.Run();
+            DetailGapChecks.Run();
             AlternatingWindowChecks.Run();
             HistoryBusyChecks.Run();
             SelectionBusyChecks.Run();

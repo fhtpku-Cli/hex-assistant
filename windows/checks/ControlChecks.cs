@@ -5,7 +5,27 @@ using System.Linq;
 
 namespace HexAssistant {
     internal static class ControlChecks {
+        static void SolidEdges() {
+            var json=AnalysisChecks.Sample("芮尔");
+            var engine=new Analysis();
+            foreach (int h in new[]{720,1080,1440}) foreach (int n in new[]{3,4})
+            using (var image=SeparateChecks.Draw(h*16/9,h,n,h/1080.0,"")) {
+                var initial=engine.Scan(json,"边框",image);
+                var r=initial.Buttons[1];
+                using (var g=Graphics.FromImage(image))
+                using (var fill=new SolidBrush(Color.FromArgb(109,125,138))) g.FillRectangle(fill,r);
+                var valid=engine.Scan(json,"边框",image);
+                if (valid==null || valid.Panel.Phase!=Phase.Cards || PanelPresence.Missing(image,initial.Buttons,true))
+                    throw new Exception("弱对比纯色框误撤 "+h+"/"+n);
+                using (var g=Graphics.FromImage(image)) g.FillRectangle(Brushes.White,r.X,r.Top-3,r.Width,1);
+                var invalid=engine.Scan(json,"边框",image);
+                if ((invalid!=null && invalid.Panel.Phase==Phase.Cards) || !PanelPresence.Missing(image,initial.Buttons,true))
+                    throw new Exception("纯色框多一条边仍显示 "+h+"/"+n);
+            }
+        }
+
         internal static void Run() {
+            SolidEdges();
             var app = new Analysis();
             var json = AnalysisChecks.Sample("芮尔");
             int total = 0, misses = 0, wrong = 0, negatives = 0;
@@ -46,7 +66,7 @@ namespace HexAssistant {
                     if (valid) {
                         total++;
                         if (!read) { misses++; Console.WriteLine("漏读 {0}/{1}/{2}",width,n,fault); }
-                        else if (obs.Buttons==null || !boxes.SequenceEqual(obs.Buttons) || PanelPresence.Missing(canvas,obs.Buttons) ||
+                        else if (obs.Buttons==null || !boxes.SequenceEqual(obs.Buttons) || PanelPresence.Missing(canvas,obs.Buttons,true) ||
                             obs.Panel.Names.Length!=n || obs.Panel.Remaining!=-1 || obs.Panel.SlotRemaining!=null ||
                             obs.Panel.Anchors.Where((a,i)=>!a.Contains(boxes[i])).Any()) wrong++;
                     } else { negatives++; if (read) { wrong++; Console.WriteLine("误放 {0}/{1}/{2}",width,n,fault); } }
