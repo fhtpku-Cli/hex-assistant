@@ -45,7 +45,11 @@ namespace HexAssistant {
                 gear.Add(item.Name);
                 hasManaItem |= item.GrantsMana;
             }
-            return new Build(hero, picks, gear, s.Player, hasManaItem).Evaluate(name)
+            int bonus = 0;
+            if (s.FirstPickObserved && s.Ready && s.Phase == Phase.Cards && s.Current != null && s.Current.Phase == Phase.Cards &&
+                picks.Count == 1 && s.Player.ExpectedPicks == 1 && RoundTracker.GrantFor(s.Chosen[0]) == RandomGrant.None)
+                bonus = GameData.Augments[name].SecondBonus;
+            return new Build(hero, picks, gear, s.Player, hasManaItem, bonus).Evaluate(name)
                 ?? SkillEffects.Rate(s, name) ?? Tactics.Rate(s, name) ?? RareEffects.Rate(s, name);
         }
 
@@ -55,6 +59,7 @@ namespace HexAssistant {
 
         private sealed class Build {
             readonly HeroInfo hero;
+            readonly int secondBonus;
             readonly HashSet<string> picks, gear;
             readonly bool toAttack, toPower, toSpeed, speedConverted;
             readonly bool snowball, late, early, marksman, front, attack, caster, physical, magic, poke, dot, dash, control;
@@ -71,7 +76,8 @@ namespace HexAssistant {
             bool Has(params string[] names) { return picks.Overlaps(names); }
             bool Own(params string[] names) { return gear.Overlaps(names); }
 
-            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player, bool hasManaItem) {
+            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player, bool hasManaItem, int bonus) {
+                secondBonus = bonus;
                 int level = player.Level;
                 snowball = player.HasSnowball;
                 hero = h; picks = chosen; gear = items;
@@ -114,6 +120,18 @@ namespace HexAssistant {
                 if (late) return Score(fits ? 53 : 36, 36, "拿得偏晚，叠层时间短");
                 if (!fits) return Score(49, 35, "叠层收益有限");
                 return Score(early ? 89 : 77, early ? 60 : 54, reason);
+            }
+
+            // 只在已选名单核实后计算第二项的起始属性，抽到的随机奖励不能拿入口牌代替。
+            Rating SecondGrowth(string name, bool fits, string reason) {
+                var growth = Growth(fits, reason);
+                if (secondBonus == 0) return growth;
+                bool hp = name == "吞噬灵魂";
+                string start = "第二选送" + secondBonus + (hp ? "生命" : "法强");
+                string extra = hp ? (control ? "定身继续叠" : "后续难叠") :
+                    toAttack ? "转为攻击力" : magic ? "命中继续叠" : "法强收益低";
+                // 即时兑现主要改善保底。缺少后续触发条件时，仍不把它当成高成长目标。
+                return Score(growth.Value + 7, Math.Min(growth.Value + 7, growth.Floor + 16), start + "，" + extra);
             }
 
             Rating Upgrade(bool owned, bool fits, string reason) {
@@ -218,8 +236,8 @@ namespace HexAssistant {
                         if (Has("循环往复", "无限循环往复") || (!toAttack && Has("尤里卡"))) return Score(85, 77, "已有急速还能换移速");
                         return Score(60, 51, "急速堆高后移速更强");
                     case "超凡邪恶":
-                        if (toAttack) return Growth(physical, "技能命中叠法强，再转攻击力");
-                        return Growth(magic, "反复命中能永久叠法强");
+                        if (toAttack) return SecondGrowth(name, physical, "技能命中叠法强，再转攻击力");
+                        return SecondGrowth(name, magic, "反复命中能永久叠法强");
                     case "无限循环往复": case "缩小引擎":
                         return Growth(caster || heal || control, "参与击杀能继续叠急速");
                     case "叠角龙":
@@ -320,7 +338,7 @@ namespace HexAssistant {
                         if (control) return Score(81, 64, "自身硬控可触发强化");
                         return Score(41, 34, "缺稳定定身手段");
                     case "吞噬灵魂":
-                        return Growth(control, "定身能持续叠最大生命值");
+                        return SecondGrowth(name, control, "定身能持续叠最大生命值");
                     case "冰寒":
                         if (Is("Ashe Anivia Cassiopeia Nasus Zilean Seraphine MissFortune KogMaw Rumble Swain Velkoz Karma") || Own("瑞莱的冰晶节杖", "冰脉护手")) return Score(80, 72, "已有减速更方便留人");
                         return Score(41, 34, "缺少能持续施加的减速");

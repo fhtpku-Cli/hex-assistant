@@ -15,7 +15,7 @@ namespace HexAssistant {
     }
     public sealed class AugInfo {
         public string Name, Key, Tier, Text, SmallIcon;
-        public int Id, Tags;
+        public int Id, Tags, SecondBonus;
     }
     public sealed class ItemInfo {
         public string Name;

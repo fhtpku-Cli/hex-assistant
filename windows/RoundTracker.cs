@@ -22,7 +22,8 @@ namespace HexAssistant {
         private readonly HashSet<string> rewarded = new HashSet<string>();
         // 冲突后仅用旧记录检查包含关系，不把旧记录交给推荐层。
         private string[] confirmed = new string[0];
-        private bool paused;
+        private bool paused, firstPickObserved;
+        private string[] openingRow;
         private RandomGrant waiting;
         // 单帧只增加限制。稳定后才允许用同排的普通棱彩排除混沌。
         private int chaosBase = -1;
@@ -33,6 +34,7 @@ namespace HexAssistant {
         // 暂时中断只撤销展示资格，不允许同一局的历史下限和已见集合倒退。
         public void Interrupt() {
             previous = null;
+            openingRow = null;
             missingSlot = -1;
             previousOwned = null;
             previousCount = -1;
@@ -45,6 +47,7 @@ namespace HexAssistant {
             Interrupt();
             following = false;
             minimumCount = 0;
+            firstPickObserved = false;
             confirmed = new string[0];
             paused = false;
             waiting = RandomGrant.None;
@@ -249,6 +252,8 @@ namespace HexAssistant {
             bool conflict = expected < -1 || visibleOwnedCount < -1 || (expected >= 0 && count != expected);
             bool known = count >= minimumCount && !conflict && (!dual || visibleOwnedCount >= 0);
             bool complete = known && f.Phase != Phase.Chosen && Complete(f, count);
+            if (openingRow != null && (conflict || (count == 0 && f.Phase == Phase.Cards &&
+                !openingRow.SequenceEqual(f.Names)))) openingRow = null;
             // 盒子可能整套替换，数量不变也不能沿用旧名单。出现过候选本身不证明选中。
             if (follow && previous != null && previous.Phase == Phase.Cards &&
                 previous.Current.Names.Contains("潘朵拉的盒子") &&
@@ -286,6 +291,11 @@ namespace HexAssistant {
                 bool unchanged = follow && valid && count == confirmed.Length && confirmed.SequenceEqual(record.Names);
                 paused = !matched && (paused || !unchanged);
                 if (matched) {
+                    // 盒子可能一换一。只有在空栏看过完整首排，又确实读到其中一项时才计入第二项收益。
+                    if (waiting != RandomGrant.None || count != 1) firstPickObserved = false;
+                    else if (confirmed.Length == 0)
+                        firstPickObserved = openingRow != null && openingRow.Contains(record.Names[0]);
+                    if (count > 0) openingRow = null;
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
                     if (waiting != RandomGrant.None || (chaosBase >= 0 && count > chaosBase)) ClearChaos();
                     else if (count < chaosBase) chaosBase = count;
@@ -330,6 +340,9 @@ namespace HexAssistant {
                     for (int i = 0; i < tones.Length; i++)
                         if (tones[i] == prior.ButtonTones[i]) f.ButtonTones[i] = tones[i];
                 }
+                if (count == 0) openingRow = f.Names.All(n => GrantFor(n) == RandomGrant.None)
+                    ? (string[])f.Names.Clone() : null;
+                result.FirstPickObserved = firstPickObserved;
                 f.Seen = seen.ToArray();
                 result.Ready = true;
             } else if (f.Phase == Phase.Shop) result.Ready = true;

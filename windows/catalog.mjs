@@ -43,6 +43,27 @@ function mask(value) {
   if (!Number.isSafeInteger(value) || value < 0 || value > 0x7fffffff) throw Error("强化标签值不符");
   return value;
 }
+// 两个条件只对应第二个强化。并读摘要和详细提示，不从总叠层或相邻公式推算。
+function secondBonus(def, summary) {
+  const health = def.AugmentNameId === "SoulEater";
+  if (!health && def.AugmentNameId !== "ARAM_PhenomenalEvil") return 0;
+  const marker = health ? "@StartingHPIfSecondAugmentTT@生命值" : "@StartingAPIfSecondAugment@法术强度";
+  const tooltip = table[def.AugmentTooltipTra.toLowerCase()];
+  if (![summary, tooltip].every(t => t?.includes("第二个强化符文") && t.includes(marker))) return 0;
+  const spell = kiwi[def.RootSpell]?.mSpell;
+  if (health) {
+    // 16.24 的 StartingHPIfSecondAugmentTT 是命名计算项，只有一个固定常量。
+    const calc = spell?.mSpellCalculations?.["{37029355}"];
+    const parts = calc?.mFormulaParts;
+    if (calc?.__type === "GameCalculation" && parts?.length === 1 &&
+        parts[0].__type === "NumberCalculationPart" && parts[0].mNumber === 300) return 300;
+  } else {
+    const entries = spell?.DataValues?.filter(v => v.name === "StartingAPIfSecondAugment");
+    const values = entries?.length === 1 && entries[0].values;
+    if (values?.length === 7 && values.every(v => v === 40)) return 40;
+  }
+  return 0;
+}
 const Augments = [];
 const remaining = new Set(keys);
 let disabled = 0;
@@ -74,7 +95,7 @@ for (const x of load("cherry-augments")) {
       throw Error("质变品质说明不符：" + key);
   }
   Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,desc),
-    Tags:def.mAugmentTags === undefined ? 0 : mask(def.mAugmentTags)});
+    SecondBonus:secondBonus(def, description), Tags:def.mAugmentTags === undefined ? 0 : mask(def.mAugmentTags)});
 }
 if (remaining.size) throw Error("缺失模式强化："+[...remaining].join("、"));
 // 同一地图上的 ARAM、KIWI、KIWI_JADE 共享部分配置，只跟随 KIWI 自身的引用。

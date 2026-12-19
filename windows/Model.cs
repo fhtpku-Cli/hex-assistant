@@ -36,6 +36,7 @@ namespace HexAssistant {
     public sealed class Snapshot {
         public Phase Phase;
         public string[] Chosen = new string[0];
+        internal bool FirstPickObserved; // 从空栏到普通首选，未发生整套替换。
         internal string[] RewardedQuests = new string[0];
         public bool Ready;
         public Frame Current = new Frame();

@@ -131,6 +131,8 @@ namespace HexAssistant {
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
             FirstRollChecks.Run();
+            SecondPickChecks.Run();
+            SecondOfferChecks.Run();
             BandRollChecks.Run();
             PartialOfferChecks.Run();
             RefreshTagChecks.Run();
