@@ -12,7 +12,7 @@ namespace HexAssistant {
         static readonly Lazy<string[]> ButtonWords = new Lazy<string[]>(() => Vocabulary().Where(s => s.StartsWith("刷新") ||
             s.StartsWith("金色刷新") || s.StartsWith("剩余刷新") || s=="不可刷新" || s=="可刷新" || s=="已刷新").Distinct().ToArray());
 
-        static void CopyPixels(Bitmap image, Rectangle area, int[] pixels) {
+        internal static void CopyPixels(Bitmap image, Rectangle area, int[] pixels) {
             var data=image.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
             try {
                 for (int y=0;y<area.Height;y++)

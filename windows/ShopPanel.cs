@@ -15,17 +15,74 @@ namespace HexAssistant {
                 (width*box.Width+540)/1080, (height*box.Height+387)/775);
         }
 
-        // 正式识别和提前撤回共用这六处。物品列表、价格、说明和搜索内容不参与比较。
+        // 只略过贯穿页签条的直边。竖笔画、残缺字和额外页签仍在后续分组中。
+        static bool TabEdge(int[] pixels,int stride,int at,int height) {
+            if (!Ink(pixels[at],pixels[at-1],9)) return false;
+            int left=pixels[at-1],right=pixels[at];
+            for (int y=1;y<height;y++) {
+                at+=stride;
+                if (pixels[at-1]!=left || pixels[at]!=right) return false;
+            }
+            return true;
+        }
+
+        // 右侧合成提示从设计稿 x=944 开始。为两种外沿留出取整余量。
+        static Rectangle TabStrip(Rectangle r) { return ShopArea(r,15,15,655,37); }
+
+        // 在同一行寻找实际文字列。先把相邻字归在一起，额外一列不能藏在两个固定框之间。
+        static Rectangle[] ShopTabs(Rectangle strip,int[] pixels,int stride,int start) {
+            int w=strip.Width,h=strip.Height;
+            var columns=new bool[w];
+            for (int x=1;x<w;x++) {
+                int first=start+x;
+                if (TabEdge(pixels,stride,first,h)) continue;
+                for (int y=0;y<h;y++) {
+                    int i=first+y*stride;
+                    if (Ink(pixels[i],pixels[i-1],9)) { columns[x]=true; break; }
+                }
+            }
+            var words=Bands(columns,Math.Max(3,h/4));
+            if (words.Count!=3) return null;
+            var tabs=new Rectangle[3];
+            for (int i=0;i<3;i++) {
+                var word=words[i];
+                if (word.Length<h/2 || word.Length>3*h || word.Start<1 || word.End>=w) return null;
+                int left=i==0 ? 0 : words[i-1].End;
+                int right=i==2 ? w : words[i+1].Start;
+                int pad=Math.Min(h/2,Math.Min(word.Start-left,right-word.End)/2);
+                if (pad<2) return null;
+                tabs[i]=new Rectangle(strip.Left+word.Start-pad,strip.Top,word.Length+2*pad,h);
+            }
+            return tabs;
+        }
+
+        // 识别与撤回都重找页签。页签数异常时保留整行，与原先的三个词框必然不一致。
+        internal static Rectangle[] ShopWords(Bitmap image,Rectangle[] controls) {
+            var top=controls[0];
+            var pixels=new int[top.Width*top.Height];
+            RegionReader.CopyPixels(image,top,pixels);
+            var tabs=ShopTabs(top,pixels,top.Width,0);
+            return tabs==null ? controls : tabs.Concat(controls.Skip(1)).ToArray();
+        }
+
+        static bool TabBackground(int[] pixels,int stride,Rectangle shop,Rectangle box) {
+            var strip=TabStrip(shop);
+            if (box.Top>strip.Top || box.Bottom<strip.Bottom || box.Height>strip.Height*5/3 ||
+                box.Width>strip.Height*6 || !strip.IntersectsWith(box)) return false;
+            var tabs=ShopTabs(strip,pixels,stride,strip.Top*stride+strip.Left);
+            return tabs!=null && tabs.Count(t=>box.IntersectsWith(t))==1 && tabs.Any(t=>box.Contains(t));
+        }
+
+        // 快速撤回覆盖页签之间的空隙，商品、价格、说明和搜索内容不参与比较。
         internal static Rectangle[] ShopControls(Rectangle r) {
-            return new[]{ShopArea(r,25,15,180,37),ShopArea(r,240,15,180,37),
-                ShopArea(r,455,15,180,37),ShopArea(r,26,721,92,31),
+            return new[]{TabStrip(r),ShopArea(r,26,721,92,31),
                 ShopArea(r,138,721,92,31),ShopArea(r,775,445,180,32)};
         }
 
         // 仅筛选可能的店面。必须另行核对所有操作的文字与位置。
         static bool ShopMarks(int[] p, int stride, Rectangle r) {
             if (!ShopShape(r.Size)) return false;
-            foreach (var patch in new[] { ShopArea(r,15,15,625,37), ShopArea(r,26,721,92,31),
+            foreach (var patch in new[] { TabStrip(r), ShopArea(r,26,721,92,31),
                 ShopArea(r,138,721,92,31), ShopArea(r,710,445,308,32) }) {
                 int count = 0;
                 for (int y = patch.Top; y < patch.Bottom && count < 8; y++)
@@ -60,7 +117,8 @@ namespace HexAssistant {
         // 把分页、左下方两个按钮和右侧购买区放大到一张内存图，跳过物品和说明文字。
         Frame ReadShop(Bitmap image) {
             var r=new Rectangle(Point.Empty,image.Size);
-            var areas=PanelLocator.ShopControls(r);
+            var areas=PanelLocator.ShopWords(image,PanelLocator.ShopControls(r));
+            if (areas.Length!=6) return new Frame();
             var labels=new string[6];
             using (var strip=new Bitmap(1260,216)) {
                 using (var g=Graphics.FromImage(strip)) {
@@ -68,7 +126,7 @@ namespace HexAssistant {
                     g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode=PixelOffsetMode.Half;
                     for (int i=0;i<areas.Length;i++) {
-                        int w=i==3 || i==4 ? 184 : 360;
+                        int w=i<3 ? 74*areas[i].Width/areas[i].Height : i==3 || i==4 ? 184 : 360;
                         var dst=new Rectangle(210+420*(i%3)-w/2,17+108*(i/3),w,74);
                         g.DrawImage(image,dst,areas[i],GraphicsUnit.Pixel);
                     }

@@ -12,13 +12,16 @@ namespace HexAssistant {
         enum Role { None = 0, Panel = 1, Owned = 2 }
 
         // 单行悬停底色可能形成独立矩形，只有完整覆盖一个店面标签且紧贴它时才归入该控件。
-        // 外框和六处笔画须先通过筛选，后续仍会识别并核对六个词。
+        // 先核对店面外框、页签行与三个按钮是否有笔画，后续仍须识别六个词。
         static bool ShopChild(int[] pixels, int stride, List<Rectangle> matches, List<Role> roles, Rectangle box, Role role) {
             if (role != Role.Owned) return false;
             for (int i=0; i<matches.Count; i++) {
                 var shop=matches[i];
                 if (roles[i]!=Role.Panel || !ShopShape(shop.Size) || !shop.Contains(box)) continue;
-                foreach (var area in ShopControls(shop)) {
+                if (TabBackground(pixels,stride,shop,box) && ShopMarks(pixels,stride,shop)) return true;
+                var controls=ShopControls(shop);
+                for (int j=1;j<controls.Length;j++) {
+                    var area=controls[j];
                     if (!box.Contains(area)) continue;
                     var limit=Rectangle.Inflate(area,Math.Max(2,area.Height/2),Math.Max(2,area.Height/3));
                     if (limit.Contains(box) && ShopMarks(pixels,stride,shop)) return true;

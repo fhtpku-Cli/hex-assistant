@@ -218,6 +218,7 @@ namespace HexAssistant {
             ToneSequenceChecks.Run();
             ShopMotionChecks.Run();
             ShopPanelChecks.Run();
+            ShopTabChecks.Run();
             SessionChecks.Run();
             PresenceChecks.Run();
             BusyChecks.Run();

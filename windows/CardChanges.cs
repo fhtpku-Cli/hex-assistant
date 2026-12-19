@@ -9,21 +9,25 @@ namespace HexAssistant {
     internal sealed class CardChanges {
         readonly Rectangle[] areas;
         readonly int[][] counts;
-        readonly bool relative, combined;
+        readonly bool combined;
+        readonly Rectangle[] shop;
 
-        internal CardChanges(Bitmap canvas, Rectangle[] regions, bool exactAreas = false, bool relative = false) {
-            this.relative = relative;
+        internal CardChanges(Bitmap canvas, Rectangle[] regions, bool exactAreas = false, bool shopControls = false) {
+            if (shopControls) {
+                shop=(Rectangle[])regions.Clone();
+                regions=PanelLocator.ShopWords(canvas,shop);
+            }
             combined = !exactAreas && regions.Length==1;
             areas = new Rectangle[regions.Length];
             counts = new int[regions.Length][];
             for (int i = 0; i < areas.Length; i++) {
                 // 整块自绘面板也有刷新文字。分立卡只比较标题，不把下方装饰数字当次数。
                 areas[i] = exactAreas || regions.Length == 1 ? regions[i] : PanelLocator.TitleBand(regions[i]);
-                counts[i] = Project(canvas, areas[i], relative, combined);
+                counts[i] = Project(canvas, areas[i], shopControls, combined);
             }
         }
 
-        internal CardChanges Resample(Bitmap canvas) { return new CardChanges(canvas,areas,!combined,relative); }
+        internal CardChanges Resample(Bitmap canvas) { return new CardChanges(canvas,shop ?? areas,!combined,shop!=null); }
 
         // 只在独立帧已触发撤回时用。逐栏的强弱边缘须完全一致，不能用整排撤回的噪点容差。
         internal bool[] Unchanged(CardChanges next) {

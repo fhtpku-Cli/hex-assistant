@@ -295,9 +295,9 @@ namespace HexAssistant {
                             }
                             if (result.Panel.Phase == Phase.Shop) {
                                 var shop = result.Panel.Anchors[0];
-                                // 分区店面只看固定文字。旧版三词样图整块都属于控件区。
+                                // 分区店面重找页签并核对三个按钮。旧版三词样图整块都属于控件区。
                                 var controls = PanelLocator.ShopShape(shop.Size) ? PanelLocator.ShopControls(shop) : new[]{shop};
-                                result.Changes = new CardChanges(copy,controls,true,relative:controls.Length>1);
+                                result.Changes = new CardChanges(copy,controls,true,shopControls:controls.Length>1);
                             } else if (result.Panel.Phase == Phase.Cards) {
                                 result.Changes = new CardChanges(copy,result.Regions);
                                 result.Columns = result.Regions.Length > 1 ? result.Changes

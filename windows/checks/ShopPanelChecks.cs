@@ -6,11 +6,12 @@ using System.Windows.Forms;
 namespace HexAssistant {
     internal static class ShopPanelChecks {
         // 以 1600×1200 设计稿的原始坐标绘制控件中心，不使用定位器的裁剪函数。
-        static Bitmap Draw(double scale, bool rim, string fault, out Rectangle panel, string style="") {
+        internal static Bitmap Draw(double scale, bool rim, string fault, out Rectangle panel, string style="", int[] tabs=null) {
             Func<double,int> px = value => (int)Math.Round(value*scale);
             int x = rim ? 261 : 265, y = rim ? 175 : 180;
             panel = new Rectangle(rim ? 32 : 78, rim ? 35 : 16,px(rim ? 1091 : 1080),px(rim ? 784 : 775));
             var image = new Bitmap(panel.Width+530,panel.Height+120);
+            using (var gray=new SolidBrush(Color.FromArgb(52,52,138)))
             using (var g=Graphics.FromImage(image))
             using (var font=new Font("Microsoft YaHei",Math.Max(10,px(16)),GraphicsUnit.Pixel))
             using (var fmt=new StringFormat { Alignment=StringAlignment.Center, LineAlignment=StringAlignment.Center })
@@ -22,7 +23,8 @@ namespace HexAssistant {
                 g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
                 Action<string,int,int> word=(s,cx,cy)=> {
                     if (fault==s) return;
-                    Brush ink=Brushes.Ivory;
+                    Brush ink=s=="附加" && fault=="灰字" ? (Brush)gray : Brushes.Ivory;
+                    if (style=="页签"+s) g.FillRectangle(Brushes.SteelBlue,px(cx-x-107),px(cy-y-24),px(215),px(49));
                     if (s=="购买" && style=="禁用") ink=Brushes.SlateGray;
                     if (s=="所有物品" && style=="高亮") ink=Brushes.Gold;
                     if (s=="出售" && style=="悬停") {
@@ -30,7 +32,15 @@ namespace HexAssistant {
                     }
                     g.DrawString(s,font,ink,px(cx-x),px(cy-y),fmt);
                 };
-                word("推荐",380,212); word("所有物品",595,212); word("配装方案",810,212);
+                if (tabs==null) word("推荐",380,212);
+                else {
+                    word(fault=="页签错字" ? "取消" : "推荐",265+tabs[0],212);
+                    if (fault=="夹缝" || fault=="灰字") word("附加",265+tabs[3],212);
+                    if (fault=="末尾") word("附加",265+658,212);
+                    word("可合成",1051,218);
+                }
+                word("所有物品",tabs==null ? 595 : 265+tabs[1],212);
+                word(fault=="重名" ? "所有物品" : "配装方案",tabs==null ? 810 : 265+tabs[2],212);
                 word(fault=="换位" ? "撤销" : "出售",337,917);
                 word(fault=="换位" ? "出售" : "撤销",449,917);
                 word(fault=="错字" ? "购入" : "购买",1130,fault=="同排" ? 917 : 641);
@@ -102,7 +112,7 @@ namespace HexAssistant {
                 var app=new Analysis();
                 string sample=SessionChecks.TimedSample(400,9);
                 using (var original=Draw(scale,rim,"",out shop)) {
-                    var first=new CardChanges(original,PanelLocator.ShopControls(shop),true,true);
+                    var first=new CardChanges(original,PanelLocator.ShopControls(shop),true,shopControls:true);
                     foreach (string style in new[]{"高亮","悬停","禁用"})
                     using (var image=Draw(scale,rim,"",out ignored,style))
                     using (var bad=Draw(scale,rim,style=="禁用" ? "撤销" : "购买",out ignored,style)) {
