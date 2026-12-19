@@ -66,10 +66,11 @@ namespace HexAssistant {
                 ? Result.Full : Result.Wrong;
         }
 
-        static bool Negative(RegionReader reader, Bitmap image, bool allowNames) {
+        static bool Negative(RegionReader reader, Bitmap image, bool allowNames, bool missingDigit) {
             int count;
             var f = reader.Read(image, out count);
-            return Silent(f, count) || (allowNames && Cards(f, count, Options, image.Size) && Unknown(f));
+            return Silent(f, count) || (allowNames && Cards(f, count, Options, image.Size) &&
+                (Unknown(f) || (missingDigit && RegionReaderChecks.ExactPartial(f, "金色刷新次|刷新0次|刷新0次"))));
         }
 
         // 先画文字再整体缩放，和直接使用小字号的栅格结果不同。只核对自绘文字控件。
@@ -205,7 +206,7 @@ namespace HexAssistant {
                 Action<string, Bitmap, bool> reject = (name, image, allowNames) => {
                     using (image) {
                         negatives++;
-                        if (!Negative(reader, image, allowNames)) {
+                        if (!Negative(reader, image, allowNames, name == "数字缺失")) {
                             falsePositives++;
                             Console.WriteLine("{0} 误判 {1}", label, name);
                         }

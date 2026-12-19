@@ -119,6 +119,7 @@ namespace HexAssistant {
                 return 0;
             }
             if(args.Length==1 && args[0]=="--scale-stress") {
+                PartialFrameChecks.Matrix();
                 ScaleChecks.Run();
                 return 0;
             }
@@ -126,6 +127,7 @@ namespace HexAssistant {
             RoundTrackerChecks.Run();
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
+            PartialOfferChecks.Run();
             RefreshTagChecks.Run();
             ManaChecks.Run();
             ItemPlanChecks.Run();

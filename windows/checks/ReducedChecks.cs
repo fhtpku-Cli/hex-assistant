@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace HexAssistant {
     // 只读输入：自绘小字号三/四栏，把整张位图用 new Bitmap 缩到 5/6 或 3/4 后重读。
-    // 反例只断言“不能错读”：缺证时静默，或只返回完整卡名而不报刷新，均可接受；正例要求完整命中。
+    // 缺数字时允许静默、仅有卡名或逐栏核对通过的部分读数。完整正例仍须全部命中。
     internal static class ReducedChecks {
         sealed class Case {
             public string Kind = "", Tag = "";
@@ -171,6 +171,9 @@ namespace HexAssistant {
         static Outcome NegativeOutcome(Frame f, int count, Case c) {
             if (Silent(f, count)) return Outcome.Silent;
             if (c.SilentOnly) return Outcome.Wrong;
+            if ((c.Kind == "缺数字" || c.CoverDigitCol >= 0) && count == -1 && f.Phase == Phase.Cards &&
+                f.Names.SequenceEqual(c.Names) && f.Tier == c.Tier &&
+                RegionReaderChecks.ExactPartial(f, c.Buttons, c.CoverDigitCol)) return Outcome.Partial;
             if (f.Phase == Phase.Cards && f.Names.SequenceEqual(c.Names) && AllUnknown(f) &&
                 (f.Tier == "" || f.Tier == c.Tier)) return Outcome.NamesOnly;
             return Outcome.Wrong;
@@ -260,14 +263,14 @@ namespace HexAssistant {
                     }
                 }
             }
-            int negTotal = 0, negSilent = 0, negNames = 0, negWrong = 0;
+            int negTotal = 0, negSilent = 0, negNames = 0, negPartial = 0, negWrong = 0;
             Console.WriteLine("小字缩放反例（每例另经 5/6 与 3/4 各读一次）：");
             foreach (string kind in order) {
                 Tally t = tallies[kind];
-                negTotal += t.Total; negSilent += t.Silent; negNames += t.NamesOnly; negWrong += t.Wrong;
-                Console.WriteLine("  {0}：共 {1}，静默 {2}，仅正确卡名 {3}，误读 {4}", kind, t.Total, t.Silent, t.NamesOnly, t.Wrong);
+                negTotal += t.Total; negSilent += t.Silent; negNames += t.NamesOnly; negPartial += t.Partial; negWrong += t.Wrong;
+                Console.WriteLine("  {0}：共 {1}，静默 {2}，仅正确卡名 {3}，部分读数 {4}，误读 {5}", kind, t.Total, t.Silent, t.NamesOnly, t.Partial, t.Wrong);
             }
-            Console.WriteLine("反例合计 {0}：静默 {1}，仅正确卡名 {2}，误读 {3}", negTotal, negSilent, negNames, negWrong);
+            Console.WriteLine("反例合计 {0}：静默 {1}，仅正确卡名 {2}，部分读数 {3}，误读 {4}", negTotal, negSilent, negNames, negPartial, negWrong);
             Console.WriteLine("正例 5/6：完整 {0}，仅卡名 {1}，部分 {2}，未确认 {3}，误读 {4}",
                 posScale[0].Full, posScale[0].NamesOnly, posScale[0].Partial, posScale[0].Missed, posScale[0].Wrong);
             Console.WriteLine("正例 3/4：完整 {0}，仅卡名 {1}，部分 {2}，未确认 {3}，误读 {4}",

@@ -108,6 +108,24 @@ namespace HexAssistant {
             }
         }
 
+        static bool NeedsControls(Frame f) {
+            return f.Phase == Phase.Cards && (f.CanReroll == null ||
+                (f.SlotRemaining != null && f.SlotRemaining.Contains(-1)));
+        }
+
+        // 重读只能用同一张图中完整、相符的一排替换缺项，不把两排缺项拼成完整证据。
+        internal static bool BetterControls(Frame current, Frame next) {
+            if (next.CanReroll == null || (current.Remaining >= 0 && next.Remaining != current.Remaining)) return false;
+            if (current.SlotRemaining == null) return true;
+            if (next.SlotRemaining == null || next.SlotRemaining.Length != current.SlotRemaining.Length ||
+                next.Golden == null || !next.Golden.SequenceEqual(current.Golden)) return false;
+            for (int i=0; i<next.SlotRemaining.Length; i++) {
+                int value = next.SlotRemaining[i];
+                if (value < 0 || (current.SlotRemaining[i] >= 0 && current.SlotRemaining[i] != value)) return false;
+            }
+            return true;
+        }
+
         public Frame Read(Bitmap image, out int visibleOwnedCount) {
             visibleOwnedCount = -1;
             try {
@@ -123,7 +141,7 @@ namespace HexAssistant {
                 if (width < 100 || height < 26) return raw;
                 bool large = width > 900 || height > 480;
                 for (int pass = 0; pass < 2; pass++) {
-                    if (raw.Phase != Phase.Quiet && (raw.Phase != Phase.Cards || raw.CanReroll != null)) break;
+                    if (raw.Phase != Phase.Quiet && !NeedsControls(raw)) break;
                     double scale = large ? (pass == 0 ? .75 : .5)
                         : pass == 0 ? 2.0 : Math.Min(4.0, Math.Min(1080.0/width,540.0/height));
                     int w = (int)Math.Round(width*scale), h = (int)Math.Round(height*scale);
@@ -139,7 +157,7 @@ namespace HexAssistant {
                         if (next.Phase == Phase.Quiet) continue;
                         if (raw.Phase == Phase.Cards) {
                             if (next.Phase != Phase.Cards || !next.Names.SequenceEqual(raw.Names)) return new Frame();
-                            if (next.CanReroll == null || (raw.Remaining >= 0 && next.Remaining != raw.Remaining)) continue;
+                            if (!BetterControls(raw,next)) continue;
                             next.Anchors = raw.Anchors;
                         } else for (int i=0; i<next.Anchors.Length; i++) {
                             var a = next.Anchors[i];
@@ -152,7 +170,8 @@ namespace HexAssistant {
                     }
                 }
                 // 横向四、五项已选区可能较宽，字高仍符合整词补读范围。
-                if ((!large || (width<=1800 && height<=240)) && (raw.Phase == Phase.Quiet || (raw.Phase == Phase.Cards && raw.CanReroll == null))) {
+                bool compact = !large || (width<=1800 && height<=240) || (width<=1200 && height<=360 && NeedsControls(raw));
+                if (compact && (raw.Phase == Phase.Quiet || NeedsControls(raw))) {
                     var labels = RecoverLabels(image) ?? ScaledLabels(image);
                     if (labels != null) {
                         int count;
@@ -160,7 +179,7 @@ namespace HexAssistant {
                         if (raw.Phase == Phase.Quiet) { visibleOwnedCount = count; return recovered; }
                         if (recovered.Phase != Phase.Quiet && (recovered.Phase != Phase.Cards ||
                             !recovered.Names.SequenceEqual(raw.Names))) return new Frame();
-                        if (recovered.CanReroll != null && (raw.Remaining < 0 || recovered.Remaining == raw.Remaining))
+                        if (BetterControls(raw,recovered))
                             return recovered;
                     }
                 }
@@ -257,7 +276,7 @@ namespace HexAssistant {
             if (row.Any(n => GameData.Augments[n.Text].Tier != tier)) tier = "";
             var frame = new Frame { Phase = Phase.Cards, Tier = tier, Names = row.Select(n => n.Text).ToArray(),
                 Anchors = new Rectangle[ncols] };
-            // 离线样图只接受两套完整格式。标题、卡名和次数分开，避免把“终极刷新”当成按钮。
+            // 离线样图只接受两套格式。标题、卡名和次数分开，避免把“终极刷新”当成按钮。
             var extras = labels.Where(l => l != title && !row.Contains(l)).ToArray();
             var counters = extras.Where(l => l.Text.StartsWith("剩余刷新") || l.Text.StartsWith("刷新次数")).ToArray();
             var controls = extras.Except(counters).ToArray();
@@ -297,9 +316,15 @@ namespace HexAssistant {
             if (counters.Length != 0) return frame;
             var slots = new int[ncols];
             var golden = new bool[ncols];
+            bool missingNumber = false;
             for (int i = 0; i < buttons.Length; i++) {
                 slots[i] = Count(buttons[i].Text, "^(?:金色)?刷新([0-9])次$");
-                if (slots[i] < 0) return frame;
+                if (slots[i] < 0) {
+                    // 所有列均已对齐，且仅一处明确缺数字。缺前缀、整栏或混用格式仍拒绝。
+                    if (missingNumber || (buttons[i].Text != "刷新次" && buttons[i].Text != "金色刷新次"))
+                        return frame;
+                    missingNumber = true;
+                }
                 golden[i] = buttons[i].Text.StartsWith("金色");
                 string current = GameData.Augments[row[i].Text].Tier;
                 if (golden[i] && (slots[i] == 0 || (current != "银色" && current != "金色"))) return frame;

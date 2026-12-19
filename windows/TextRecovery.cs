@@ -66,7 +66,7 @@ namespace HexAssistant {
             foreach (string name in GameData.Augments.Keys) yield return name;
             foreach (string label in ShopLabels) yield return label;
             foreach (string text in new[] { "选择强化", "选择海克斯", "装备商店",
-                "可刷新", "不可刷新", "已刷新" }) yield return text;
+                "可刷新", "不可刷新", "已刷新", "刷新次", "金色刷新次" }) yield return text;
             for (int i = 0; i <= 9; i++) {
                 foreach (string prefix in new[] { "已选强化", "已选海克斯", "已获得强化", "已获得海克斯" }) yield return prefix + i;
                 foreach (string prefix in new[] { "刷新", "金色刷新", "剩余刷新", "刷新次数" }) yield return prefix + i + "次";
@@ -75,7 +75,7 @@ namespace HexAssistant {
 
         static Dictionary<string,string> RenderWords(int px, bool centered = false) {
             var map = new Dictionary<string,string>();
-            var words = Vocabulary().Distinct().ToArray();
+            var words = (centered ? Vocabulary() : Vocabulary().Concat(new[]{"刷新","金色刷新","次"})).Distinct().ToArray();
             using (var font = new Font("Microsoft YaHei", px, FontStyle.Regular, GraphicsUnit.Pixel))
             using (var sheet = new Bitmap((words.Max(t => t.Length) + 2) * px, 2 * px))
             using (var format = new StringFormat { Alignment=StringAlignment.Center })
@@ -139,13 +139,27 @@ namespace HexAssistant {
             for (int px = Math.Max(MinFont, height - 2); px <= Math.Min(MaxFont, height + 2); px++) {
                 var map = Fonts[px - MinFont].Value;
                 var labels = new List<Label>();
+                bool paired = false;
                 for (int i = 0; i < keys.Length; i++) {
                     string word;
                     if (!map.TryGetValue(keys[i], out word)) break;
                     if (word == null) return null;
-                    labels.Add(new Label { Text = word, Box = boxes[i] });
+                    var box = boxes[i];
+                    if (word == "次") break;
+                    if (word == "刷新" || word == "金色刷新") {
+                        // 只接纳同一行、中间恰有一位数字空隙的两个完整词块，始终记为缺数。
+                        string end;
+                        if (paired || i+1 >= keys.Length || !map.TryGetValue(keys[i+1],out end) || end != "次") break;
+                        var next = boxes[++i];
+                        int gap = next.Left - box.Right;
+                        if (gap < px*.45 || gap > px*.9 || Math.Abs(next.Bottom-box.Bottom)>2) break;
+                        paired = true;
+                        word += end;
+                        box = Rectangle.Union(box,next);
+                    }
+                    labels.Add(new Label { Text = word, Box = box });
                 }
-                if (labels.Count != boxes.Length) continue;
+                if (labels.Count != boxes.Length - (paired ? 1 : 0)) continue;
                 if (found != null && !labels.Select(l => l.Text).SequenceEqual(found.Select(l => l.Text))) return null;
                 found = labels;
             }

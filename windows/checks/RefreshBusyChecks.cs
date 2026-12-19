@@ -19,6 +19,7 @@ namespace HexAssistant {
                 Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
                 owner.Show();
                 BeforeLocation(owner);
+                PartialFrameChecks.Window(owner);
                 Scenario(owner,"整块三选换名",true,three,"火上浇油|急救用具|坦克引擎",shared,shared,"剩余刷新2次","剩余刷新2次");
                 Scenario(owner,"共享次数",true,three,three,shared,shared,"剩余刷新2次","剩余刷新1次");
                 Scenario(owner,"第四栏次数",true,four,four,slots,"刷新2次|刷新1次|刷新0次|刷新0次");

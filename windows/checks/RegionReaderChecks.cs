@@ -9,6 +9,23 @@ namespace HexAssistant {
             if (!success) throw new Exception("局部识别失败：" + reason);
         }
 
+        // 按原图逐栏核对，包括缺失项的位置、原前缀、禁用状态以及所有其余数字。
+        internal static bool ExactPartial(Frame f, string buttons, int covered = -1) {
+            var cells = buttons.Split('|');
+            int n = cells.Length;
+            if (n != f.Names.Length || f.Remaining != -1 || f.SlotRemaining == null || f.Golden == null ||
+                f.CanReroll == null || f.SlotRemaining.Length != n || f.Golden.Length != n || f.CanReroll.Length != n ||
+                f.SlotRemaining.Count(x => x == -1) != 1) return false;
+            for (int i = 0; i < n; i++) {
+                var expected = i == covered ? string.Concat(cells[i].Where(c => !char.IsDigit(c))) : cells[i];
+                int left = f.SlotRemaining[i];
+                if (left < -1 || left > 9 || f.CanReroll[i] != (left > 0)) return false;
+                string actual = (f.Golden[i] ? "金色" : "") + "刷新" + (left == -1 ? "" : left.ToString()) + "次";
+                if (actual != expected) return false;
+            }
+            return true;
+        }
+
         public static void Run() {
             var timer = Stopwatch.StartNew();
             var reader = new RegionReader();
@@ -76,9 +93,17 @@ namespace HexAssistant {
                 Check(f.Phase == Phase.Cards && f.Remaining == 2 && f.CanReroll == null &&
                     f.SlotRemaining == null && f.Golden == null, "只有共享次数，不能从卡名推断可刷新");
             }
+            const string incomplete = "刷新2次|金色刷新次|刷新0次";
+            using (var b = Draw(960, 380, 32, false, "选择强化", mixed, incomplete, "")) {
+                var f = reader.Read(b, out count);
+                Check(f.Phase == Phase.Cards && f.Tier == "" && string.Join("|", f.Names) == mixed &&
+                    ExactPartial(f, incomplete), "单栏仅缺数字时禁用该栏，留住其他独立读数");
+            }
             var uncertain = new[] {
                 new[] { buttons, "剩余刷新2次" },
-                new[] { "刷新2次|金色刷新次|刷新0次", "" },
+                new[] { "刷新次|金色刷新次|刷新0次", "" },
+                new[] { "刷新2次|金色刷新次|刷新0次", "剩余刷新1次" },
+                new[] { "刷新2次|金色刷新1次|金色刷新次", "" },
                 new[] { "刷新2次|未知刷新1次|刷新0次", "" },
                 new[] { "刷新2次|可刷新|刷新0次", "" },
                 new[] { "刷新2次|刷新1次|", "" },
@@ -102,7 +127,7 @@ namespace HexAssistant {
                 var placed = Layout.Place(new Rectangle(0,0,960,540), Phase.Cards,small.Anchors,1f);
                 Check(placed.Strips.Length == 3 && placed.Strips.All(r=>r.Top<300), "小区域回映位置");
             }
-            Console.WriteLine("原创局部位图 {0} 张（含初始化）共 {1} ms", 20 + uncertain.Length, timer.ElapsedMilliseconds);
+            Console.WriteLine("原创局部位图 {0} 张（含初始化）共 {1} ms", 21 + uncertain.Length, timer.ElapsedMilliseconds);
         }
     }
 }

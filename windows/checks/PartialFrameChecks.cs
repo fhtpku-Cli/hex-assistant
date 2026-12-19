@@ -1,0 +1,138 @@
+using System;
+using System.Drawing;
+using System.Linq;
+
+namespace HexAssistant {
+    internal static class PartialFrameChecks {
+        static void Require(bool ok, string msg) {
+            if (!ok) throw new InvalidOperationException("单栏次数缺失：" + msg);
+        }
+
+        const string Names = "火上浇油|循环往复|坦克引擎";
+        internal static void Matrix() {
+            // 同图二次识别只接受完整且与已知栏完全一致的结果。
+            Func<int,int,int,bool,Frame> row = (a,b,c,gold) => new Frame {
+                SlotRemaining = new[]{a,b,c}, Golden = new[]{gold,false,false},
+                CanReroll = new[]{a>0,b>0,c>0} };
+            var first = row(2,-1,0,true);
+            Require(RegionReader.BetterControls(first,row(2,1,0,true)),"相符的完整读数未恢复");
+            Require(!RegionReader.BetterControls(first,row(-1,1,0,true)),"拼接两次缺项");
+            Require(!RegionReader.BetterControls(first,row(2,1,0,false)),"升阶标记冲突");
+            Require(!RegionReader.BetterControls(first,row(1,1,0,true)),"已知次数被改写");
+            Require(!RegionReader.BetterControls(first,new Frame { Remaining=1, CanReroll=new bool[3] }),"改成共用次数");
+            var reader = new RegionReader();
+            int total = 0;
+            foreach (int cols in new[]{3,4}) foreach (int px in new[]{16,24,32,40})
+            foreach (bool gold in new[]{false,true}) for (int i=0; i<cols; i++) {
+                string names = Names + (cols == 4 ? "|急救用具" : "");
+                string[] buttons = { "金色刷新2次", "刷新0次", "刷新0次", "刷新1次" };
+                buttons[i] = gold ? "金色刷新次" : "刷新次";
+                string controls = String.Join("|",buttons.Take(cols));
+                using (var b = RegionReaderChecks.Draw(cols*10*px,380*px/32,px,false,"选择强化",names,controls,"")) {
+                    int count;
+                    var f = reader.Read(b,out count);
+                    Require(f.Phase == Phase.Cards && count == -1 && String.Join("|",f.Names) == names &&
+                        RegionReaderChecks.ExactPartial(f,controls), cols+"栏 "+px+"px "+controls);
+                    total++;
+                }
+            }
+            Console.WriteLine("逐栏数字缺失：完整核对 {0} 张",total);
+            Covered(reader);
+        }
+
+        // 用同位置的 2 和 8 定位数字，擦掉数字时保留字间距，再对照左右各多遮一个像素。
+        static void Covered(RegionReader reader) {
+            int exact = 0, wider = 0, hidden = 0, namesOnly = 0;
+            foreach (int px in new[]{16,24,32,40}) foreach (bool dark in new[]{true,false})
+            foreach (bool gold in new[]{false,true}) foreach (int n in new[]{3,4}) for (int i=0; i<n; i++) {
+                string names = Names + (n == 4 ? "|急救用具" : "");
+                string[] buttons = { "刷新1次", "刷新2次", "刷新0次", "刷新3次" };
+                buttons[i] = gold ? "金色刷新2次" : "刷新2次";
+                string row = String.Join("|",buttons.Take(n));
+                buttons[i] = buttons[i].Replace("2","8");
+                using (var first = RegionReaderChecks.Draw(px*10*n,px*12,px,dark,"选择强化",names,row,""))
+                using (var other = RegionReaderChecks.Draw(px*10*n,px*12,px,dark,"选择强化",names,String.Join("|",buttons.Take(n)),"")) {
+                    int left = first.Width, right = 0;
+                    for (int x=px*(i*10+2); x<px*(i*10+8); x++) for (int y=px*6; y<px*9; y++) {
+                        if (first.GetPixel(x,y) == other.GetPixel(x,y)) continue;
+                        left = Math.Min(left,x);
+                        right = Math.Max(right,x);
+                    }
+                    Require(right > left && right-left <= px,"未定位数字");
+                    for (int pad=0; pad<=1; pad++) {
+                        using (var g = Graphics.FromImage(first))
+                            g.FillRectangle(dark ? Brushes.MidnightBlue : Brushes.Ivory,left-pad,px*6,right-left+1+2*pad,px*3);
+                        int count;
+                        var f = reader.Read(first,out count);
+                        Require(count == -1 && f.Remaining == -1,"凭空出现名单或总次数");
+                        if (pad == 1 && f.Phase == Phase.Quiet) { hidden++; continue; }
+                        Require(f.Phase == Phase.Cards && String.Join("|",f.Names) == names,"遮挡后卡名有误");
+                        if (pad == 1 && f.SlotRemaining == null && f.CanReroll == null && f.Golden == null) {
+                            namesOnly++;
+                            continue;
+                        }
+                        Require(RegionReaderChecks.ExactPartial(f,row,i),"误读被遮挡数字或相邻栏 " + row);
+                        if (pad == 0) exact++; else wider++;
+                    }
+                }
+            }
+            Console.WriteLine("原间距只遮数字={0} 扩边保留其余栏={1} 隐藏={2} 只留卡名={3}",exact,wider,hidden,namesOnly);
+        }
+
+        static Bitmap Draw(Size size, string controls) {
+            using (var row = RegionReaderChecks.Draw(960,380,32,false,"选择强化",Names,controls,""))
+            using (var owned = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+                return SessionChecks.Compose(size,row,owned);
+        }
+
+        internal static void Window(TestOwner owner) {
+            long now = 0;
+            string json = SessionChecks.TimedSample(400,9);
+            int reads = 0;
+            bool hasPool = true;
+            Func<Snapshot,string[][]> pools = s => {
+                reads++;
+                return hasPool ? new[] { new[]{"巨像的勇气"}, null, null } : null;
+            };
+            using (var left = Draw(owner.ClientSize,"金色刷新次|刷新0次|刷新0次"))
+            using (var middle = Draw(owner.ClientSize,"金色刷新2次|刷新次|刷新0次"))
+            using (var full = Draw(owner.ClientSize,"金色刷新2次|刷新0次|刷新0次"))
+            using (var empty = Draw(owner.ClientSize,"刷新0次|刷新0次|刷新0次"))
+            using (var host = new SessionHost(owner,pools,()=>now)) {
+                Func<Bitmap,bool> submit = scene => {
+                    now += 80;
+                    return host.SubmitTimed(json,scene,1,now,now);
+                };
+                Action<Bitmap,string> expect = (scene,summary) => {
+                    int calls = reads;
+                    Require(submit(scene),"首帧未接收");
+                    Require(!host.Visible && host.Current == null,"变化后未立即撤回 " + summary);
+                    SessionChecks.Drain(host);
+                    Require(!host.Visible && reads == calls,"首帧复用旧建议");
+                    Require(submit(scene),"第二帧未接收");
+                    SessionChecks.Drain(host);
+                    Require(host.Visible && reads == calls+1 && host.Current.Tips.Length == 3 &&
+                        host.Current.Refresh == summary,"稳定后预期 ["+summary+"]，实际 ["+
+                        (host.Current == null ? "隐藏" : host.Current.Refresh)+"]");
+                };
+                const string target = "左栏升阶找巨像的勇气，余2次";
+                expect(full,target);
+                Require(submit(full) && !submit(left) && !host.Visible,"忙时未撤回");
+                SessionChecks.Drain(host);
+                Require(!host.Visible && reads == 1,"迟到回调恢复旧次数");
+                expect(left,"");
+                expect(middle,target);
+                hasPool = false;
+                Require(submit(middle),"缺池帧未接收");
+                SessionChecks.Drain(host);
+                Require(host.Visible && host.Current.Refresh == "" && host.Current.Tips.All(t=>t.Label != "可刷新"),
+                    "无池复用旧目标");
+                hasPool = true;
+                expect(empty,"刷新已用完");
+                expect(left,"");
+                expect(full,target);
+            }
+            Console.WriteLine("单个数字缺失：离屏窗口 6 次稳定确认，忙时撤回、换栏、缺池及恢复通过");
+        }
+    }
+}

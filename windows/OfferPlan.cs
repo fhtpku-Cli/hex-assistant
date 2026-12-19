@@ -55,7 +55,18 @@ namespace HexAssistant {
             int count = names.Length;
             bool valid = frame.Remaining >= -1 && frame.CanReroll != null && frame.CanReroll.Length == count
                 && (frame.Golden == null || frame.Golden.Length == count)
-                && (frame.SlotRemaining == null || (frame.SlotRemaining.Length == count && frame.SlotRemaining.All(x => x >= 0)));
+                && (frame.SlotRemaining == null || frame.SlotRemaining.Length == count);
+            bool partial = false;
+            if (valid && frame.SlotRemaining != null) {
+                for (int i = 0; i < count; i++) {
+                    if (frame.SlotRemaining[i] >= 0) continue;
+                    if (partial || frame.SlotRemaining[i] != -1 || frame.CanReroll[i] || frame.Golden == null) {
+                        valid = false;
+                        break;
+                    }
+                    partial = true;
+                }
+            }
             // 两种计数同时出现时，无法判断是否共用额度。
             if (frame.SlotRemaining != null && frame.Remaining >= 0) valid = false;
             Func<int,int> left = i => frame.SlotRemaining == null ? frame.Remaining : frame.SlotRemaining[i];
@@ -95,7 +106,8 @@ namespace HexAssistant {
             int swap = -1, bestGain = -1, bestCushion = -1;
             string target = null;
             int replacement = -1;
-            bool complete = true, considered = false;
+            // 未知栏可能存在更好的机会，只能就已证实的栏给出正向建议。
+            bool complete = !partial, considered = false;
             foreach (int i in slots) {
                 if (!available(i) || left(i) <= 0) continue;
                 // 独立池的机会不同，仅在另一槽能完整保留同分、同保底的推荐时考虑换掉原槽。
