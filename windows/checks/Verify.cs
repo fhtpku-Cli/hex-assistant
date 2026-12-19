@@ -172,6 +172,7 @@ namespace HexAssistant {
             RoundTrackerChecks.Run();
             AlternatingChecks.Run();
             RegionReaderChecks.Run();
+            CenteredPanelChecks.Run();
             OfferPlanChecks.Run();
             SpellPairChecks.Run();
             ShopContinuityChecks.Run();

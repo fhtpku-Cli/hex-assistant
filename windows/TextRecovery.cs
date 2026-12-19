@@ -23,7 +23,7 @@ namespace HexAssistant {
             return ink;
         }
 
-        static IEnumerable<Rectangle> Phrases(bool[,] ink) {
+        static IEnumerable<Rectangle> Phrases(bool[,] ink, bool whole=false) {
             int w = ink.GetLength(0), h = ink.GetLength(1);
             var columns = new bool[w];
             int top = -1;
@@ -37,7 +37,7 @@ namespace HexAssistant {
                     if (x < w && columns[x]) {
                         if (left < 0) left = x;
                         right = x + 1;
-                    } else if (left >= 0 && (x == w || x - right >= (y - top) / 2)) {
+                    } else if (left >= 0 && (x == w || x - right >= (whole ? y - top : (y - top) / 2))) {
                         int first = y, last = top;
                         for (int i = left; i < right; i++) for (int j = top; j < y; j++) if (ink[i,j]) {
                             first = Math.Min(first, j);
@@ -106,12 +106,36 @@ namespace HexAssistant {
         internal static bool ExactOwned(Bitmap image, Frame text) {
             if (image==null || text==null || text.Phase!=Phase.Chosen || text.Names==null ||
                 image.Width>1800 || image.Height>240) return false;
-            var labels=RecoverLabels(image);
+            var labels=RecoverLabels(image) ?? CenteredLabels(image);
             if (labels==null || labels.Count!=text.Names.Length+1) return false;
             string n=text.Names.Length.ToString();
             if (!new[]{"已选强化","已选海克斯","已获得强化","已获得海克斯"}.Any(s=>labels[0].Text==s+n)) return false;
             return labels.Skip(1).All(x=>x.Box.Top>=labels[0].Box.Bottom) &&
                 labels.Skip(1).OrderBy(x=>x.X).Select(x=>x.Text).SequenceEqual(text.Names);
+        }
+
+        // 全角标点可能把词分段。放宽分词间隙后仍要用同一字号核对整张图的所有字形。
+        static List<Label> CenteredLabels(Bitmap image) {
+            var ink=Ink(image);
+            var boxes=Phrases(ink,true).Take(11).ToArray();
+            if (boxes.Length<2 || boxes.Length>10) return null;
+            int height=boxes.Max(b=>b.Height);
+            if (height<MinFont-2 || height>MaxTitleFont+2) return null;
+            var keys=boxes.Select(r=>Shape(ink,r)).ToArray();
+            List<Label> found=null;
+            for (int px=Math.Max(MinFont,height-2);px<=Math.Min(MaxTitleFont,height+2);px++) {
+                var map=CenteredFonts[px-MinFont].Value;
+                var labels=new List<Label>();
+                for (int i=0;i<keys.Length;i++) {
+                    string word;
+                    if (!map.TryGetValue(keys[i],out word) || word==null) break;
+                    labels.Add(new Label {Text=word,Box=boxes[i]});
+                }
+                if (labels.Count!=keys.Length) continue;
+                if (found!=null && !found.Select(l=>l.Text).SequenceEqual(labels.Select(l=>l.Text))) return null;
+                found=labels;
+            }
+            return found;
         }
 
         static List<Label> RecoverLabels(Bitmap image) {

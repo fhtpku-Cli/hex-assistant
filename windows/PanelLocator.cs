@@ -298,11 +298,11 @@ namespace HexAssistant {
                     for (int x = padding; x < box.Width - padding; x++)
                         horizontal[x] |= Letter(p, w, start + x, bg, textured);
                 }
-                // 全角标点两侧留白可能把单个已选名切成两列。只合并位于整行中央的短语，
+                // 全角标点可能把单个已选名切成两列。原分列偏离中心时按字高重试，
                 // 后续仍须核实已选标题、数量、完整名称及图标。
                 var cells = Bands(horizontal, band.Length / 2);
                 if (r==1 && rows.Count==2 && cells.Count>1 && Fits(rows,box.Height,2) &&
-                    cells[cells.Count-1].End-cells[0].Start < box.Width/2)
+                    (cells[cells.Count-1].End-cells[0].Start < box.Width/2 || !Centered(cells,box.Width)))
                     cells = Bands(horizontal,band.Length);
                 // 候选行的全角冒号也会分开两侧汉字。只在原分列不成立时重试，
                 // 合并后仍须三或四栏各自居中，名称和刷新按钮另由识别器核对。

@@ -24,7 +24,9 @@ namespace HexAssistant {
             if (layout.Strips.Length!=advice.Tips.Length) return false;
             using (var pixels=new Bitmap(size.Width,size.Height)) {
                 using (var g=Graphics.FromImage(pixels)) StripOverlay.Paint(g,layout,advice,1);
-                return layout.Strips.All(r=>new Rectangle(Point.Empty,size).Contains(r) &&
+                if (layout.Summary.IsEmpty!=String.IsNullOrEmpty(advice.Refresh)) return false;
+                var areas=layout.Summary.IsEmpty ? layout.Strips : layout.Strips.Concat(new[]{layout.Summary});
+                return areas.All(r=>new Rectangle(Point.Empty,size).Contains(r) &&
                     pixels.GetPixel(r.Left+r.Width/2,r.Top+r.Height/2).A!=0);
             }
         }
@@ -35,9 +37,11 @@ namespace HexAssistant {
             public bool Visible { get; private set; }
             internal int Hides, Shows;
             internal bool Failed;
+            internal Action<Advice> Presented;
             public bool CanShow() { return true; }
             public void Present(Placement layout, Advice advice, float scale) {
                 Failed |= scale!=1 || !Paint(ClientSize,layout,advice);
+                Presented(advice);
                 Shows++;
                 Visible=true;
             }
@@ -45,9 +49,56 @@ namespace HexAssistant {
             public void Dispose() { Hide(); }
         }
 
-        enum Step { Baseline, Cards, Picked, Fault, Recovered, Bought, Closed, Missing, Restored }
+        const string Opening="穿针引线|升级：耀光|易损";
+        const string Swapped="穿针引线|钢化你心|易损";
+        const string Second="物理转魔法|升级：献祭|灵巧";
 
-        static int Timed(Bitmap cards, Bitmap zero, Bitmap one, Bitmap shop) {
+        // 只有这组自绘输入提供事先指定的可刷范围。换牌后不沿用旧池。
+        static string[][] Pools(Snapshot s) {
+            if (!s.Current.Names.SequenceEqual(Opening.Split('|'))) return null;
+            return new string[][] { null, new[]{"钢化你心","不动如山","坦克引擎"}, null };
+        }
+
+        sealed class Step {
+            internal readonly Bitmap Panel, History;
+            internal readonly string Titles, Best, Refresh;
+            internal readonly bool Fault, Bought;
+            internal Step(Bitmap panel, Bitmap history, string titles=null, string best=null,
+                string refresh="", bool bought=false, bool fault=false) {
+                Panel=panel; History=history; Titles=titles; Best=best??titles;
+                Refresh=refresh; Bought=bought; Fault=fault;
+            }
+            internal bool Matches(Advice advice) {
+                return Titles!=null && advice.Tips.Select(t=>t.Title).SequenceEqual(Titles.Split('|')) &&
+                    advice.Tips.Where(t=>t.Highlight).Select(t=>t.Title).SequenceEqual(new[]{Best}) &&
+                    advice.Refresh==Refresh && (Refresh.Length==0 || advice.Tips[1].Label=="可刷新");
+            }
+        }
+
+        static int Timed(Bitmap zero, Bitmap one, Bitmap shop) {
+            using (var opening=OfflinePanel.Draw(960,380,32,false,"选择强化",Opening,"刷新0次|刷新2次|刷新0次",""))
+            using (var swapped=OfflinePanel.Draw(960,380,32,false,"选择强化",Swapped,"刷新0次|刷新1次|刷新0次",""))
+            using (var second=OfflinePanel.Draw(960,380,32,false,"选择强化",Second,"刷新0次|刷新1次|刷新0次",""))
+            using (var two=OfflinePanel.Draw(640,210,32,false,"已选强化2","钢化你心|升级：献祭")) {
+                return Play(new[]{
+                    new Step(shop,zero,"基克的聚合"),
+                    new Step(opening,zero,Opening,"穿针引线","中栏刷新找不动如山，余2次"),
+                    new Step(swapped,zero,Swapped,"钢化你心"),
+                    new Step(shop,one,"心之钢"),
+                    new Step(shop,one,fault:true),
+                    new Step(shop,one,"心之钢"),
+                    new Step(shop,one,"千变者贾修",bought:true),
+                    new Step(null,one,bought:true),
+                    new Step(second,one,Second,"升级：献祭",bought:true),
+                    new Step(shop,two,"日炎圣盾",bought:true),
+                    new Step(shop,one,bought:true),
+                    new Step(shop,two,"日炎圣盾",bought:true),
+                    new Step(null,two,bought:true)
+                });
+            }
+        }
+
+        static int Play(Step[] steps) {
             var surface=new Canvas();
             var bytes=Encoding.UTF8.GetBytes(Response(false,11));
             var bought=Encoding.UTF8.GetBytes(Response(true,11));
@@ -55,54 +106,51 @@ namespace HexAssistant {
             int ui=Thread.CurrentThread.ManagedThreadId;
             Func<CancellationToken,string> read=token=>{
                 if (Thread.CurrentThread.ManagedThreadId==ui) return null;
-                var step=(Step)Volatile.Read(ref stage);
-                var data=step>=Step.Bought ? bought : bytes;
-                bool fault=step==Step.Fault;
+                var step=steps[Volatile.Read(ref stage)];
+                var data=step.Bought ? bought : bytes;
+                bool fault=step.Fault;
                 var body=new MemoryStream(data,false);
                 string text=ResponseBody.Read(body,200,data.Length+(fault ? 1 : 0),token);
                 if (fault && text==null && !token.IsCancellationRequested) Interlocked.Increment(ref faults);
                 return text;
             };
             Func<Bitmap> frame=()=>{
-                var step=(Step)stage;
-                Bitmap panel=step==Step.Cards ? cards : step==Step.Closed ? null : shop;
-                Bitmap history=step<=Step.Cards || step==Step.Missing ? zero : one;
+                var step=steps[stage];
                 var image=new Bitmap(surface.ClientSize.Width,surface.ClientSize.Height);
-                Draw(image,panel,history);
+                Draw(image,step.Panel,step.History);
                 return image;
             };
             using (var loop=new ApplicationContext())
-            using (var host=new SessionHost(surface))
+            using (var host=new SessionHost(surface,Pools))
             using (var sampler=new SessionSampler(host,read,frame,()=>1f))
             using (var monitor=new System.Windows.Forms.Timer { Interval=10 }) {
                 long since=host.Now;
                 int frames=0, hides=0, shows=0;
-                bool rejected=false;
+                bool rejected=false, wrong=false;
+                // 首次显示就必须是新结果。过渡中漏撤、单帧提前显示都不能靠下一帧覆盖。
+                surface.Presented=advice=>{
+                    var expected=steps[stage];
+                    wrong |= host.CompletedFrames-frames<2 || !expected.Matches(advice) ||
+                        (stage>0 && steps[stage-1].Titles!=null && surface.Hides==hides);
+                };
                 host.Interrupted+=delegate {
-                    if ((Step)stage==Step.Fault && Volatile.Read(ref faults)>0) rejected=true;
+                    if (steps[stage].Fault && Volatile.Read(ref faults)>0) rejected=true;
                 };
                 monitor.Tick+=delegate {
-                    var step=(Step)stage;
-                    bool hidden=step==Step.Closed || step==Step.Missing || step==Step.Fault;
-                    bool needsHide=step==Step.Cards || step==Step.Picked || step==Step.Fault ||
-                        step==Step.Bought || step==Step.Closed;
+                    var step=steps[stage];
                     int completed=host.CompletedFrames-frames;
-                    if (host.Now-since>4000) result=50+stage;
-                    else if (surface.Failed || host.Visible!=(host.Current!=null)) result=60+stage;
-                    else if (hidden && surface.Shows!=shows) result=70+stage;
-                    else if (host.Busy || (needsHide && surface.Hides==hides)) return;
-                    else if (hidden) {
-                        if (host.Visible || (step==Step.Fault ? !rejected : completed<2)) return;
+                    if (host.Now-since>4000) result=100+stage;
+                    else if (surface.Failed || host.Visible!=(host.Current!=null)) result=120+stage;
+                    else if (wrong) result=140+stage;
+                    else if (host.Busy) return;
+                    else if (step.Titles==null) {
+                        if (host.Visible || (step.Fault ? !rejected : completed<2)) return;
                         result=0;
                     } else {
-                        if (!host.Visible) return;
-                        var tips=host.Current.Tips;
-                        string name=step==Step.Baseline ? "基克的聚合" : step>=Step.Bought ? "千变者贾修" : "心之钢";
-                        bool match=step==Step.Cards ? tips.Select(t=>t.Title).SequenceEqual(Names.Split('|')) :
-                            tips.Length==1 && tips[0].Title==name;
-                        result=match && completed>=2 && tips.Any(t=>t.Highlight) ? 0 : 80+stage;
+                        if (!host.Visible || surface.Shows==shows) return;
+                        result=step.Matches(host.Current) && completed>=2 ? 0 : 160+stage;
                     }
-                    if (result!=0 || step==Step.Restored) { loop.ExitThread(); return; }
+                    if (result!=0 || stage==steps.Length-1) { loop.ExitThread(); return; }
                     result=1; // 消息循环若在下一步确认前退出，自检仍算失败。
                     frames=host.CompletedFrames; hides=surface.Hides; shows=surface.Shows;
                     since=host.Now;
@@ -153,7 +201,7 @@ namespace HexAssistant {
                         if (advice.Tips.Length>0 && !Paint(canvas.Size,layout,advice)) return 40+stage;
                     }
                 }
-                return Timed(cards,zero,one,shop);
+                return Timed(zero,one,shop);
             }
         }
     }

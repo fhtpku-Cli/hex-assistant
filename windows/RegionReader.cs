@@ -171,8 +171,11 @@ namespace HexAssistant {
                 }
                 // 横向四、五项已选区可能较宽，字高仍符合整词补读范围。
                 bool compact = !large || (width<=1800 && height<=240) || (width<=1200 && height<=360 && NeedsControls(raw));
-                if (compact && (raw.Phase == Phase.Quiet || NeedsControls(raw))) {
-                    var labels = RecoverLabels(image) ?? ScaledLabels(image);
+                bool centered = width<=1800 && height<=540;
+                if ((compact || centered) && (raw.Phase == Phase.Quiet || NeedsControls(raw))) {
+                    var labels = compact ? RecoverLabels(image) : null;
+                    if (labels==null && centered) labels=CenteredLabels(image);
+                    if (labels==null && compact) labels=ScaledLabels(image);
                     if (labels != null) {
                         int count;
                         var recovered = Parse(image, labels, out count);

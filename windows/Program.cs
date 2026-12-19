@@ -3,7 +3,7 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly:AssemblyTitle("Hex Assistant · 离线联调版")]
 [assembly:AssemblyProduct("Hex Assistant")]
-[assembly:AssemblyVersion("0.2.2.0")]
+[assembly:AssemblyVersion("0.2.3.0")]
 namespace HexAssistant {
     internal static class Program {
         [STAThread]

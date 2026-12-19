@@ -32,8 +32,8 @@ try {
         [IO.File]::Delete($payload)
     }
     $desktop = (Resolve-Path ".cache/windows-bin/HexAssistant-Offline.exe").Path
-    if ([Reflection.AssemblyName]::GetAssemblyName($desktop).Version -lt [version]"0.2.2.0") {
-        throw "Rebuild the desktop application with --self-check before testing installation"
+    if ([Reflection.AssemblyName]::GetAssemblyName($desktop).Version -lt [version]"0.2.3.0") {
+        throw "Rebuild the desktop application 0.2.3.0 or newer with --self-check before testing installation"
     }
     $standard = Join-Path $lab "Desktop.exe"
     & $compiler @options /r:System.Core.dll "/resource:$desktop,payload" "/out:$standard" windows\setup\Setup.cs
@@ -78,6 +78,18 @@ try {
     function Confirm-DesktopApp {
         if ((Get-FileHash -LiteralPath $app).Hash -ne $desktopHash) { throw "Wrong desktop payload" }
         $priorNote = (Get-FileHash -LiteralPath $receipt).Hash
+        foreach ($action in @("--install","--uninstall")) {
+            $probe = Start-Process -FilePath $app -ArgumentList $action -WorkingDirectory $root -PassThru
+            try {
+                if (!$probe.WaitForExit(10000) -or $probe.ExitCode -ne 2) { throw "Normal app accepted $action" }
+            } finally {
+                if (!$probe.HasExited) { $probe.Kill(); $probe.WaitForExit() }
+                $probe.Dispose()
+            }
+            if ((Get-FileHash -LiteralPath $app).Hash -ne $desktopHash -or
+                (Get-FileHash -LiteralPath $receipt).Hash -ne $priorNote -or
+                @(Get-ChildItem -Force -LiteralPath $root -Recurse).Count -ne 3) { throw "Normal app changed files: $action" }
+        }
         $child = Start-Process -FilePath $app -ArgumentList "--self-check" -WorkingDirectory $root -PassThru
         try {
             Confirm-SetupResult $standard "--uninstall" 1
@@ -86,7 +98,7 @@ try {
                 @(Get-ChildItem -Force -LiteralPath $root).Count -ne 1) { throw "Running desktop changed" }
             if (!$child.WaitForExit(30000)) { throw "Installed desktop check timed out" }
             if ($child.ExitCode -ne 0) { throw "Installed desktop check failed: $($child.ExitCode)" }
-            Write-Output "Installed desktop passed: $($child.ExitTime.Subtract($child.StartTime).TotalMilliseconds) ms, uninstall refused, timed sampling, interrupted read, recovery, purchase, close, missing history"
+            Write-Output "Installed desktop passed: $($child.ExitTime.Subtract($child.StartTime).TotalMilliseconds) ms, setup flags rejected with 2 without changes, uninstall refused, timed sampling, interrupted read, recovery, purchase, card swap, second round, close, missing history"
         } finally {
             if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
             $child.Dispose()
@@ -137,5 +149,5 @@ try {
     [IO.File]::Delete($different)
     [IO.File]::Delete($standard)
     [IO.Directory]::Delete($lab)
-    Write-Output 'Setup passed: isolated install, rollback, retry, upgrade, downgrade rejection, uninstall'
+    Write-Output 'Setup passed: isolated install, rollback, retry, upgrade, downgrade rejection, normal app flag rejection, uninstall, card swap and second round checks'
 } finally { Pop-Location }
