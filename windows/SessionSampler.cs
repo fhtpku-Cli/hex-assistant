@@ -8,7 +8,7 @@ namespace HexAssistant {
     // 自有窗口的消息循环驱动。读取者在后台执行，取图在窗体线程执行并转交位图所有权。
     // 输入源由宿主提供，不在这里定位外部窗口或访问网络。
     internal sealed class SessionSampler : IDisposable {
-        const int Period = 175, SelectionPeriod = 145, ProbePeriod = 45, Deadline = 250;
+        const int Period = 175, SelectionPeriod = 145, ConfirmPeriod = 80, ProbePeriod = 45, Deadline = 250;
         readonly Timer timer = new Timer { Interval = 15 };
         readonly SessionHost host;
         readonly SessionInput input;
@@ -19,6 +19,7 @@ namespace HexAssistant {
         CancellationTokenSource cancel;
         Task draining;
         long started, nextRead, nextFrame;
+        int confirmations;
         bool stopped, interrupted, ticking;
 
         internal SessionSampler(SessionHost host, Func<CancellationToken,string> read, Func<Bitmap> frame, Func<float> dpi) {
@@ -41,6 +42,7 @@ namespace HexAssistant {
 
         void Invalidate() {
             interrupted = true;
+            confirmations = 0;
             if (request == null) return;
             var source = cancel;
             // 取消通知可能执行读取方注册的回调。让它在后台完成，立即解除对原响应的引用。
@@ -107,13 +109,19 @@ namespace HexAssistant {
                         return;
                     }
                 }
-                if (request == null && host.Now >= nextRead) {
+                // 只在首次定位后加快确认。若首图期间又来过画面，仍需两次全新响应。
+                // 没有可用建议时也只提前两次，显示后恢复常规周期。
+                bool confirm = host.Confirming && !host.Busy && confirmations < 2 && now-started >= ConfirmPeriod;
+                if (request == null && (confirm || now >= nextRead)) {
                     if (draining != null && !draining.IsCompleted) return;
                     draining = null;
-                    Begin(host.Now);
+                    if (confirm) confirmations++;
+                    Begin(now);
                 }
                 // 两次读取之间只检查撤回，独立画面不生成推荐、不延长上一次显示。
-                if (host.Now >= nextFrame && (host.Visible || host.Busy)) Capture();
+                // 第一份有效画面和下一份响应之间也检查变化，防止换回原牌时误认连续。
+                // 在发起读取的同一时刻避免占用即将配给该响应的画面时间戳。
+                if (host.Now >= nextFrame && (host.Visible || host.Busy || (host.Confirming && now > started))) Capture();
             } catch (Exception) {
                 if (!stopped) host.RejectInput();
             } finally { ticking = false; }

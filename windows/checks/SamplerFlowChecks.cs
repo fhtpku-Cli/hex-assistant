@@ -81,6 +81,19 @@ namespace HexAssistant {
             }
         }
 
+        // 同进程连跑十次，记录每次首次显示。与会抢占识别资源的压力测试分开运行。
+        internal static int MeasureWave() {
+            using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0,
+                StartPosition=FormStartPosition.Manual, ShowInTaskbar=false, Bounds=new Rectangle(-24000,-23000,1440,810) })
+            using (var first=SeparateChecks.Draw(1440,810,3,.85,"",First.Split('|'))) {
+                if (owner.Bounds.IntersectsWith(SystemInformation.VirtualScreen)) throw new Exception("必须离屏");
+                owner.Show();
+                for (int i=0;i<10;i++) Wave(owner,first);
+                owner.Close();
+            }
+            return 0;
+        }
+
         internal static void Run() {
             var size=new Size(1440,810);
             using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0,
@@ -149,6 +162,7 @@ namespace HexAssistant {
                     String.Join("/",returned),frames,overlap,withdrawals);
                 foreach (var failure in new[]{"空串","残缺","超时"}) Restart(owner,first,failure);
                 Wave(owner,first);
+                ConfirmTimingChecks.Run(owner,first,second,open,closed);
                 owner.Close();
             }
         }

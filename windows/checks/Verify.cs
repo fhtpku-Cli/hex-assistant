@@ -94,6 +94,7 @@ namespace HexAssistant {
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
             if(args.Length==1 && args[0]=="--input-loop") return InputLoopChecks.Run();
+            if(args.Length==1 && args[0]=="--wave-timing") return SamplerFlowChecks.MeasureWave();
             if(args.Length==1 && args[0]=="--sampler") {
                 SamplerPauseChecks.Run();
                 SamplerResumeChecks.Run();

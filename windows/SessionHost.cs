@@ -52,6 +52,9 @@ namespace HexAssistant {
         internal bool Stopped { get { return disposed; } }
         internal bool CanSample { get { return !disposed && overlay.CanShow(); } }
         internal bool Selecting { get { return row != null && row.Phase == Phase.Cards; } }
+        // 首次展示后即使选中动画暂时撤下贴条，也不能按初次定位处理。
+        bool shown;
+        internal bool Confirming { get { return !shown && !discarded && regions != null && cards != null; } }
         internal bool Visible { get { return overlay.Visible; } }
         internal Advice Current { get; private set; }
 
@@ -66,6 +69,7 @@ namespace HexAssistant {
         }
 
         internal void Interrupt() {
+            shown = false;
             regions = buttons = null;
             cards = records = markers = null;
             iconPanel = Rectangle.Empty;
@@ -294,6 +298,7 @@ namespace HexAssistant {
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
                 overlay.Update(owner.RectangleToScreen(owner.ClientRectangle), placement, advice, scale);
                 if (!overlay.Visible) { Interrupt(); return; }
+                shown = true;
                 Current = advice;
                 displayed = sampled;
             } catch (Exception) { Interrupt(); }
