@@ -16,10 +16,11 @@ namespace HexAssistant {
 
         void Forget() { waiting = null; }
 
-        internal void Response(string json,long stamp) {
-            if (host == null) return;
+        internal bool Response(string json,long stamp) {
+            if (host == null) return false;
             waiting = host.Receive(json,stamp);
             received = stamp;
+            return waiting != null;
         }
 
         internal bool Frame(Bitmap image,float dpi,long stamp) {

@@ -95,6 +95,8 @@ namespace HexAssistant {
             }
             if(args.Length==1 && args[0]=="--input-loop") return InputLoopChecks.Run();
             if(args.Length==1 && args[0]=="--sampler") {
+                SamplerPauseChecks.Run();
+                SamplerResumeChecks.Run();
                 SamplerFlowChecks.Run();
                 SamplerFaultChecks.Run();
                 SamplerPickChecks.Run();

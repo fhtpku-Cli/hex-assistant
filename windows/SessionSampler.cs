@@ -17,8 +17,9 @@ namespace HexAssistant {
         readonly Func<float> dpi;
         Task<string> request;
         CancellationTokenSource cancel;
+        Task draining;
         long started, nextRead, nextFrame;
-        bool stopped, invalid, ticking;
+        bool stopped, interrupted, ticking;
 
         internal SessionSampler(SessionHost host, Func<CancellationToken,string> read, Func<Bitmap> frame, Func<float> dpi) {
             if (host == null || read == null || frame == null || dpi == null) throw new ArgumentNullException();
@@ -39,11 +40,17 @@ namespace HexAssistant {
         }
 
         void Invalidate() {
-            if (request != null) invalid = true;
+            interrupted = true;
+            if (request == null) return;
+            var source = cancel;
+            // 取消通知可能执行读取方注册的回调。让它在后台完成，立即解除对原响应的引用。
+            var cancelled = Task.Run(() => { try { source.Cancel(); } catch (AggregateException) { } });
+            draining = Task.WhenAll(request,cancelled).ContinueWith(done => source.Dispose(),TaskScheduler.Default);
+            request = null;
+            cancel = null;
         }
 
         void Begin(long now) {
-            invalid = false;
             started = now;
             nextRead = now + (host.Selecting ? SelectionPeriod : Period);
             cancel = new CancellationTokenSource(Deadline);
@@ -59,11 +66,15 @@ namespace HexAssistant {
         }
 
         void Capture(long responseStamp = -1) {
+            if (stopped || !host.CanSample) return;
+            // 取图回调可能处理窗体消息。即使回调结束时尺寸和可见性已恢复，也要丢掉跨过中断的图。
+            interrupted = false;
             long stamp = host.Now;
             nextFrame = stamp + ProbePeriod;
             using (var image = frame()) {
-                if (stopped) return;
+                if (stopped || interrupted || !host.CanSample) return;
                 float scale = image == null ? 0 : dpi();
+                if (stopped || interrupted) return;
                 // 取图和 DPI 读取也可能阻塞，过期后不能把读图前的时刻当作完成时间。
                 if (!host.CanSample || host.Now-(responseStamp < 0 ? stamp : responseStamp) > Deadline) {
                     host.RejectInput();
@@ -80,32 +91,29 @@ namespace HexAssistant {
             ticking = true;
             try {
                 long now = host.Now;
-                bool captured = false;
                 if (request != null) {
-                    // 超时立即撤回，旧调用退出前绝不并发重试。窗口变化也会使途中响应失效。
-                    if (!invalid && (now < started || now-started > Deadline || cancel.IsCancellationRequested)) {
-                        invalid = true;
+                    if (now < started || now-started > Deadline || cancel.IsCancellationRequested) {
                         host.RejectInput();
+                        return;
                     }
                     if (request.IsCompleted) {
                         string body = request.Result;
                         request = null;
                         cancel.Dispose();
                         cancel = null;
-                        if (!invalid) {
-                            if (String.IsNullOrEmpty(body)) host.RejectInput();
-                            else {
-                                // 从开始读取计时，后台排队和读取耗时也计入新鲜度。
-                                input.Response(body,started);
-                                captured = true;
-                                Capture(started);
-                            }
-                        }
+                        if (String.IsNullOrEmpty(body)) { host.RejectInput(); return; }
+                        // 从开始读取计时，后台排队和读取耗时也计入新鲜度。
+                        if (input.Response(body,started)) Capture(started);
+                        return;
                     }
                 }
-                if (!stopped && request == null && host.Now >= nextRead) Begin(host.Now);
+                if (request == null && host.Now >= nextRead) {
+                    if (draining != null && !draining.IsCompleted) return;
+                    draining = null;
+                    Begin(host.Now);
+                }
                 // 两次读取之间只检查撤回，独立画面不生成推荐、不延长上一次显示。
-                if (!stopped && !captured && host.Now >= nextFrame && (host.Visible || host.Busy)) Capture();
+                if (host.Now >= nextFrame && (host.Visible || host.Busy)) Capture();
             } catch (Exception) {
                 if (!stopped) host.RejectInput();
             } finally { ticking = false; }
@@ -116,15 +124,8 @@ namespace HexAssistant {
             stopped = true;
             timer.Dispose();
             host.Interrupted -= Invalidate;
+            Invalidate();
             input.Dispose();
-            if (request != null) {
-                var source = cancel;
-                // 取消回调由读取方提供，不让它拖住窗体线程。
-                var cancelled = Task.Run(() => { try { source.Cancel(); } catch (AggregateException) { } });
-                Task.WhenAll(request,cancelled).ContinueWith(done => source.Dispose(),TaskScheduler.Default);
-                request = null;
-                cancel = null;
-            }
         }
     }
 }

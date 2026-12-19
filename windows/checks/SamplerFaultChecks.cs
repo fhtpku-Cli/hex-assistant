@@ -36,6 +36,7 @@ namespace HexAssistant {
                 int mode=0, active=0, concurrent=0, calls=0, entered=0, cancelled=0;
                 var frames=new List<Bitmap>();
                 bool shopping=true;
+                var slowRead=new Stopwatch();
                 // 各次阻塞独立放行，即使取消后读取者仍可返回看似正常的旧数据。
                 var gates=new[]{null,new ManualResetEventSlim(),new ManualResetEventSlim(),new ManualResetEventSlim()};
                 using (var sampler=new SessionSampler(host,token=>{
@@ -46,6 +47,7 @@ namespace HexAssistant {
                         if (current==-1) { Volatile.Write(ref mode,2); return json; }
                         if (current==-2) { Volatile.Write(ref mode,0); throw new InvalidOperationException(); }
                         if (current>0) {
+                            if (current==1) slowRead.Start();
                             using (token.Register(()=>Volatile.Write(ref cancelled,current))) {
                                 Volatile.Write(ref entered,current);
                                 gates[current].Wait(5000);
@@ -67,8 +69,9 @@ namespace HexAssistant {
                         shopping=false;
                         int count=calls, before=frames.Count;
                         Until(()=>!host.Visible && host.Current==null,"关店未撤回");
-                        Check(frames.Count>before && Volatile.Read(ref cancelled)==0,"关店依赖超时");
-                        Until(()=>Volatile.Read(ref cancelled)==1,"慢读取未收到超时通知",host);
+                        // 关店本身也会取消读取。用实际耗时判断撤回是否早于超时。
+                        Check(frames.Count>before && slowRead.ElapsedMilliseconds<220,"关店依赖超时");
+                        Until(()=>Volatile.Read(ref cancelled)==1,"关店未取消慢读取",host);
                         Check(count==calls && active==1,"旧调用未退出就重试");
 
                         // 先只给一份有效新响应，再卡住一份，期间不能用过期响应凑够两帧。
