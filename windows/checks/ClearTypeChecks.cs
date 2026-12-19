@@ -9,11 +9,13 @@ using System.Linq;
 namespace HexAssistant {
     // 批量试验只检查标题笔画，独立于下方带正文和整排名单的验证。
     public sealed partial class RegionReader {
-        internal static void CheckSubpixelTitles() {
+        internal static void CheckRenderedTitles(TextRenderingHint hint) {
+            bool small=hint!=TextRenderingHint.ClearTypeGridFit;
             int hits=0;
             foreach (string face in new[]{"Microsoft YaHei","DengXian","SimHei"})
             foreach (var style in face=="Microsoft YaHei" ? new[]{FontStyle.Regular,FontStyle.Bold} : new[]{FontStyle.Regular})
             foreach (int px in new[]{9,10,11,12,13,14,16,18,22,28}) {
+                if (small && px>14) continue;
                 int w=18*px, h=(int)Math.Round(33.0*px/16);
                 int cardHeight=(int)Math.Round(586.0*px/16);
                 using (var image=new Bitmap(w,h))
@@ -23,7 +25,7 @@ namespace HexAssistant {
                 using (var fill=new LinearGradientBrush(new Rectangle(0,0,w,h),Color.FromArgb(16,23,49),Color.FromArgb(39,50,71),27f))
                 using (var format=new StringFormat { Alignment=StringAlignment.Center, LineAlignment=StringAlignment.Center,
                     FormatFlags=StringFormatFlags.NoClip|StringFormatFlags.NoWrap }) {
-                    g.TextRenderingHint=TextRenderingHint.ClearTypeGridFit;
+                    g.TextRenderingHint=hint;
                     foreach (string name in GameData.Augments.Keys)
                     foreach (int width in new[]{w-1,w}) {
                         g.FillRectangle(fill,0,0,w,h);
@@ -35,7 +37,7 @@ namespace HexAssistant {
                     }
                 }
             }
-            Console.WriteLine("ClearType 全目录标题 读对={0}",hits);
+            Console.WriteLine("{0} 全目录标题 读对={1}",hint,hits);
         }
     }
 

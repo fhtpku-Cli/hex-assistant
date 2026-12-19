@@ -184,14 +184,14 @@ namespace HexAssistant {
             }
         }
 
-        static void DrawText(Graphics g, Size size, Rectangle card, int i, Defect defect, double scale, Face[] faces) {
+        static void DrawText(Graphics g, Size size, Rectangle card, int i, Defect defect, double scale, Face[] faces, bool small) {
             string title = Titles[i];
             if (defect == Defect.DuplicateTitle && i == 1) title = Titles[0];
             if (defect == Defect.TwoTitles && i >= 2) title = null;
             if (defect == Defect.MissingCharacter && i == 1) title = title.Substring(0, title.Length - 1);
             Rectangle titleBox = TitleBox(card, scale);
             if (title != null) {
-                using (var font = MakeFont(faces[i % faces.Length], Math.Max(1, Px(22, scale))))
+                using (var font = MakeFont(faces[i % faces.Length], Math.Max(1, Px(small ? 16 : 22, scale))))
                 using (var ink = new SolidBrush(Color.FromArgb(241, 209, 142)))
                 using (var format = new StringFormat()) {
                     format.Alignment = StringAlignment.Center;
@@ -216,7 +216,7 @@ namespace HexAssistant {
             }
         }
 
-        static Bitmap Draw(Size size, int n, Defect defect, Face[] faces, string chosenKey, bool clearType=false) {
+        static Bitmap Draw(Size size, int n, Defect defect, Face[] faces, string chosenKey, bool clearType=false, bool small=false) {
             double scale = Scale(size);
             var image = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
             try {
@@ -244,7 +244,8 @@ namespace HexAssistant {
                             g.DrawRectangle(edge, card);
                         }
                         if (clearType) g.TextRenderingHint=TextRenderingHint.ClearTypeGridFit;
-                        DrawText(g, size, card, i, defect, scale, faces);
+                        if (small) g.TextRenderingHint=TextRenderingHint.AntiAlias;
+                        DrawText(g, size, card, i, defect, scale, faces, small);
                         if (defect!=Defect.MissingButton || i!=1) DrawButton(g, ButtonBox(card, scale), scale);
                     }
                     Rectangle owned = Owned(size);
@@ -361,7 +362,8 @@ namespace HexAssistant {
         }
 
         // 每个高度从新进程启动。只计自动采样开始到四条贴条可见，包含首次构建参考字形。
-        internal static int FirstDisplay(int height, bool clearType) {
+        internal static int FirstDisplay(int height, bool clearType, bool small) {
+            if (small && height>1050) return 2;
             if (!new[]{720,768,900,1050,1080,1152,1200,1296,1440}.Contains(height)) return 2;
             var size=new Size(height*16/9,height);
             var json=SessionChecks.TimedSample(400,9);
@@ -371,7 +373,7 @@ namespace HexAssistant {
                 owner.Show();
                 Expect(owner.ClientSize==size,"宿主尺寸变化");
                 var grid=BuildGrid();
-                using (var canvas=Draw(size,4,Defect.None,ResolveFaces(),GameData.Augments[ChosenName].SmallIcon,clearType))
+                using (var canvas=Draw(size,4,Defect.None,ResolveFaces(),GameData.Augments[ChosenName].SmallIcon,clearType,small))
                 using (var host=new SessionHost(owner,references:grid))
                 using (var sampler=new SessionSampler(host,token=>json,()=>(Bitmap)canvas.Clone(),()=>1f)) {
                     long start=host.Now;
@@ -383,7 +385,7 @@ namespace HexAssistant {
                     long elapsed=host.Now-start;
                     Expect(host.Visible && host.CompletedFrames>=2 && !owner.ContainsFocus &&
                         host.Current.Tips.Select(t=>t.Title).SequenceEqual(Titles),"首次展示未通过");
-                    Console.WriteLine("初次四栏 高={0} 确认={1} 耗时={2}ms ClearType={3}",height,host.CompletedFrames,elapsed,clearType);
+                    Console.WriteLine("初次四栏 高={0} 确认={1} 耗时={2}ms ClearType={3} 小字={4}",height,host.CompletedFrames,elapsed,clearType,small);
                 }
             }
             return 0;

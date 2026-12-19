@@ -269,9 +269,11 @@ namespace HexAssistant {
 
         // 深色渐变上以每行两端估计底色，用最亮红通道估计金色或白色字心。
         // 同时比较实心与半亮笔画。GDI+ 灰阶字体的两条分界分别在 107 到 122、174 到 195 之间。
-        static string TitleShape(Size size, int[] pixels, bool reference, out Rectangle box, bool clearType) {
+        static string TitleShape(Size size, int[] pixels, bool reference, out Rectangle box, bool clearType, int gray=-1) {
             box=Rectangle.Empty;
             int w=size.Width, h=size.Height;
+            // 部分小字的笔画没有全亮点。补读时，参考字也用自身峰值归一。
+            if (gray>=0) reference=false;
             if (!reference) {
                 int peak=0;
                 for (int i=0;i<pixels.Length;i++) {
@@ -291,6 +293,10 @@ namespace HexAssistant {
             // ClearType 分色渲染时，输入和参考均取红通道。深底归一后相邻两档
             // 大约落在 72 与 90、156 与 174 之间。灰阶抗锯齿保留原来的分档。
             int solid=clearType ? 166 : 184, edge=clearType ? 84 : 114;
+            // 第一档避开深底纹理，后两档保留细小字形的淡笔画。每档都要独立匹配完整名称。
+            if (gray==0) { solid=179; edge=114; }
+            if (gray==1) { solid=110; edge=49; }
+            if (gray==2) { solid=114; edge=55; }
             for (int i=0;i<pixels.Length;i++) {
                 int intensity=reference ? (pixels[i]>>16)&255 : pixels[i];
                 pixels[i]=intensity>=solid ? 2 : intensity>=edge ? 1 : 0;
@@ -310,10 +316,12 @@ namespace HexAssistant {
         }
 
         static Dictionary<string,string> ContrastWords(int px, bool half, IEnumerable<string> words,
-            TextRenderingHint hint=TextRenderingHint.AntiAliasGridFit, Dictionary<string,string> map=null, int boxOffset=0) {
+            TextRenderingHint hint=TextRenderingHint.AntiAliasGridFit, Dictionary<string,string> map=null, int boxOffset=0, int gray=-1) {
             if (map==null) map=new Dictionary<string,string>();
             foreach (var group in words.GroupBy(s=>s.Length<=5))
-            using (var sheet=new Bitmap((group.Max(s=>s.Length)+2)*px,(px*3+1)/2))
+            // 小字的矩形居中按设计框 288×33、字号 16 还原。宽度多留一列供偏移 -1、-2。
+            using (var sheet=new Bitmap(gray>=0 && boxOffset!=0 ? 18*px+1 : (group.Max(s=>s.Length)+2)*px,
+                gray>=0 && hint==TextRenderingHint.AntiAlias ? (int)Math.Round(px*33.0/16) : (px*3+1)/2))
             using (var format=new StringFormat { Alignment=StringAlignment.Center })
             using (var g=Graphics.FromImage(sheet)) {
                 g.TextRenderingHint=hint;
@@ -331,13 +339,13 @@ namespace HexAssistant {
                     using (var font=new Font(family,px,style,GraphicsUnit.Pixel)) {
                         foreach (string name in group) {
                             // 微软雅黑和等线纯汉字已由中心点覆盖，额外排版只用于含标点或混排的词。
-                            if (boxOffset!=0 && family!="SimHei" && name.All(c=>c>=0x4e00 && c<=0x9fff)) continue;
+                            if (gray<0 && boxOffset!=0 && family!="SimHei" && name.All(c=>c>=0x4e00 && c<=0x9fff)) continue;
                             g.Clear(Color.Black);
                             if (boxOffset!=0) g.DrawString(name,font,Brushes.White,bounds,format);
                             else g.DrawString(name,font,Brushes.White,sheet.Width/2,0,format);
                             Rectangle box;
                             CopyPixels(sheet,new Rectangle(Point.Empty,sheet.Size),pixels);
-                            string key=TitleShape(sheet.Size,pixels,true,out box,hint==TextRenderingHint.ClearTypeGridFit), existing;
+                            string key=TitleShape(sheet.Size,pixels,true,out box,hint==TextRenderingHint.ClearTypeGridFit,gray), existing;
                             if (key==null) continue;
                             map[key]=map.TryGetValue(key,out existing) && existing!=name ? null : name;
                         }
@@ -375,9 +383,26 @@ namespace HexAssistant {
         static readonly Lazy<Dictionary<string,string>>[] SmallFonts=Enumerable.Range(MinContrastFont,SmallTitleMax-MinContrastFont+1)
             .Select(px=>new Lazy<Dictionary<string,string>>(()=>SmallWords(px))).ToArray();
 
+        // 灰阶小字按需生成。中心点、奇偶宽矩形都按完整笔画核对。
+        static Dictionary<string,string> GrayWords(int size,int gray) {
+            var map=new Dictionary<string,string>();
+            foreach (var mode in new[]{TextRenderingHint.AntiAliasGridFit,TextRenderingHint.AntiAlias}) {
+                foreach (bool half in new[]{false,true})
+                    ContrastWords(size,half,GameData.Augments.Keys,mode,map,0,gray);
+                foreach (int offset in new[]{-1,-2})
+                foreach (bool half in new[]{true,false})
+                    ContrastWords(size,half,GameData.Augments.Keys,mode,map,offset,gray);
+            }
+            return map;
+        }
+
+        static readonly Lazy<Dictionary<string,string>>[][] GrayFonts=Enumerable.Range(0,3).Select(gray=>
+            Enumerable.Range(MinContrastFont,SmallTitleMax-MinContrastFont+1)
+                .Select(px=>new Lazy<Dictionary<string,string>>(()=>GrayWords(px,gray))).ToArray()).ToArray();
+
         // 卡框和字号各自取整。例如 900 高时卡框为 440，22 号字可能落在 16 或 17 像素。
         // 只试三个设计字号对应的上下整数。按字宽安排顺序，不缩放笔画或拼接近似名称。
-        static string MatchTitle(string key, Rectangle box, int cardHeight, bool clearType) {
+        static string MatchTitle(string key, Rectangle box, int cardHeight, bool clearType, int gray=-1) {
             var sizes=new List<int>(6);
             foreach (int design in new[]{24,22,16}) {
                 int scaled=design*cardHeight;
@@ -391,6 +416,10 @@ namespace HexAssistant {
                 .OrderBy(s=>Math.Abs(box.Width+Math.Round(s*.10)-Math.Round((double)box.Width/s)*s)+2*Math.Max(0,box.Height-s))
                 .ThenBy(s=>Math.Abs(22*cardHeight-586*s))) {
                 string word;
+                if (gray>=0) {
+                    if (size<=SmallTitleMax && GrayFonts[gray][size-MinContrastFont].Value.TryGetValue(key,out word)) return word;
+                    continue;
+                }
                 if (clearType) {
                     foreach (var fonts in SubpixelFonts)
                         if (fonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return word;
@@ -420,8 +449,25 @@ namespace HexAssistant {
                 CopyPixels(area,new Rectangle(Point.Empty,area.Size),pixels);
                 bool clearType=HasFringes(pixels,area.Width);
                 string key=TitleShape(area.Size,pixels,false,out box,clearType);
-                if (key==null || !IsolatedWord(area,box)) return null;
-                word=MatchTitle(key,box,cardHeight,clearType);
+                // 窄标题先试设计字号，避免在第一次显示前遍历全部较大字号。
+                int narrow=(16*cardHeight+293)/586;
+                if (key!=null && IsolatedWord(area,box)) {
+                    if (!clearType && narrow>=MinContrastFont && narrow<=SmallTitleMax && box.Height<=narrow+1) {
+                        Rectangle firstBox;
+                        CopyPixels(area,new Rectangle(Point.Empty,area.Size),pixels);
+                        string first=TitleShape(area.Size,pixels,false,out firstBox,false,0);
+                        if (first!=null && IsolatedWord(area,firstBox) && GrayFonts[0][narrow-MinContrastFont].Value.TryGetValue(first,out word) && word!=null)
+                            box=firstBox;
+                    }
+                    if (word==null) word=MatchTitle(key,box,cardHeight,clearType);
+                }
+                if (!clearType && 16*cardHeight<586*(SmallTitleMax+1)) {
+                    for (int pass=0;pass<GrayFonts.Length && word==null;pass++) {
+                        CopyPixels(area,new Rectangle(Point.Empty,area.Size),pixels);
+                        key=TitleShape(area.Size,pixels,false,out box,false,pass);
+                        if (key!=null && IsolatedWord(area,box)) word=MatchTitle(key,box,cardHeight,false,pass);
+                    }
+                }
             }
             if (word == null || !GameData.Augments.ContainsKey(word)) return null;
             return new Label { Text=word, Box=box };
