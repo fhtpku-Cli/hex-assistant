@@ -75,7 +75,7 @@ namespace HexAssistant {
                 if (player.HighHaste) haste++;
                 if (player.HasFlash) flash++;
                 if (player.HasSnowball) snow++;
-                if (player.AbilityRanks != null) ranked++;
+                if (player.AbilityRanks != null && player.AbilityRanks.All(n => n >= 0)) ranked++;
                 if (previous != null && !previous.SequenceEqual(player.Items)) changes++;
                 previous = player.Items;
                 min = Math.Min(min, player.Level);

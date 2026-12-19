@@ -23,7 +23,7 @@ namespace HexAssistant {
         public string Champion = "";
         public int Level;
         public int Gold;
-        public int[] AbilityRanks; // Q、W、E、R；未知为 null，不等同于未学习。
+        public int[] AbilityRanks; // 按 Q、W、E、R 排列。全缺为 null，单槽未知为 -1，0 才是未学习。
         public bool HasSnowball; // 只接受本人当前召唤师技能明确显示的标记。
         public bool HasFlash;
         // 只保存能影响判断的区间，不从属性变化推断已选或反算层数。

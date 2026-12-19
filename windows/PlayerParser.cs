@@ -101,7 +101,9 @@ namespace HexAssistant {
                 .OrderBy(i => i.Slot ?? 6).Select(i => i.Id.Value).ToArray();
             var abilities = Get(active, "abilities");
             var ranks = new[] { "Q", "W", "E", "R" }.Select(k => Get(Get(abilities, k), "abilityLevel") as int? ?? -1).ToArray();
-            if (ranks.Any(n => n < 0 || n > 6)) ranks = null;
+            for (int i=0; i<ranks.Length; i++)
+                if (ranks[i] < 0 || ranks[i] > 6) ranks[i] = -1;
+            if (ranks.All(n => n < 0)) ranks = null;
             var spells = Get(self, "summonerSpells") as Map;
             var names = new[] { "summonerSpellOne", "summonerSpellTwo" }.Select(slot =>
                 Get(Get(spells, slot), "rawDisplayName") as string).ToArray();

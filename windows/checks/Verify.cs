@@ -75,6 +75,7 @@ namespace HexAssistant {
         }
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            if(args.Length==1 && args[0]=="--rank-stream") return RankReplay.Run();
             if(args.Length==1 && args[0]=="--spell-stream") return OfferPlanChecks.ReplaySpells();
             if(args.Length==1 && args[0]=="--spawn-stream") return OpeningStream.Run(true,true,1);
             if(args.Length==1 && args[0]=="--late-stream") return OpeningStream.Run(true,true,2);
@@ -128,6 +129,8 @@ namespace HexAssistant {
             ItemPlanChecks.Run();
             SynergyChecks.Run();
             SkillEffectsChecks.Run();
+            RankReplay.CheckPanels();
+            PartialRankChecks.Run();
             TacticsChecks.Run();
             RareEffectsChecks.Run();
             AnalysisChecks.Run();
