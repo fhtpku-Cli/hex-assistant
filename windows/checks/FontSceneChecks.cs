@@ -393,10 +393,39 @@ namespace HexAssistant {
             return 0;
         }
 
+        // Windows 可能限制离屏窗口的宽度。这里直接测试大画布，不能代替真实窗口的显示验证。
+        internal static void LargeCanvas() {
+            var grid=BuildGrid();
+            var faces=ResolveFaces();
+            var json=SessionChecks.TimedSample(400,9);
+            string icon=GameData.Augments[ChosenName].SmallIcon;
+            foreach (int height in new[]{1800,2160}) {
+                var size=new Size(height*16/9,height);
+                var app=new Analysis(grid);
+                var sequence=new[]{Defect.FirstTitleTypo,Defect.None,Defect.None,Defect.FirstTitleTypo};
+                for (int i=0;i<sequence.Length;i++)
+                using (var image=Draw(size,4,sequence[i],faces,icon,true)) {
+                    var observation=app.Scan(json,"large",image);
+                    Placement placement;
+                    var advice=app.Commit(observation,(i+1)*100,1f,out placement);
+                    int expected=i==2 ? 4 : 0;
+                    Expect(observation!=null && observation.Panel!=null,"大画布未返回观测");
+                    var panel=observation.Panel;
+                    if (sequence[i]==Defect.None)
+                        Expect(panel.Phase==Phase.Cards && panel.Names.SequenceEqual(Titles),"大画布正常标题漏读");
+                    else Expect(panel.Phase==Phase.Quiet && panel.Names.Length==0,"大画布错字未拒绝");
+                    Expect(advice.Tips.Length==expected && placement.Strips.Length==expected &&
+                        advice.Tips.Select(t=>t.Title).SequenceEqual(Titles.Take(expected)),"大画布建议数量或顺序错误");
+                }
+                Console.WriteLine("整幅内存画布 {0}×{1} 错字、正常、正常、错字依次显示 0、0、4、0 条",size.Width,size.Height);
+            }
+        }
+
         // 首张只错一个标题字。分别在后台仍忙和确认错字后换成正常整窗，检查整排建议与焦点。
         // 计时从自动采样开始，首帧就是错字图，不预先跑识别；20s 留给修复前的慢路径。
         internal static int ColdRecovery(int height,bool early=false) {
-            if (!new[]{720,768,900,1050}.Contains(height)) return 2;
+            bool small=height<=1050;
+            if (!new[]{720,768,900,1050,1080,1152,1200,1296,1440}.Contains(height)) return 2;
             var size=new Size(height*16/9,height);
             var json=SessionChecks.TimedSample(400,9);
             using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0, ShowInTaskbar=false,
@@ -407,8 +436,8 @@ namespace HexAssistant {
                 var grid=BuildGrid();
                 var faces=ResolveFaces();
                 string chosenKey=GameData.Augments[ChosenName].SmallIcon;
-                using (var wrong=Draw(size,4,Defect.FirstTitleTypo,faces,chosenKey,false,true))
-                using (var normal=Draw(size,4,Defect.None,faces,chosenKey,false,true))
+                using (var wrong=Draw(size,4,Defect.FirstTitleTypo,faces,chosenKey,!small,small))
+                using (var normal=Draw(size,4,Defect.None,faces,chosenKey,!small,small))
                 using (var host=new SessionHost(owner,references:grid)) {
                     Bitmap frame=wrong;
                     using (var sampler=new SessionSampler(host,token=>json,()=>(Bitmap)frame.Clone(),()=>1f)) {

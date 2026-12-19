@@ -73,7 +73,7 @@ namespace HexAssistant {
             }
         }
 
-        static Dictionary<string,string> RenderWords(int px, bool centered = false) {
+        static Dictionary<string,string> RenderWords(int px, bool centered = false, ISet<string> selected = null) {
             var map = new Dictionary<string,string>();
             var words = (centered ? Vocabulary() : Vocabulary().Concat(new[]{"刷新","金色刷新","次"})).Distinct().ToArray();
             using (var font = new Font("Microsoft YaHei", px, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -81,7 +81,9 @@ namespace HexAssistant {
             using (var format = new StringFormat { Alignment=StringAlignment.Center })
             using (var g = Graphics.FromImage(sheet)) {
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                // 先按完整词表确定画布，再过滤以免居中位置发生变化。
                 foreach (string word in words) {
+                    if (selected!=null && !selected.Contains(word)) continue;
                     g.Clear(Color.Black);
                     if (centered) g.DrawString(word,font,Brushes.White,sheet.Width/2,0,format);
                     else g.DrawString(word, font, Brushes.White, 0, 0);

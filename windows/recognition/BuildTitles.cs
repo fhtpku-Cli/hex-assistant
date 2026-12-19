@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Resources;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace HexAssistant {
@@ -36,6 +37,18 @@ namespace HexAssistant {
                     keys+=map.Count;
                     output.AddResource(table.Key,Pack(map));
                 }
+                int large=0, buckets=0;
+                // 限制同时存在的完整表数。写资源时仍由单线程按注册顺序处理。
+                foreach (var table in TitleTables.Indexed.AsParallel().AsOrdered().WithDegreeOfParallelism(3).Select(source=> {
+                    var map=source.Value(null);
+                    var index=map.GroupBy(e=>TitleLookup.Bucket(e.Key)).ToDictionary(g=>g.Key,
+                        g=>g.Any(e=>e.Value==null) ? null : String.Join("\0",g.Select(e=>e.Value).Distinct()));
+                    return new { source.Key, Count=map.Count, Buckets=index.Count, Data=Pack(index) };
+                })) {
+                    output.AddResource(table.Key,table.Data);
+                    large+=table.Count; buckets+=table.Buckets;
+                }
+                Console.WriteLine("大字索引表={0} 键={1} 分组={2}",TitleTables.Indexed.Count,large,buckets);
             }
             Console.WriteLine("预制字形表={0} 键={1} 字节={2}",TitleTables.Sources.Count,keys,new FileInfo(args[0]).Length);
         }

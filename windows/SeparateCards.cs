@@ -238,8 +238,8 @@ namespace HexAssistant {
     public sealed partial class RegionReader {
         // 3840×2160 的自绘卡名为 48px。独立卡框按高度推算字体，只构造对应字号的整词表。
         const int MaxTitleFont = 48;
-        static readonly Lazy<Dictionary<string,string>>[] CenteredFonts = Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
-            .Select(px=>TitleTables.Create("center",px,()=>RenderWords(px,true))).ToArray();
+        static readonly Lazy<TitleLookup>[] CenteredFonts = Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
+            .Select(px=>TitleTables.Match("center",px,names=>RenderWords(px,true,names))).ToArray();
 
         // 普通抗锯齿的红、绿笔画覆盖率接近。ClearType 在字的两侧会分别偏红和偏绿。
         // 扣除每行底色并按各自峰值归一，避免把金字本身的色差当成分色边缘。
@@ -316,9 +316,10 @@ namespace HexAssistant {
         }
 
         static Dictionary<string,string> ContrastWords(int px, bool half, IEnumerable<string> words,
-            TextRenderingHint hint=TextRenderingHint.AntiAliasGridFit, Dictionary<string,string> map=null, int boxOffset=0, int gray=-1) {
+            TextRenderingHint hint=TextRenderingHint.AntiAliasGridFit, Dictionary<string,string> map=null, int boxOffset=0, int gray=-1, ISet<string> selected=null) {
             if (map==null) map=new Dictionary<string,string>();
-            foreach (var group in words.GroupBy(s=>s.Length<=5))
+            // 分组宽度始终来自完整目录，避免筛选改变矩形居中的半像素取整。
+            foreach (var group in words.GroupBy(s=>s.Length<=5).Where(g=>selected==null || g.Any(selected.Contains)))
             // 小字的矩形居中按设计框 288×33、字号 16 还原。宽度多留一列供偏移 -1、-2。
             using (var sheet=new Bitmap(gray>=0 && boxOffset!=0 ? 18*px+1 : (group.Max(s=>s.Length)+2)*px,
                 gray>=0 && hint==TextRenderingHint.AntiAlias ? (int)Math.Round(px*33.0/16) : (px*3+1)/2))
@@ -333,11 +334,12 @@ namespace HexAssistant {
                     format.FormatFlags=StringFormatFlags.NoClip|StringFormatFlags.NoWrap;
                 }
                 // 参考字形用同一画布和缓冲区，避免高分辨率下反复分配大块内存。
+                var candidates=selected==null ? group.ToArray() : group.Where(selected.Contains).ToArray();
                 var pixels=new int[sheet.Width*sheet.Height];
                 foreach (string family in new[]{"Microsoft YaHei","DengXian","SimHei"})
                 foreach (var style in family=="Microsoft YaHei" ? new[]{FontStyle.Regular,FontStyle.Bold} : new[]{FontStyle.Regular}) {
                     using (var font=new Font(family,px,style,GraphicsUnit.Pixel)) {
-                        foreach (string name in group) {
+                        foreach (string name in candidates) {
                             // 微软雅黑和等线纯汉字已由中心点覆盖，额外排版只用于含标点或混排的词。
                             if (gray<0 && boxOffset!=0 && family!="SimHei" && name.All(c=>c>=0x4e00 && c<=0x9fff)) continue;
                             g.Clear(Color.Black);
@@ -356,18 +358,18 @@ namespace HexAssistant {
         }
 
         // 以像素中心或边界为原点会改变笔画。各字号只在首次需要时载入。
-        static readonly Lazy<Dictionary<string,string>>[][] ContrastFonts=new[]{false,true}.Select(half=>
+        static readonly Lazy<TitleLookup>[][] ContrastFonts=new[]{false,true}.Select(half=>
             Enumerable.Range(MinContrastFont,MaxTitleFont-MinContrastFont+1)
-            .Select(px=>TitleTables.Create(half ? "half" : "normal",px,()=>ContrastWords(px,half,GameData.Augments.Keys))).ToArray()).ToArray();
+            .Select(px=>TitleTables.Match(half ? "half" : "normal",px,names=>ContrastWords(px,half,GameData.Augments.Keys,selected:names))).ToArray()).ToArray();
 
         // 720p 窄卡下，按 16 个设计单位缩放后可能只有 9px。
         const int MinContrastFont = 9, MinLabelFont = 7;
 
         // 中心点未命中时再补矩形排版。只改留白，不变更字号或拉伸字形。
-        static readonly Lazy<Dictionary<string,string>>[][] SubpixelFonts=new[]{0,-1,-2,-3}.SelectMany(offset=>
+        static readonly Lazy<TitleLookup>[][] SubpixelFonts=new[]{0,-1,-2,-3}.SelectMany(offset=>
             new[]{true,false}.Select(half=>Enumerable.Range(MinContrastFont,MaxTitleFont-MinContrastFont+1)
-                .Select(px=>TitleTables.Create((half ? "rgbH" : "rgb")+(-offset),px,()=>ContrastWords(px,half,GameData.Augments.Keys,
-                    TextRenderingHint.ClearTypeGridFit,null,offset))).ToArray())).ToArray();
+                .Select(px=>TitleTables.Match((half ? "rgbH" : "rgb")+(-offset),px,names=>ContrastWords(px,half,GameData.Augments.Keys,
+                    TextRenderingHint.ClearTypeGridFit,null,offset,selected:names))).ToArray())).ToArray();
 
         // 小字的整词轮廓还会受抗锯齿影响。常用方式没有命中时才生成额外参考。
         // 合并时把不同名字产生的同形键记为空，不能按字体或词表顺序二选一。

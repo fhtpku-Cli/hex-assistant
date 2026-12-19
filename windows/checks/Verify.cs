@@ -76,6 +76,8 @@ namespace HexAssistant {
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             if(args.Length==1 && args[0]=="--title-tables") return TitleTableChecks.Run();
+            if(args.Length==1 && args[0]=="--large-cards") return LargeCardChecks.Run();
+            if(args.Length==1 && args[0]=="--large-tables") return TitleTableChecks.Large();
             if(args.Length==1 && args[0]=="--rank-stream") return RankReplay.Run();
             if(args.Length==1 && args[0]=="--spell-stream") return OfferPlanChecks.ReplaySpells();
             if(args.Length==1 && args[0]=="--spawn-stream") return OpeningStream.Run(true,true,1);
