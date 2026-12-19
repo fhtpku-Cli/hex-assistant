@@ -13,9 +13,12 @@ namespace HexAssistant {
             bool dive = Array.IndexOf(hero.Roles, "assassin") >= 0;
             bool flexible = Array.IndexOf(new[] { "Jax", "Volibear", "Udyr", "Shyvana", "Warwick", "Gwen", "Diana" }, hero.Alias) >= 0;
             int finished = 0;
+            bool legendary = false;
             foreach (int id in s.Player.Items) {
                 ItemInfo item;
-                if (GameData.Items.TryGetValue(id, out item) && item.Finished) finished++;
+                if (!GameData.Items.TryGetValue(id, out item)) continue;
+                if (item.CountsAsFinished) finished++;
+                legendary |= item.KiwiLegendary;
             }
 
             switch (name) {
@@ -41,15 +44,17 @@ namespace HexAssistant {
                 case "质变：混沌":
                     return flexible ? Score(77, 34, "随机获得两项，适合多种路线")
                                     : Score(61, 27, "随机获得两项，难定向补强");
-                case "属性叠属性！":
-                    return flexible ? Score(77, 55, "锻造补多种属性，兼顾普攻技能")
-                                    : Score(68, 48, "锻造属性，可能出金色或棱彩");
-                case "属性！":
-                    return flexible ? Score(68, 48, "普攻和技能都能用上多种属性")
-                                    : Score(59, 42, "锻造属性随机，难定向补强");
-                case "属性叠属性叠属性！":
-                    if (late) return Score(62, 43, "若无下轮，只享受锻造收益");
-                    return Score(flexible ? 80 : 75, 51, "锻造补属性，下轮各栏多刷一次");
+                case "属性！": case "属性叠属性！": case "属性叠属性叠属性！":
+                    int count = GameData.Augments[name].ImmediateAmount;
+                    if (count == 2) return flexible ? Score(68, 48, "2个锻造器，普攻技能都能用")
+                                                    : Score(59, 42, "2个锻造器，属性随机");
+                    if (count == 3) return flexible ? Score(77, 55, "3个锻造器，兼顾普攻和技能")
+                                                    : Score(68, 48, "3个锻造器，更易出金色或棱彩");
+                    if (count != 4) return null;
+                    // 锻造器当场发放。下轮逐栏刷新只计入早期上限，不加进本轮次数或保底。
+                    int value = flexible ? 79 : 71;
+                    return Score(value + (late ? 0 : 4), flexible ? 57 : 51,
+                        late ? "4个锻造器，更易出金色或棱彩" : "4个锻造器，下轮各栏多刷一次");
                 // kiwi_augment_burstingteeth_tooltip 要求短时间伤害达标并拾取。
                 case "牙仙子":
                     if (late) return Score(47, 31, "后期拾牙叠双穿的时间短");
@@ -58,12 +63,13 @@ namespace HexAssistant {
                         return Score(66, 39, "远程爆发能打掉牙，拾取要靠近");
                     return Score(52, 33, "须短时打足伤害再拾牙");
                 case "捐赠":
-                    if (finished >= 5) return Score(39, 36, "成装已多，金币提升空间小");
-                    return finished == 0 ? Score(72, 68, "补金币加快首件成装")
-                                         : Score(63, 59, "补金币加快下一件成装");
+                    string gold = GameData.Augments[name].ImmediateAmount + "金币";
+                    if (finished >= 5) return Score(39, 36, gold + "，成装已多收益小");
+                    return finished == 0 ? Score(72, 68, gold + "加快首件成装")
+                                         : Score(63, 59, gold + "加快下一件成装");
                 case "尊我为王":
-                    // Finished 仅衡量出装进度，不能证明传说品质或已乘敌方传送门。
-                    if (finished == 0) return Score(58, 22, "先出传说装备再乘敌方传送门");
+                    // 商店分组只核对携带条件，不代表已乘敌方传送门或奖励已经兑现。
+                    if (!legendary) return Score(58, 22, "需带传说装备乘敌方传送门");
                     return Score(79, 31, "带传说装备乘敌方门可获随机棱彩");
                 case "过量延伸者":
                     if (Array.IndexOf(hero.Roles, "tank") >= 0 || dive)

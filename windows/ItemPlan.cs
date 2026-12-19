@@ -242,7 +242,7 @@ namespace HexAssistant {
 
                 // 首轮叠泪只限明确依赖法力且成装路线可行的英雄。
                 if (!pursuingQuest && EarlyTear(p) &&
-                    !Has(3070) && !Has(TearLine) && !p.Items.Any(id => GameData.Items[id].Finished) &&
+                    !Has(3070) && !Has(TearLine) && !p.Items.Any(id => GameData.Items[id].CountsAsFinished) &&
                     !Pick("物理转魔法", "魔法转物理", "没法力，没问题")) {
                     ItemInfo tear, target;
                     int line = tearAD ? 3004 : 3003;

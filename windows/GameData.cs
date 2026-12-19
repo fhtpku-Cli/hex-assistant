@@ -15,14 +15,15 @@ namespace HexAssistant {
     }
     public sealed class AugInfo {
         public string Name, Key, Tier, Text, SmallIcon;
-        public int Id, Tags, SecondBonus, LaterResists;
+        public int Id, Tags, SecondBonus, LaterResists, ImmediateAmount;
     }
     public sealed class ItemInfo {
         public string Name;
         public int Id;
         public int[] From, Conflicts;
         public int Price;
-        public bool Finished, GrantsMana, KiwiRecipe, UsedArmguard;
+        public bool Finished, KiwiLegendary, GrantsMana, KiwiRecipe, UsedArmguard;
+        internal bool CountsAsFinished { get { return Finished || KiwiLegendary; } }
     }
     public static class GameData {
         public sealed class Catalog {

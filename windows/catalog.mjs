@@ -75,6 +75,24 @@ function laterResists(def) {
   const values = entries.length === 1 && entries[0].values;
   return Array.isArray(values) && values.length === 7 && values.every(v => v === 20) ? 20 : 0;
 }
+// 同一条模式定义中的摘要、详述和七档固定值相符时，才把数量交给排序与贴条。
+const immediate = new Map([
+  ["ARAM_Stats", 2], ["ARAM_StatsOnStats", 3], ["ARAM_StatsOnStatsOnStats", 4], ["Donation", 1750]
+]);
+function immediateAmount(def, summary) {
+  const amount = immediate.get(def.AugmentNameId);
+  if (!amount) return 0;
+  const gold = def.AugmentNameId === "Donation";
+  const field = gold ? "GoldAmount" : "AmountOfStatAnvils";
+  const tip = table[def.AugmentTooltipTra.toLowerCase()];
+  const entries = kiwi[def.RootSpell]?.mSpell?.DataValues?.filter(v => v.name === field);
+  const values = entries?.length === 1 && entries[0].values;
+  if (!Array.isArray(values) || values.length !== 7 || !values.every(v => v === amount) ||
+      ![summary,tip].every(s => s?.includes(`@${field}@`) && s.includes(gold ? "金币" : "属性锻造器") &&
+        s.includes("在你的下一次强化符文选取时，每个栏位获得一次额外的刷新") === (amount === 4)))
+    throw Error("即时奖励与模式说明不符："+def.AugmentNameId);
+  return amount;
+}
 const Augments = [];
 const remaining = new Set(keys);
 let disabled = 0;
@@ -91,7 +109,8 @@ for (const x of load("cherry-augments")) {
   const description = table[source];
   if (!description) throw Error("缺失模式说明："+key);
   const SmallIcon = (def.AugmentSmallIconPath || "").toLowerCase();
-  let desc = description;
+  const ImmediateAmount = immediateAmount(def, description);
+  let desc = ImmediateAmount ? description.replace(key === "Donation" ? "@GoldAmount@" : "@AmountOfStatAnvils@", String(ImmediateAmount)) : description;
   if (key === "ARAM_TransmuteChaos") {
     // 混沌说明里的 @AugmentsToGrantToolTipOnly@ 只认 RootSpell 的 DataValues：七档全为2才填，
     // 其余情况按目录构建失败处理，不猜数量。
@@ -105,7 +124,7 @@ for (const x of load("cherry-augments")) {
     if (!description.includes(key === "ARAM_TransmuteGold" ? "黄金阶强化符文" : "棱彩阶强化符文") || !description.includes("1个随机"))
       throw Error("质变品质说明不符：" + key);
   }
-  Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,desc),
+  Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, ImmediateAmount, Tier:tiers[x.rarity], Text:text(key,name,desc),
     SecondBonus:secondBonus(def, description), LaterResists:laterResists(def),
     Tags:def.mAugmentTags === undefined ? 0 : mask(def.mAugmentTags)});
 }
@@ -137,6 +156,13 @@ const Heroes = load("champion-summary").filter(x=>x.id>0 && x.id<1000 && x.roles
   if (ExcludedTags === undefined) throw Error("缺少英雄标签："+x.alias);
   return { Alias:x.alias, Name:x.description, Title:x.name, Roles:x.roles, ExcludedTags, UsesMana:hero.partype === "Mana" };
 });
+// 传说按 KIWI 自己的商店分组核对。是否上架、能否直购与背包内的品质分别处理。
+const shopGroups = map[mode.mItemShopData]?.AllItemGroupDefinitionsOverride?.groups;
+const legendary = shopGroups?.filter(g=>g.groupName === "shop_group_legendary");
+if (legendary?.length !== 1 || table.shop_group_legendary !== "传说" ||
+    legendary[0].EpicnessesInGroup?.length !== 1 || legendary[0].EpicnessesInGroup[0] !== 5)
+  throw Error("缺少 KIWI 传说装备的商店分组");
+const legendaryRank = legendary[0].EpicnessesInGroup[0];
 const records = load("item-groups");
 const byGroup = new Map();
 const conflicts = new Map();
@@ -180,6 +206,7 @@ const broken = mapItems.data[2421];
 const Items = load("items").filter(x=>x.id>0 && x.name.trim()).map(x=>({
   Id:x.id, Name:x.name.trim(), From:x.from, KiwiRecipe:mapRecipe(x), Price:x.priceTotal,
   Conflicts:[...(conflicts.get(x.id) ?? [])],
+  KiwiLegendary:conflicts.has(x.id) && records["Items/"+x.id].epicness === legendaryRank,
   UsedArmguard:x.id===2421 && conflicts.has(x.id) && broken?.maps?.[12]===true && broken.into?.includes("3157")===true &&
     x.to.includes(3157) && broken.name===x.name && broken.description.includes("仍然可以用于升级"),
   // 同名不同编号可能有不同属性。排除只回蓝、随机属性和没有明确法力值的条目。

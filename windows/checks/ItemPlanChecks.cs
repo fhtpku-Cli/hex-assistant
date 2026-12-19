@@ -158,6 +158,15 @@ namespace HexAssistant {
             var ryze = Shop("瑞兹");
             ryze.Player.Level = 4;
             Check(Next(ryze, 3155) != "女神之泪", "不能为已冲突的成装提前买泪");
+            foreach (string hero in new[]{"Ezreal","Jayce","Smolder","Ryze","Anivia","Cassiopeia","Kassadin"}) {
+                var early = Shop(hero);
+                early.Player.Level = 6;
+                early.Player.Gold = 1200;
+                Check(Next(early,1028)=="女神之泪",hero+" 散件对照");
+                foreach (var item in GameData.Items.Values.Where(i=>i.KiwiLegendary))
+                    Check(Next(early,item.Id)!="女神之泪",hero+" 已有传说 "+item.Name);
+            }
+            Console.WriteLine("提前叠泪：七位英雄核对传说装备与散件");
             Check(Next(Shop("伊泽瑞尔"), 3057) == "三相之力", "耀光可合成同组咒刃");
             Check(Next(Shop("盖伦"), 3040, 6610, 3071) != "斯特拉克的挑战护手", "进化后仍占救主灵刃组");
             foreach (var item in GameData.Items.Values)

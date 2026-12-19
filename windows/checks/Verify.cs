@@ -195,6 +195,7 @@ namespace HexAssistant {
             RankReplay.CheckPanels();
             PartialRankChecks.Run();
             TacticsChecks.Run();
+            AnvilChecks.Run();
             RareEffectsChecks.Run();
             AnalysisChecks.Run();
             PanelLocatorChecks.Run();

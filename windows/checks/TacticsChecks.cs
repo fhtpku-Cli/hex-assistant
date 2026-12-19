@@ -10,7 +10,39 @@ namespace HexAssistant {
             return r;
         }
 
+        static void Evolved() {
+            int[] parents = {2526,3003,3004,3119}, forms = {2530,3040,3042,3121};
+            for (int i=0; i<forms.Length; i++) {
+                var item = GameData.Items[forms[i]];
+                if (!item.KiwiLegendary || item.KiwiRecipe || item.Finished || !GameData.Items[parents[i]].Finished)
+                    throw new Exception("进化形态不能成为商店购买目标："+item.Name);
+                foreach (string name in new[]{"捐赠","尊我为王"}) {
+                    var before = Check(name,"Lux",9,parents[i]);
+                    var after = Check(name,"Lux",9,forms[i]);
+                    if (before.Value!=after.Value || before.Floor!=after.Floor || before.Reason!=after.Reason)
+                        throw new Exception("装备进化后进度倒退："+item.Name+name);
+                }
+                var one = Check("捐赠","Lux",9,forms[i]);
+                var five = Check("捐赠","Lux",9,forms[i],3153,3071,3031,3124);
+                if (!one.Reason.Contains("1750金币加快下一件") || five.Value>=one.Value || !five.Reason.Contains("成装已多"))
+                    throw new Exception("进化后捐赠收益："+item.Name);
+            }
+            if (!Check("捐赠","Lux",9,3070).Reason.Contains("首件") || GameData.Items[3070].KiwiLegendary)
+                throw new Exception("散件不能当作进化");
+            var basic = Check("尊我为王","Lux",9,3070);
+            var ready = Check("尊我为王","Lux",9,3153);
+            foreach (int id in new[]{223069,226668,228002,994403,222530,223040}) {
+                if (GameData.Items[id].KiwiLegendary || Check("尊我为王","Lux",9,id).Value!=basic.Value ||
+                    Check("尊我为王","Lux",9,id,3042).Value!=ready.Value)
+                    throw new Exception("特殊装备或其他模式不能代替本模式传说："+id);
+            }
+            foreach (int id in new[]{3011,6693,4637,8001,6701,3002})
+                if (!GameData.Items[id].KiwiLegendary || Check("尊我为王","Lux",9,id).Value!=ready.Value ||
+                    Check("捐赠","Lux",9,id).Reason.Contains("首件")) throw new Exception("不可直购的传说："+id);
+        }
+
         public static void Run() {
+            Evolved();
             foreach (string name in new[] { "属性！", "属性叠属性！", "质变：棱彩阶" })
                 if (Check(name, "武器大师", 6).Value <= Check(name, "迦娜", 6).Value) throw new Exception(name);
             foreach (string name in new[] { "属性叠属性叠属性！", "牙仙子" })
