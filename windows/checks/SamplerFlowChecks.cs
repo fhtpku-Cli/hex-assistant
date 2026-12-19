@@ -8,6 +8,45 @@ namespace HexAssistant {
     internal static class SamplerFlowChecks {
         const string First="火上浇油|循环往复|坦克引擎", Second="火上浇油|急救用具|坦克引擎";
 
+        // 只平移前后两局的间隔。新局的后台读取、超时和取图均走系统计时器。
+        static void Restart(TestOwner owner, Bitmap first, string failure) {
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            long shift=0;
+            int reads=0, firstImage=0, cancelled=0;
+            string loading=SessionChecks.TimedSample(.02,1), playing=SessionChecks.TimedSample(.5,3);
+            using (var host=new SessionHost(owner,null,()=>shift+watch.ElapsedMilliseconds)) {
+                host.SubmitTimed(SessionChecks.TimedSample(400,9),null,0,host.Now,-1);
+                shift=3000;
+                using (var sampler=new SessionSampler(host,token=>{
+                    int number=Interlocked.Increment(ref reads);
+                    if (number==2) {
+                        if (failure=="超时") {
+                            if (token.WaitHandle.WaitOne(1000)) Interlocked.Exchange(ref cancelled,1);
+                            return loading;
+                        }
+                        return failure=="空串" ? "" : "{}";
+                    }
+                    return number<=4 ? loading : playing;
+                },()=>{
+                    int count=Volatile.Read(ref reads);
+                    if (firstImage==0) firstImage=count;
+                    // 加载期没有选卡画面。
+                    return count<=4 ? null : (Bitmap)first.Clone();
+                },()=>1f)) {
+                    sampler.Start();
+                    while (!host.Visible && host.Now-shift<5000) {
+                        Application.DoEvents();
+                        Thread.Sleep(2);
+                    }
+                    if ((failure=="超时" && Volatile.Read(ref cancelled)!=1) ||
+                        firstImage!=4 || reads<6 || !host.Visible || owner.ContainsFocus ||
+                        String.Join("|",host.Current.Tips.Select(t=>t.Title))!=First)
+                        throw new Exception("换局自动采样失败 "+failure+" 初次取图="+firstImage+" 响应="+reads);
+                    Console.WriteLine("换局自动采样 {0} 初次取图={1} 首次展示时已发起={2} 耗时={3}ms",failure,firstImage,reads,host.Now-shift);
+                }
+            }
+        }
+
         internal static void Run() {
             var size=new Size(1440,810);
             using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0,
@@ -74,6 +113,7 @@ namespace HexAssistant {
                     throw new Exception("自动采样线程、独立取图或撤回异常");
                 Console.WriteLine("自动采样三栏、换栏、开店、购买、关店、再开店 响应={0} 取图={1} 读取中取图={2} 转场撤回={3}",
                     String.Join("/",returned),frames,overlap,withdrawals);
+                foreach (var failure in new[]{"空串","残缺","超时"}) Restart(owner,first,failure);
                 owner.Close();
             }
         }

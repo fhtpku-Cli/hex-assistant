@@ -177,6 +177,7 @@ namespace HexAssistant {
             InputChecks.Run();
             InputLoopChecks.CheckLoading();
             SpawnChecks.Run();
+            RestartRetryChecks.Run();
             OpeningStream.CheckTransitions();
             PendingSlotChecks.Run();
             CornerChecks.Run();

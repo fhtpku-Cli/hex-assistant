@@ -8,6 +8,7 @@ namespace HexAssistant {
         long lateSince;
         string hero, pendingHero;
         int sequence;
+        bool interrupted;
         internal long RestartedAt { get; private set; }
 
         // 大幅回退后，另一条时钟连续推进，不能等秒数追平就继续使用旧名单。
@@ -31,8 +32,12 @@ namespace HexAssistant {
             if (elapsed >= 2 && advance >= 2) uncertain = true;
         }
 
-        // 未通过宿主时序检查的输入不能用于拼接两次加载证据。保留已确认的局次。
-        internal void CancelPending() { pendingHero = null; }
+        // 保留断流后允许重试的英雄和进度边界，中断前的读数不再算连续证据。
+        internal void CancelPending() {
+            interrupted = true;
+            lateSamples = 0;
+            lateSince = 0;
+        }
 
         internal Player Read(string json, long stamp) {
             if (stamp < 0 || stamp <= lastRead) { pendingHero = null; return null; }
@@ -42,12 +47,14 @@ namespace HexAssistant {
             var p = PlayerParser.Parse(json, "timed", true, out current, out loading, out start);
             HeroInfo info;
             if (p == null || current < 0 || !GameData.Heroes.TryGetValue(p.Champion, out info)) {
-                pendingHero = null;
+                CancelPending();
                 return null;
             }
             // 无效响应也参与防倒序，但只有读到有效对局数据才结束断流。
             long interval = lastValid < 0 ? 0 : stamp - lastValid;
             lastValid = stamp;
+            bool broken = interrupted;
+            interrupted = false;
             p.Champion = info.Alias;
             if (accepted < 0) sequence++;
             else if (current < seconds || p.Champion != hero) {
@@ -56,13 +63,19 @@ namespace HexAssistant {
                 bool late = start >= 0 && lastLevel > 3 && p.Level == 3 && seconds - current >= 10;
                 bool restart = current < seconds && ((loading && seconds >= 1) || early || late);
                 bool same = restart && pendingHero == p.Champion && current >= pendingTime;
-                bool progress = same && interval <= 750 && pendingStart == start &&
+                bool continuous = same && !broken && interval <= 750;
+                bool progress = continuous && pendingStart == start &&
                     current > pendingTime && p.Level >= pendingLevel &&
                     System.Math.Abs(current - pendingTime - interval / 1000.0) <= .25;
-                bool confirmed = loading ? same && interval <= 750 && pendingStart < 0 :
+                bool confirmed = loading ? continuous && pendingStart < 0 :
                     progress && (early || (late && pendingLevel == 3 && lateSamples >= 2 && stamp - lateSince >= 500));
-                // 一次加载与一次开局事件不能拼成一对。超时时只从新的读数开始。
-                bool retry = same && (interval > 750 || (start >= 0 && pendingStart < 0));
+                // 加载时钟可以停留。开局事件进度相同则等待下一份重新累计。
+                bool compatible = same && p.Level >= pendingLevel && (pendingStart < 0 || start == pendingStart);
+                if (compatible && start >= 0 && pendingStart == start && current == pendingTime && interval <= 750) {
+                    CancelPending();
+                    return null;
+                }
+                bool retry = compatible && (broken || interval > 750 || (start >= 0 && pendingStart < 0));
                 bool extend = late && progress && pendingLevel == 3;
                 pendingHero = restart && (interval > 2000 || retry || extend) ? p.Champion : null;
                 if (!extend) lateSince = stamp;
