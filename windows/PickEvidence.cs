@@ -70,8 +70,10 @@ namespace HexAssistant {
             string key = input.IconKeys[confirmed.Length];
             var names = GameData.Augments.Values.Where(a => a.SmallIcon == key).Select(a => a.Name).Take(2).ToArray();
             if (names.Length != 1 || !row.Contains(names[0]) || confirmed.Contains(names[0])) return false;
-            extension = confirmed.Concat(names).ToArray();
-            return Matches(extension,input);
+            var proposed = confirmed.Concat(names).ToArray();
+            if (!Matches(proposed,input)) return false;
+            extension = proposed;
+            return true;
         }
 
         internal bool Read(Analysis.Observation input, long time, out Frame history) {
@@ -91,13 +93,21 @@ namespace HexAssistant {
             area = input.Owned;
 
             if (expected >= 0 && input.Pick != expected) {
-                // 短动画已消失。必须先在空栏上连续看清两帧同槽标记，再独立认出该槽的独享图案。
-                // 被拒的采样、残留的就绪图案和共用图标都不能补齐这条证据。
-                if (input.Pick >= 0 || leadingMarks < 2 || prior.Length != 0 || history == null ||
-                    input.Count != 1 || time - readyAt > 750 || !Matches(new[]{row[expected]},input) ||
-                    input.Panel.Names.Contains(row[expected]) || row.Any(n => RoundTracker.GrantFor(n) != RandomGrant.None) ||
-                    GameData.Augments.Values.Count(a => a.SmallIcon == input.IconKeys[0]) != 1) return false;
-                MarkedOpening = true;
+                // 标记先消失时只接受连续两次同槽读数。首选仍须独立认出完整名单。
+                if (input.Pick >= 0 || leadingMarks < 2 || time - readyAt > 750 ||
+                    input.Panel.Names.Contains(row[expected]) || row.Any(n => RoundTracker.GrantFor(n) != RandomGrant.None)) return false;
+                if (prior.Length == 0) {
+                    if (history == null || input.Count != 1 || !Matches(new[]{row[expected]},input) ||
+                        GameData.Augments.Values.Count(a => a.SmallIcon == input.IconKeys[0]) != 1) return false;
+                    MarkedOpening = true;
+                } else {
+                    // 旧名单已由完整候选帧确认，且两帧标记均核对过原图标。
+                    // 只允许该槽的独享图案追加到末尾，仍须在原排确认后 750 毫秒内复核两次。
+                    if (boxVisible || extension != null || pending >= 0 || PendingGrant != RandomGrant.None ||
+                        input.Count != prior.Length + 1 || input.IconKeys.Length != input.Count ||
+                        input.IconKeys[prior.Length] != GameData.Augments[row[expected]].SmallIcon) return false;
+                    confirmed = prior;
+                }
             }
             expected = -1;
             if (input.Pick >= 0) {

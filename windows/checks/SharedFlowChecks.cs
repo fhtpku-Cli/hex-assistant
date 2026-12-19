@@ -113,7 +113,75 @@ namespace HexAssistant {
             }
         }
 
-        internal static int Run(bool stream) {
+        internal static void LateIcon() {
+            var app=new Analysis(OpeningStream.References());
+            int recovered=0, refused=0;
+            foreach(int slot in new[]{0,2}) foreach(int width in new[]{3,4}) {
+                string one=first[slot], two=second[0];
+                var row=width==3 ? second : second.Concat(new[]{"海洋龙魂"}).ToArray();
+                Func<string[],int,string[],Analysis.Observation> scan=(names,index,picks)=>{
+                    using(var image=Scene(names,index,false,picks)) {
+                        var sample=app.Scan(before,"后续轮",image);
+                        Check(sample!=null && sample.Pick==index && sample.Count==picks.Length &&
+                            sample.IconKeys!=null && sample.Panel.Names.SequenceEqual(names),"后续轮输入");
+                        return sample;
+                    }
+                };
+                string[] held={one}, next={one,two};
+                var open=scan(first,-1,new string[0]);
+                var chosen=scan(first,slot,held);
+                var offer=scan(row,-1,held);
+                var mark=scan(row,0,held);
+                var different=scan(row,1,held);
+                var added=scan(third,-1,next);
+                var wrong=scan(third,-1,new[]{one,row[1]});
+                var prefix=scan(third,-1,new[]{"急救用具",two});
+                var extra=scan(third,-1,new[]{one,two,row[2]});
+                var random=(string[])row.Clone(); random[1]="质变：黄金阶";
+                var randomRow=scan(random,-1,held);
+                var randomMark=scan(random,0,held);
+                var shared=(string[])row.Clone(); shared[0]=first[2-slot];
+                var sharedRow=scan(shared,-1,held);
+                var sharedMark=scan(shared,0,held);
+                var duplicate=scan(third,-1,new[]{one,shared[0]});
+                var conflict=scan(third,-1,next);
+                conflict.History=new Frame {Phase=Phase.Chosen,Names=new[]{first[2-slot],two}};
+                foreach(string mode in new[]{"连续","边界","单帧","换槽","错图","原图变化","多项","复核变化","中断","超时","随机入口","跳过","同图追加","首图异名","末图异名"}) {
+                    app.Reset();
+                    string label=mode+"/"+slot+"/"+width;
+                    long time=0;
+                    Snapshot seen=null;
+                    Placement layout;
+                    Func<Analysis.Observation,int> read=frame=>app.Commit(frame,time+=100,1,out layout,
+                        sharedPool:s=>{seen=s;return null;}).Tips.Length;
+                    var cards=mode=="随机入口" ? randomRow : mode=="同图追加" ? sharedRow : offer;
+                    var marker=mode=="随机入口" ? randomMark : mode=="同图追加" ? sharedMark : mark;
+                    Check(read(open)==0 && read(open)==3 && read(chosen)==0 && read(chosen)==0 &&
+                        read(cards)==0 && read(cards)==width && seen.Chosen.SequenceEqual(held),label+" 原名单");
+                    seen=null;
+                    Check(read(marker)==0,label+" 标记一");
+                    if(mode=="跳过") app.SkipSelection(0);
+                    if(mode!="单帧") Check(read(mode=="换槽" ? different : marker)==0,label+" 标记二");
+                    if(mode=="中断") app.Interrupt();
+                    if(mode=="边界" || mode=="超时") time+=mode=="边界" ? 350 : 351;
+                    var result=mode=="错图" ? wrong : mode=="原图变化" ? prefix : mode=="多项" ? extra : added;
+                    if(mode=="同图追加") result=duplicate;
+                    if(mode=="首图异名") result=conflict;
+                    Check(read(result)==0 && seen==null,label+" 首图不出建议");
+                    int count=read(mode=="复核变化" ? wrong : mode=="末图异名" ? conflict : result);
+                    if(mode=="连续" || mode=="边界") {
+                        if(count==third.Length && seen!=null && seen.Chosen.SequenceEqual(next) && read(added)==3) recovered++;
+                    } else {
+                        Check(count==0 && seen==null && read(added)==0 && read(added)==0,label+" 错误沿用");
+                        refused++;
+                    }
+                }
+            }
+            Console.WriteLine("后续轮短标记 续接={0}/8 冲突拒绝={1}/52",recovered,refused);
+            Check(recovered==8 && refused==52,"后续轮短标记");
+        }
+
+        internal static int Run(bool stream, bool delayed=false) {
             Console.InputEncoding=new System.Text.UTF8Encoding(false);
             string old=stream ? Console.ReadLine() : before, bought=stream ? Console.ReadLine() : after;
             var p=PlayerParser.Parse(old,"前",true);
@@ -126,7 +194,7 @@ namespace HexAssistant {
                 using (var quiet=Scene(null,-1,false,one))
                 using (var shop=Scene(null,-1,true,one))
                 using (var later=Scene(second,-1,false,one))
-                using (var more=Scene(second,0,false,one,two))
+                using (var more=Scene(second,0,false,delayed ? new[]{one} : new[]{one,two}))
                 using (var closed=Scene(null,-1,false,one,two))
                 using (var store=Scene(null,-1,true,one,two))
                 using (var final=Scene(third,-1,false,one,two)) {
@@ -161,7 +229,8 @@ namespace HexAssistant {
                                     if (!hidden) hides++;
                                     hidden=true;
                                     // 至多一张上一幕的在途图。至少三次实际处理结束，确保当前幕已处理两张。
-                                    if (!shopping && row==null && host.CompletedFrames-prior>=3 && !host.Busy) break;
+                                    int needed=delayed && i==7 ? 2 : 3;
+                                    if (!shopping && row==null && host.CompletedFrames-prior>=needed && !host.Busy && count>=needed) break;
                                 } else if (hidden) {
                                     Check(count>=2,label+" 未重新确认");
                                     var tips=host.Current.Tips;
