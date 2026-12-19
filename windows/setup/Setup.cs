@@ -35,6 +35,14 @@ namespace HexAssistant.Setup {
             if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
         }
 
+        // Windows 允许运行中的映像被改名，却不允许删除。先获取写访问且不写入，
+        // 持有至原文件离开安装位置，避免先改名再发现程序仍在运行。
+        static FileStream Reserve(string app) {
+            try { return File.Open(app,FileMode.Open,FileAccess.Write,FileShare.Read | FileShare.Delete); }
+            catch (IOException e) { throw new IOException("请退出海克斯助手并解除文件占用后重试。",e); }
+            catch (UnauthorizedAccessException e) { throw new IOException("请退出海克斯助手并检查安装目录写入权限。",e); }
+        }
+
         static int Apply(string root, bool remove) {
             string target=Path.Combine(root,"HexAssistant");
             string app=Path.Combine(target,App), receipt=Path.Combine(target,Receipt);
@@ -56,7 +64,7 @@ namespace HexAssistant.Setup {
             Directory.CreateDirectory(stage);
             try {
                 if (remove) {
-                    File.Move(app,backup);
+                    using (Reserve(app)) File.Move(app,backup);
                     try { File.Move(receipt,note); }
                     catch (IOException) { File.Move(backup,app); return 3; }
                     catch { File.Move(backup,app); throw; }
@@ -82,7 +90,7 @@ namespace HexAssistant.Setup {
                     catch { File.Move(app,file); throw; }
                     return 0;
                 }
-                File.Replace(file,app,backup);
+                using (Reserve(app)) File.Replace(file,app,backup);
                 try {
                     File.Replace(note,receipt,null);
                 } catch (Exception failure) {

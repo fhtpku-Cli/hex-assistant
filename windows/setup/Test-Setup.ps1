@@ -30,6 +30,14 @@ try {
         if ($LASTEXITCODE) { throw 'Setup build failed' }
         [IO.File]::Delete($payload)
     }
+    $desktop = (Resolve-Path ".cache/windows-bin/HexAssistant-Offline.exe").Path
+    if ([Reflection.AssemblyName]::GetAssemblyName($desktop).Version -lt [version]"0.2.1.0") {
+        throw "Rebuild the desktop application with --self-check before testing installation"
+    }
+    $standard = Join-Path $lab "Desktop.exe"
+    & $compiler @options /r:System.Core.dll "/resource:$desktop,payload" "/out:$standard" windows\setup\Setup.cs
+    if ($LASTEXITCODE) { throw "Desktop setup build failed" }
+    $desktopHash = (Get-FileHash -LiteralPath $desktop).Hash
     function Confirm-SetupResult([string]$Installer, [string]$Action, [int]$Expected = 0) {
         & $Installer $Action
         if ($LASTEXITCODE -ne $Expected) { throw "$Action returned $LASTEXITCODE instead of $Expected" }
@@ -40,6 +48,44 @@ try {
         if ($LASTEXITCODE) { throw 'Installed input loop failed' }
         Write-Output "Installed $Version passed"
     }
+    function Confirm-RunningApp {
+        $info = [Diagnostics.ProcessStartInfo]::new($app)
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardOutput = $true
+        $info.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $child = [Diagnostics.Process]::Start($info)
+        try {
+            $line = $child.StandardOutput.ReadLineAsync()
+            if (!$line.Wait(15000) -or !$line.Result -or $child.HasExited) { throw "Input loop did not start" }
+            $output = $child.StandardOutput.ReadToEndAsync()
+            foreach ($action in @("--install","--uninstall")) {
+                Confirm-SetupResult $second $action 1
+                if ($child.HasExited -or (Get-FileHash -LiteralPath $app).Hash -ne $original -or
+                    (Get-FileHash -LiteralPath $receipt).Hash -ne $oldNote -or
+                    @(Get-ChildItem -Force -LiteralPath $root).Count -ne 1) { throw "Changed while running: $action" }
+            }
+            if (!$child.WaitForExit(45000) -or $child.ExitCode -ne 0) { throw "Running input loop failed" }
+            Write-Output $line.Result
+            Write-Output $output.Result
+            Write-Output "Running app passed: rejected upgrade and uninstall without changing either file"
+        } finally {
+            if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
+            $child.Dispose()
+        }
+    }
+    function Confirm-DesktopApp {
+        if ((Get-FileHash -LiteralPath $app).Hash -ne $desktopHash) { throw "Wrong desktop payload" }
+        $child = Start-Process -FilePath $app -ArgumentList "--self-check" -WorkingDirectory $root -PassThru
+        try {
+            if (!$child.WaitForExit(30000)) { throw "Installed desktop check timed out" }
+            if ($child.ExitCode -ne 0) { throw "Installed desktop check failed: $($child.ExitCode)" }
+            Write-Output "Installed desktop passed: exact build, cards, selection, shop, purchase, close"
+        } finally {
+            if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
+            $child.Dispose()
+        }
+    }
     Push-Location $root
     try {
         Confirm-SetupResult $first '--invalid' 2
@@ -48,9 +94,9 @@ try {
         if (Test-Path -LiteralPath $target) { throw 'Concurrent write' }
         Confirm-SetupResult $first '--install'
         Confirm-SetupResult $first '--install'
-        Confirm-InstalledApp '0.0.1.0'
         $original = (Get-FileHash -LiteralPath $app).Hash
         $oldNote = (Get-FileHash -LiteralPath $receipt).Hash
+        Confirm-RunningApp
         $lock = [IO.File]::Open($receipt,'Open','Read','Read')
         try {
             Confirm-SetupResult $second '--install' 3
@@ -64,8 +110,17 @@ try {
         Confirm-SetupResult $first '--install' 1
         Confirm-SetupResult $different '--install' 1
         Confirm-InstalledApp '0.0.2.0'
-        Confirm-SetupResult $second '--uninstall'
-        Confirm-SetupResult $second '--uninstall'
+        Confirm-SetupResult $standard "--install"
+        Confirm-DesktopApp
+        Confirm-SetupResult $standard "--install"
+        Confirm-SetupResult $second "--install" 1
+        Confirm-DesktopApp
+        Confirm-SetupResult $standard "--uninstall"
+        Confirm-SetupResult $standard "--uninstall"
+        if (Test-Path -LiteralPath $target) { throw "Desktop uninstall left files" }
+        Confirm-SetupResult $standard "--install"
+        Confirm-DesktopApp
+        Confirm-SetupResult $standard "--uninstall"
         if (Test-Path -LiteralPath $target) { throw 'Uninstall left files' }
         & (Join-Path $PSScriptRoot 'GuardChecks.ps1') -First $first -Second $second -Root $root
         if (@(Get-ChildItem -Force -LiteralPath $root).Count) { throw 'Unexpected files left in simulated profile' }
@@ -74,6 +129,7 @@ try {
     [IO.File]::Delete($first)
     [IO.File]::Delete($second)
     [IO.File]::Delete($different)
+    [IO.File]::Delete($standard)
     [IO.Directory]::Delete($lab)
     Write-Output 'Setup passed: isolated install, rollback, retry, upgrade, downgrade rejection, uninstall'
 } finally { Pop-Location }

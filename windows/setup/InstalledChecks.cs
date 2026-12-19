@@ -19,6 +19,7 @@ namespace HexAssistant {
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             try {
+                if (Console.IsOutputRedirected) Console.OutputEncoding = new System.Text.UTF8Encoding(false);
                 int result = InputLoopChecks.Run();
                 return result == 0 ? SharedFlowChecks.Run(false) : result;
             }
