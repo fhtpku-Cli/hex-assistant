@@ -119,12 +119,17 @@ namespace HexAssistant {
             return symbol!=null && symbol.Key=="";
         }
 
-        // 16:9 标准缩放下，公开的四格测量落在面板右侧。只在底部中心锚点、
+        // 底部中心锚定。默认和小地图换边时，背景左边缘在设计坐标 124 和 1213。
+        static double CompactLeft(Rectangle box, Size client) {
+            int offset=box.Left>client.Width*.5 ? 413 : -676;
+            return client.Width*.5+offset*(client.Height/1200.0);
+        }
+
         // 外框尺寸与左侧整列留白同时成立时采用。不能将五格模式中缺失的图案视作空格。
         static bool Compact(Bitmap panel, Rectangle box, Size client) {
             double scale=client.Height/1200.0;
-            return Math.Abs(client.Width-client.Height*16.0/9)<=1 && box.Bottom==client.Height &&
-                Math.Abs(box.Left-(client.Width*.5-676*scale))<=1 &&
+            return new Rectangle(Point.Empty,client).Contains(box) && box.Bottom==client.Height &&
+                Math.Abs(box.Left-CompactLeft(box,client))<=1 &&
                 Math.Abs(box.Width-228*scale)<=1 && Math.Abs(box.Height-159*scale)<=1 &&
                 ClearMargin(panel,new Rectangle(Point.Empty,panel.Size));
         }
@@ -136,10 +141,16 @@ namespace HexAssistant {
                 (int)(79*panel.Width/228.0),panel.Height-1));
         }
 
-        // 以窗口宽高直接还原测量中心，避免先取整到设计坐标再缩放时偏移一个像素。
+        // 四格中心来自 16:9 测量。改变宽高比时只平移，不横向拉伸。换边时整栏平移，格序不反转。
         static RectangleF CompactCell(int i, Rectangle box, Size client) {
             int size=(int)Math.Round(client.Height*.05);
-            int x=(int)Math.Round(client.Width*(i%2==0 ? .23595 : .26795)-size*.5)-box.X;
+            double width=client.Height*16.0/9;
+            if (Math.Abs(width-client.Width)<=1) width=client.Width;
+            // 校验实际外框后，图案在框内的横向位置不随整栏一像素的取整差异而改变。
+            double left=CompactLeft(box,client);
+            double shift=(client.Width-width)*.5;
+            if (box.Left>client.Width*.5) shift+=1089*client.Height/1200.0;
+            int x=(int)Math.Round(shift+width*(i%2==0 ? .23595 : .26795)-size*.5)-(int)Math.Round(left);
             int y=(int)Math.Round(client.Height*(i<2 ? .9049 : .9618)-size*.5)-box.Y;
             return new RectangleF(x,y,size,size);
         }

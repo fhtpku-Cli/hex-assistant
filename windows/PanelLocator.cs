@@ -166,7 +166,11 @@ namespace HexAssistant {
                         if (first < 0) first = x;
                         end = x + 1;
                     } else if (first >= 0 && (x - end > 2 || x == w)) {
-                        if (end - first >= minimum) edges.Add(new Rectangle(first,y,end-first,1));
+                        // 超宽窗口中已选栏按高度缩放，可能比普通面板的最短边还短。
+                        // 只补查符合贴底比例且两侧连续的外框，不放宽其它面板的筛选。
+                        if (end-first>=minimum || (acceptGrid && minimum>114 &&
+                            OwnedGrid.Possible(Rectangle.FromLTRB(first,y,end,h))))
+                            edges.Add(new Rectangle(first,y,end-first,1));
                         first = -1;
                     }
                 }
@@ -180,9 +184,10 @@ namespace HexAssistant {
                 var dock=Rectangle.FromLTRB(a.Left,a.Top,a.Right,h);
                 if (acceptGrid && OwnedGrid.Possible(dock) && DockEdge(p,w,a.Left,a.Top,h) &&
                     DockEdge(p,w,a.Right,a.Top,h)) yield return dock;
+                if (a.Width<minimum) continue;
                 for (int j = i+1; j < edges.Count; j++) {
                     var b = edges[j];
-                    if (b.Top-a.Top < 26 || Math.Abs(a.Left-b.Left)>3 || Math.Abs(a.Right-b.Right)>3) continue;
+                    if (b.Width<minimum || b.Top-a.Top < 26 || Math.Abs(a.Left-b.Left)>3 || Math.Abs(a.Right-b.Right)>3) continue;
                     if (Vertical(p,w,a.Left,a.Top,b.Top) && Vertical(p,w,a.Right,a.Top,b.Top)) {
                         yield return Rectangle.FromLTRB(a.Left,a.Top,a.Right,b.Top);
                         continue;

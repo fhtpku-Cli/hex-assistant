@@ -65,18 +65,19 @@ namespace HexAssistant {
             Console.WriteLine("同帧就绪和选中：三四栏连续、换栏、少一帧与超时共 8 组");
         }
 
-        internal static int Run(bool pending=false, bool compact=false, int withheld=0, bool split=false) {
+        internal static int Run(bool pending=false, bool compact=false, int withheld=0, bool split=false, bool flipped=false) {
             Console.InputEncoding=new System.Text.UTF8Encoding(false);
             const string names="火上浇油|循环往复|坦克引擎";
             long now=0, origin=-1, first=-1, shown=-1;
             int loadingCount=0, frames=0, accepted=0;
             using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0,
-                StartPosition=FormStartPosition.Manual, ShowInTaskbar=false, Bounds=new Rectangle(-24000,-23000,1280,720) })
+                StartPosition=FormStartPosition.Manual, ShowInTaskbar=false, Bounds=flipped ? new Rectangle(-24000,-23000,1728,1080) : new Rectangle(-24000,-23000,1280,720) })
             using (var cards=RegionReaderChecks.Draw(960,380,32,false,"选择强化",names,"刷新2次|刷新1次|刷新0次",""))
             using (var zero=RegionReaderChecks.Draw(360,100,24,false,"已选强化0"))
             using (var one=RegionReaderChecks.Draw(640,210,32,false,"已选强化1","吞噬灵魂"))
             using (var previous=SessionChecks.Compose(owner.ClientSize,cards,one))
-            using (var opening=compact ? CompactGridChecks.Scene(1280,0,"",3) : pending ? Pending(owner.ClientSize,3) : SessionChecks.Compose(owner.ClientSize,cards,zero)) {
+            using (var opening=flipped ? CompactGridChecks.View(1728,true,3,true) :
+                compact ? CompactGridChecks.Scene(1280,0,"",3) : pending ? Pending(owner.ClientSize,3) : SessionChecks.Compose(owner.ClientSize,cards,zero)) {
                 Expect(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"只允许离屏验证");
                 owner.Show();
                 using (var host=new SessionHost(owner,null,()=>now,references:pending ? References() : null))
@@ -121,7 +122,7 @@ namespace HexAssistant {
                 }
                 owner.Close();
             }
-            Console.Write(compact ? "双列就绪 " : pending ? "就绪图案 " : "文字零选 ");
+            Console.Write(flipped ? "双列右侧就绪 " : compact ? "双列就绪 " : pending ? "就绪图案 " : "文字零选 ");
             Console.WriteLine("加载期无画面={0} 合成选卡帧={1} 接收={2} 首次展示的样本间隔毫秒={3}",
                 loadingCount,frames,accepted,shown<0 ? -1 : shown-first);
             if (withheld>0) return loadingCount<2 && accepted==frames-withheld && shown>=0 ? 0 : 1;

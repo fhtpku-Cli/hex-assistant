@@ -47,8 +47,45 @@ namespace HexAssistant {
             return canvas;
         }
 
+        // 保持 1080 行图案不变，直接复制原始 1920×1080 自绘画面中的矩形。
+        // 宽度变化仅改变左右空白。右侧样例整块向右平移 980 像素。
+        internal static Bitmap View(int width, bool right, int cards, bool gradient) {
+            var canvas=SeparateChecks.Draw(width,1080,cards,Math.Min(1,width/1600.0),"缺名单");
+            using (var sample=Scene(1920,0,"",cards,gradient))
+            using (var dock=sample.Clone(new Rectangle(352,937,205,143),sample.PixelFormat))
+            using (var g=Graphics.FromImage(canvas))
+                g.DrawImageUnscaled(dock,width/2+(right ? 372 : -608),937);
+            return canvas;
+        }
+
+        static void Widths(OwnedGrid grid) {
+            int shown=0;
+            var json=AnalysisChecks.Sample("芮尔");
+            foreach (var width in new[]{1440,1728,1920,2560,3840})
+            foreach (bool gradient in new[]{false,true}) foreach (int n in new[]{3,4}) {
+                var app=new Analysis(grid);
+                long time=0;
+                foreach (bool right in new[]{false,true}) using (var image=View(width,right,n,gradient)) {
+                    string tag=width+"/"+gradient+"/"+n+"/"+right;
+                    for (int frame=0;frame<2;frame++) {
+                        var input=app.Scan(json,"宽度",image);
+                        Check(input!=null && input.Compact && input.Count==0 && input.Panel.HasAvailableSlot,tag+" 未就绪");
+                        Placement layout;
+                        var tips=app.Commit(input,time+=100,1,out layout);
+                        int expected=frame==0 ? 0 : n;
+                        Check(tips.Tips.Length==expected && layout.Strips.Length==expected &&
+                            layout.Strips.All(r=>!r.IntersectsWith(input.Owned) && !input.Panel.Anchors.Any(r.IntersectsWith)),tag+" 换边遮挡或复用");
+                    }
+                    shown++;
+                }
+            }
+            Console.WriteLine("双列首轮窗口变化与换边={0}",shown);
+        }
+
         internal static void Matrix() {
-            var engine=new Analysis(OpeningStream.References());
+            var grid=OpeningStream.References();
+            Widths(grid);
+            var engine=new Analysis(grid);
             string json=AnalysisChecks.Sample("芮尔");
             int missed=0, wrong=0, tested=0, negatives=0;
             foreach (bool gradient in new[]{false,true})
@@ -70,8 +107,43 @@ namespace HexAssistant {
             Check(missed+wrong==0,"顺序或完整性");
         }
 
+        static void MoveWhileBusy(OwnedGrid grid) {
+            long now=0;
+            using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0,
+                StartPosition=FormStartPosition.Manual, ShowInTaskbar=false, Bounds=new Rectangle(-24000,-23000,1728,1080) })
+            using (var left=View(1728,false,4,true)) using (var right=View(1728,true,4,true))
+            using (var five=SeparateChecks.Draw(1728,1080,4,1,"缺名单")) {
+                Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"仅离屏");
+                using (var panel=GridChecks.Panel(60,OpeningStream.AvailableTile))
+                using (var g=Graphics.FromImage(five)) g.DrawImageUnscaled(panel,80,900);
+                owner.Show();
+                using (var host=new SessionHost(owner,null,()=>now,references:grid))
+                using (var input=new SessionInput(host)) {
+                    Action<Bitmap> submit=image=>{
+                        now+=100; input.Response(SessionChecks.TimedSample(400,9),now);
+                        Check(input.Frame(image,1,now),"未提交 "+now);
+                    };
+                    var scenes=new[]{left,right,five,right,left};
+                    for (int i=0;i<scenes.Length;i++) {
+                        for (int k=0;k<2;k++) {
+                            submit(scenes[i]); SessionChecks.Drain(host);
+                            Check(host.Visible==(k==1),"换边确认 "+now);
+                        }
+                        if (i+1==scenes.Length) break;
+                        submit(scenes[i]);
+                        Check(host.Busy && host.Visible,"重复提交闪烁");
+                        Check(!input.Frame(scenes[i+1],1,now+=25) && !host.Visible,"换边未撤回 "+now);
+                        SessionChecks.Drain(host); Check(!host.Visible,"过期画面复现");
+                    }
+                }
+                owner.Close();
+            }
+            Console.WriteLine("非等比窗口忙时左右换边及双列五格互换=4");
+        }
+
         internal static void Run() {
             var grid=OpeningStream.References();
+            MoveWhileBusy(grid);
             int transitions=0;
             foreach (int w in new[]{1280,1920}) foreach (int n in new[]{3,4}) {
                 var engine=new Analysis(grid);

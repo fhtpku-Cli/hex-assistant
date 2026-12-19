@@ -84,6 +84,7 @@ namespace HexAssistant {
             if(args.Length==1 && args[0]=="--pending-stream") return OpeningStream.Run(true);
             if(args.Length==1 && args[0]=="--sequence-stream") return SessionChecks.SequenceStream();
             if(args.Length==1 && args[0]=="--input-opening") return OpeningStream.Run(true,true,0,true);
+            if(args.Length==1 && args[0]=="--flipped-opening") return OpeningStream.Run(pending:true,compact:true,split:true,flipped:true);
             if(args.Length==1 && args[0]=="--input-stream") return SessionChecks.ReplayTimeline(true);
             if(args.Length==1 && args[0]=="--timeline-stream") return SessionChecks.ReplayTimeline();
             if(args.Length==1 && args[0]=="--shop-stream") return SessionChecks.ReplayShop();
@@ -100,6 +101,7 @@ namespace HexAssistant {
             }
             if(args.Length==1 && args[0]=="--grid-stress") {
                 CompactGridChecks.Matrix();
+                DockSizeChecks.Matrix();
                 HistoryBusyChecks.Icons();
                 return GridChecks.Scaled();
             }

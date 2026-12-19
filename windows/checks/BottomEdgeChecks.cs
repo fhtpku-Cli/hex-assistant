@@ -10,7 +10,7 @@ namespace HexAssistant {
         const int Width = 228;
         const int Height = 159;
         const int Side = 60;
-        static readonly int[] CanvasWidths = { 1280, 1920, 3440 };
+        static readonly int[] CanvasWidths = { 1280, 1920, 3440, 4096 };
         static readonly int[] TileX = { 15, 84, 153, 15, 84 };
         static readonly int[] TileY = { 12, 12, 12, 81, 81 };
         static readonly int[] Ids = { 1, 2, 3, 4, 5 };
@@ -21,6 +21,7 @@ namespace HexAssistant {
         }
 
         static int HeightFor(int width) {
+            if (width == 4096) return 1152; // 比普通边长阈值更窄的已选栏
             return width == 3440 ? 1440 : width * 9 / 16;
         }
 
