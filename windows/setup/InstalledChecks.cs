@@ -20,7 +20,9 @@ namespace HexAssistant {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             try {
                 if (Console.IsOutputRedirected) Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-                int result = InputLoopChecks.Run();
+                if (typeof(InstalledChecks).Assembly.GetManifestResourceInfo("titles.resources")==null) return 2;
+                int result = FontSceneChecks.ColdRecovery(720);
+                if (result==0) result = InputLoopChecks.Run();
                 return result == 0 ? SharedFlowChecks.Run(false) : result;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }

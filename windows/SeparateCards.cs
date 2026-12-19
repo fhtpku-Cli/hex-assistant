@@ -239,7 +239,7 @@ namespace HexAssistant {
         // 3840×2160 的自绘卡名为 48px。独立卡框按高度推算字体，只构造对应字号的整词表。
         const int MaxTitleFont = 48;
         static readonly Lazy<Dictionary<string,string>>[] CenteredFonts = Enumerable.Range(MinFont,MaxTitleFont-MinFont+1)
-            .Select(px=>new Lazy<Dictionary<string,string>>(()=>RenderWords(px,true))).ToArray();
+            .Select(px=>TitleTables.Create("center",px,()=>RenderWords(px,true))).ToArray();
 
         // 普通抗锯齿的红、绿笔画覆盖率接近。ClearType 在字的两侧会分别偏红和偏绿。
         // 扣除每行底色并按各自峰值归一，避免把金字本身的色差当成分色边缘。
@@ -355,10 +355,10 @@ namespace HexAssistant {
             return map;
         }
 
-        // 以像素中心或边界为原点会改变笔画。各字号只在首次需要时渲染。
+        // 以像素中心或边界为原点会改变笔画。各字号只在首次需要时载入。
         static readonly Lazy<Dictionary<string,string>>[][] ContrastFonts=new[]{false,true}.Select(half=>
             Enumerable.Range(MinContrastFont,MaxTitleFont-MinContrastFont+1)
-            .Select(px=>new Lazy<Dictionary<string,string>>(()=>ContrastWords(px,half,GameData.Augments.Keys))).ToArray()).ToArray();
+            .Select(px=>TitleTables.Create(half ? "half" : "normal",px,()=>ContrastWords(px,half,GameData.Augments.Keys))).ToArray()).ToArray();
 
         // 720p 窄卡下，按 16 个设计单位缩放后可能只有 9px。
         const int MinContrastFont = 9, MinLabelFont = 7;
@@ -366,7 +366,7 @@ namespace HexAssistant {
         // 中心点未命中时再补矩形排版。只改留白，不变更字号或拉伸字形。
         static readonly Lazy<Dictionary<string,string>>[][] SubpixelFonts=new[]{0,-1,-2,-3}.SelectMany(offset=>
             new[]{true,false}.Select(half=>Enumerable.Range(MinContrastFont,MaxTitleFont-MinContrastFont+1)
-                .Select(px=>new Lazy<Dictionary<string,string>>(()=>ContrastWords(px,half,GameData.Augments.Keys,
+                .Select(px=>TitleTables.Create((half ? "rgbH" : "rgb")+(-offset),px,()=>ContrastWords(px,half,GameData.Augments.Keys,
                     TextRenderingHint.ClearTypeGridFit,null,offset))).ToArray())).ToArray();
 
         // 小字的整词轮廓还会受抗锯齿影响。常用方式没有命中时才生成额外参考。
@@ -381,7 +381,7 @@ namespace HexAssistant {
         }
 
         static readonly Lazy<Dictionary<string,string>>[] SmallFonts=Enumerable.Range(MinContrastFont,SmallTitleMax-MinContrastFont+1)
-            .Select(px=>new Lazy<Dictionary<string,string>>(()=>SmallWords(px))).ToArray();
+            .Select(px=>TitleTables.Create("small",px,()=>SmallWords(px))).ToArray();
 
         // 灰阶小字按需生成。中心点、奇偶宽矩形都按完整笔画核对。
         static Dictionary<string,string> GrayWords(int size,int gray) {
@@ -398,7 +398,7 @@ namespace HexAssistant {
 
         static readonly Lazy<Dictionary<string,string>>[][] GrayFonts=Enumerable.Range(0,3).Select(gray=>
             Enumerable.Range(MinContrastFont,SmallTitleMax-MinContrastFont+1)
-                .Select(px=>new Lazy<Dictionary<string,string>>(()=>GrayWords(px,gray))).ToArray()).ToArray();
+                .Select(px=>TitleTables.Create("gray"+gray,px,()=>GrayWords(px,gray))).ToArray()).ToArray();
 
         // 卡框和字号各自取整。例如 900 高时卡框为 440，22 号字可能落在 16 或 17 像素。
         // 只试三个设计字号对应的上下整数。按字宽安排顺序，不缩放笔画或拼接近似名称。

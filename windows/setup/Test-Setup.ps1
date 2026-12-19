@@ -5,6 +5,7 @@ try {
     $compiler = Join-Path $env:windir 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $catalog = (Resolve-Path '.cache/cd16/catalog.json').Path
     $cache = (Resolve-Path '.cache/windows-bin').Path
+    $titles = (Resolve-Path '.cache/windows-bin/titles.resources').Path
     $parent = Join-Path $cache ([string][char]0x5b89 + [char]0x88c5 + ' QA')
     $lab = Join-Path $parent ('lab-' + [guid]::NewGuid().ToString('N'))
     $root = Join-Path $lab 'LocalAppData'
@@ -23,7 +24,7 @@ try {
         $flags = if ($installer -eq $first) { '/define:CHECKS;OLD_BUILD' } else { '/define:CHECKS' }
         if ($installer -eq $different) { $flags = '/define:CHECKS;DIFFERENT' }
         & $compiler @options $flags /win32manifest:windows/app.manifest /r:System.Drawing.dll /r:System.Web.Extensions.dll `
-            /r:System.Core.dll /r:System.Windows.Forms.dll "/resource:$catalog,catalog.json" "/out:$payload" `
+            /r:System.Core.dll /r:System.Windows.Forms.dll "/resource:$catalog,catalog.json" "/resource:$titles,titles.resources" "/out:$payload" `
             windows\setup\InstalledChecks.cs @sources
         if ($LASTEXITCODE) { throw 'Payload build failed' }
         & $compiler @options /r:System.Core.dll "/resource:$payload,payload" "/out:$installer" windows\setup\Setup.cs

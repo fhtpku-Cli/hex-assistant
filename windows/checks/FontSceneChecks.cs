@@ -22,7 +22,7 @@ namespace HexAssistant {
         static readonly int[] ColumnCounts = { 3, 4 };
         const string ChosenName = "急救用具";
 
-        enum Defect { None, MissingBody, DuplicateTitle, TwoTitles, MissingCharacter, MissingButton }
+        enum Defect { None, MissingBody, DuplicateTitle, TwoTitles, MissingCharacter, MissingButton, FirstTitleTypo }
 
         sealed class Face {
             internal readonly string Label;
@@ -189,6 +189,7 @@ namespace HexAssistant {
             if (defect == Defect.DuplicateTitle && i == 1) title = Titles[0];
             if (defect == Defect.TwoTitles && i >= 2) title = null;
             if (defect == Defect.MissingCharacter && i == 1) title = title.Substring(0, title.Length - 1);
+            if (defect == Defect.FirstTitleTypo && i == 0) title = "火上浇由";
             Rectangle titleBox = TitleBox(card, scale);
             if (title != null) {
                 using (var font = MakeFont(faces[i % faces.Length], Math.Max(1, Px(small ? 16 : 22, scale))))
@@ -266,6 +267,7 @@ namespace HexAssistant {
             if (defect == Defect.DuplicateTitle) return "同名";
             if (defect == Defect.TwoTitles) return "只有两个标题";
             if (defect == Defect.MissingCharacter) return "漏一字";
+            if (defect == Defect.FirstTitleTypo) return "首张标题错字";
             return "正常";
         }
 
@@ -386,6 +388,54 @@ namespace HexAssistant {
                     Expect(host.Visible && host.CompletedFrames>=2 && !owner.ContainsFocus &&
                         host.Current.Tips.Select(t=>t.Title).SequenceEqual(Titles),"首次展示未通过");
                     Console.WriteLine("初次四栏 高={0} 确认={1} 耗时={2}ms ClearType={3} 小字={4}",height,host.CompletedFrames,elapsed,clearType,small);
+                }
+            }
+            return 0;
+        }
+
+        // 首张只错一个标题字。分别在后台仍忙和确认错字后换成正常整窗，检查整排建议与焦点。
+        // 计时从自动采样开始，首帧就是错字图，不预先跑识别；20s 留给修复前的慢路径。
+        internal static int ColdRecovery(int height,bool early=false) {
+            if (!new[]{720,768,900,1050}.Contains(height)) return 2;
+            var size=new Size(height*16/9,height);
+            var json=SessionChecks.TimedSample(400,9);
+            using (var owner=new TestOwner { FormBorderStyle=FormBorderStyle.None, Opacity=0, ShowInTaskbar=false,
+                StartPosition=FormStartPosition.Manual, Bounds=new Rectangle(new Point(-24000,-23000),size) }) {
+                Expect(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"窗口必须离屏");
+                owner.Show();
+                Expect(owner.ClientSize==size,"宿主尺寸变化");
+                var grid=BuildGrid();
+                var faces=ResolveFaces();
+                string chosenKey=GameData.Augments[ChosenName].SmallIcon;
+                using (var wrong=Draw(size,4,Defect.FirstTitleTypo,faces,chosenKey,false,true))
+                using (var normal=Draw(size,4,Defect.None,faces,chosenKey,false,true))
+                using (var host=new SessionHost(owner,references:grid)) {
+                    Bitmap frame=wrong;
+                    using (var sampler=new SessionSampler(host,token=>json,()=>(Bitmap)frame.Clone(),()=>1f)) {
+                        long start=host.Now;
+                        sampler.Start();
+                        while (host.Now-start<20000) {
+                            Application.DoEvents();
+                            Expect(!host.Visible,"首张错字已被展示为建议");
+                            if (early ? host.Busy : host.CompletedFrames>0) break;
+                            System.Threading.Thread.Sleep(1);
+                        }
+                        if (early) Expect(host.Busy && host.CompletedFrames==0,"没有在首次后台识别结束前切换");
+                        else Expect(host.CompletedFrames>0,"20秒内未确认错字帧");
+                        int confirmed=host.CompletedFrames;
+                        frame=normal;
+                        long switched=host.Now;
+                        while (!host.Visible && host.Now-start<20000) {
+                            Application.DoEvents();
+                            System.Threading.Thread.Sleep(1);
+                        }
+                        long shown=host.Now-switched;
+                        string got=host.Current==null ? "" : String.Join("/",host.Current.Tips.Select(t=>t.Title));
+                        Expect(host.Visible && host.CompletedFrames-confirmed>=2 && !owner.ContainsFocus && got==String.Join("/",Titles),
+                            "冷恢复未通过：确认="+(host.CompletedFrames-confirmed)+" 焦点="+owner.ContainsFocus+" 建议="+got);
+                        Console.WriteLine("冷恢复四栏 高={0} {1}={2}ms 替换后到展示耗时={3}ms 后续完成帧={4}",
+                            height,early ? "识别中切换" : "错字帧确认",switched-start,shown,host.CompletedFrames-confirmed);
+                    }
                 }
             }
             return 0;

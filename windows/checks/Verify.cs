@@ -75,6 +75,7 @@ namespace HexAssistant {
         }
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+            if(args.Length==1 && args[0]=="--title-tables") return TitleTableChecks.Run();
             if(args.Length==1 && args[0]=="--rank-stream") return RankReplay.Run();
             if(args.Length==1 && args[0]=="--spell-stream") return OfferPlanChecks.ReplaySpells();
             if(args.Length==1 && args[0]=="--spawn-stream") return OpeningStream.Run(true,true,1);
@@ -108,6 +109,10 @@ namespace HexAssistant {
                 SamplerFaultChecks.Run();
                 SamplerPickChecks.Run();
                 return 0;
+            }
+            if(args.Length==2 && (args[0]=="--cold-recovery" || args[0]=="--cold-swap")) {
+                int height;
+                return Int32.TryParse(args[1],out height) ? FontSceneChecks.ColdRecovery(height,args[0]=="--cold-swap") : 2;
             }
             if(args.Length>0 && args[0]=="--first-display") {
                 int height;
