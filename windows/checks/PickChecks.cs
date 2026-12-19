@@ -237,6 +237,64 @@ namespace HexAssistant {
             }
         }
 
+        static void MissingSecondMark(OwnedGrid grid, Func<string,int> icon) {
+            string json = AnalysisChecks.Sample("芮尔");
+            var first = new[]{"吵闹鬼","急救用具","防护面纱"};
+            var next = new[]{"火上浇油","超强大脑","急速之追求"};
+            int shared = icon(first[0]), unique = icon("吞噬灵魂");
+            int cases=0;
+            foreach (var test in new[]{"正常","直接下轮","同图有标记","同图无标记","整套替换","随机奖励","换序",
+                "超时","断流","不同局","非候选","只多一帧","新增两项","切换图案","第二帧过期"}) {
+                var app = new Analysis(grid);
+                long time=0;
+                string session="连续两轮";
+                var second = new[]{"吞噬灵魂","循环往复","防护面纱"};
+                if (test=="整套替换") second[1]="潘朵拉的盒子";
+                if (test=="随机奖励") second[1]="质变：混沌";
+                Action<string[],int,int[],int,int> read = (row,slot,ids,frames,expect) => {
+                    using (var image=Draw(row,0,slot,Case.First,row==null)) {
+                        using (var g=Graphics.FromImage(image)) using (var panel=GridChecks.Panel(60,ids))
+                            g.DrawImageUnscaled(panel,20,900);
+                        for (int i=0;i<frames;i++) {
+                            var input=app.Scan(json,session,image);
+                            if (input==null || input.Count!=ids.Length || input.Pick!=slot)
+                                throw new Exception(test+" 证据读取失败 "+time);
+                            string[] observed=null;
+                            Placement layout;
+                            var advice=app.Commit(input,time+=100,1,out layout,sharedPool:s=>{observed=s.Chosen;return null;});
+                            if (advice.Tips.Length!=i*expect || layout.Strips.Length!=i*expect)
+                                throw new Exception(test+" 第二轮漏动画 "+time+" 实际="+advice.Tips.Length);
+                            if (row==next && expect*i>0 && (observed==null || !observed.SequenceEqual(new[]{first[0],
+                                test=="同图有标记" ? second[2] : second[0]}))) throw new Exception(test+" 续选名字或顺序不符");
+                        }
+                    }
+                };
+                read(first,-1,new int[0],2,3);
+                read(first,0,new[]{shared},2,0);
+                read(second,-1,new[]{shared},2,3);
+                var more=new[]{shared,unique};
+                if (test.StartsWith("同图")) more[1]=shared;
+                if (test=="同图有标记") read(second,2,more,2,0);
+                if (test=="非候选") more[1]=icon("急救用具");
+                if (test=="换序") Array.Reverse(more);
+                if (test=="新增两项") more=new[]{shared,unique,icon("循环往复")};
+                if (test=="断流") app.Interrupt();
+                if (test=="超时") time+=651;
+                if (test=="不同局") session="另一场";
+                if (test=="只多一帧" || test=="切换图案" || test=="第二帧过期") {
+                    read(null,-1,more,1,0);
+                    if (test=="只多一帧") more=new[]{shared};
+                    if (test=="切换图案") more[1]=icon("循环往复");
+                    if (test=="第二帧过期") time+=551;
+                }
+                bool ok = test=="正常" || test=="同图有标记" || test=="直接下轮";
+                if (test!="直接下轮") read(null,-1,more,2,ok?1:0);
+                read(next,-1,more,2,ok?3:0);
+                cases++;
+            }
+            Console.WriteLine("共用图案后第二轮续选与隔离：{0} 组",cases);
+        }
+
         internal static int SharedNames() {
             var groups = GameData.Augments.Values.GroupBy(a=>a.SmallIcon).ToArray();
             var ids = groups.Select((g,i)=>new {g.Key,id=i+1}).ToDictionary(x=>x.Key,x=>x.id);
@@ -275,6 +333,7 @@ namespace HexAssistant {
                 .Select((key,i)=>new { key, id=i+1 }).ToDictionary(x=>x.key,x=>x.id);
             var grid = new OwnedGrid(k=>GridChecks.Tile(k=="" ? 0 : ids[k],60,false),
                 (tier,chosen)=>GridChecks.Tile(chosen ? 601 : 602,60,false));
+            MissingSecondMark(grid,n=>ids[GameData.Augments[n].SmallIcon]);
             ConversionTiming(grid,n=>ids[GameData.Augments[n].SmallIcon]);
             foreach (int width in new[]{3,4}) Conversion(grid,n=>ids[GameData.Augments[n].SmallIcon],width);
             Console.WriteLine("整套转换，三栏与四栏的下一轮、商店、追加和冲突检查通过");

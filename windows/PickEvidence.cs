@@ -8,14 +8,14 @@ namespace HexAssistant {
         string session, champion;
         Rectangle area;
         long last = -1, readyAt = -1;
-        string[] row, prior, confirmed;
+        string[] row, prior, confirmed, extension;
         Rectangle[] anchors;
         int pending = -1, expected = -1;
         bool boxVisible, readySlot;
         internal RandomGrant PendingGrant { get; private set; }
 
         internal void Clear() {
-            row = prior = confirmed = null;
+            row = prior = confirmed = extension = null;
             anchors = null;
             pending = expected = -1;
             last = readyAt = -1;
@@ -37,6 +37,21 @@ namespace HexAssistant {
             return names != null && names.Length == input.Count &&
                 names.Select(n => GameData.Augments[n].SmallIcon).SequenceEqual(input.IconKeys) &&
                 (input.History == null || input.History.Names.SequenceEqual(names));
+        }
+
+        // 旧名单中的同图异名已由选中态消歧。仅在刚确认的一排普通候选后，
+        // 允许末尾多出一个全目录独享的图案。完整前缀仍需在每一帧重读。
+        bool Extend(Analysis.Observation input, long time) {
+            if (readyAt < 0 || time - readyAt > 750 || input.Count != confirmed.Length + 1 ||
+                input.IconKeys.Length != input.Count) return false;
+            if (extension != null) return Matches(extension,input);
+            if (row == null || prior == null || !prior.SequenceEqual(confirmed) ||
+                row.Any(n => RoundTracker.GrantFor(n) != RandomGrant.None)) return false;
+            string key = input.IconKeys[confirmed.Length];
+            var names = GameData.Augments.Values.Where(a => a.SmallIcon == key).Select(a => a.Name).Take(2).ToArray();
+            if (names.Length != 1 || !row.Contains(names[0]) || confirmed.Contains(names[0])) return false;
+            extension = confirmed.Concat(names).ToArray();
+            return Matches(extension,input);
         }
 
         internal bool Read(Analysis.Observation input, long time, out Frame history) {
@@ -96,10 +111,11 @@ namespace HexAssistant {
             if (pending >= 0 && confirmed == null && PendingGrant == RandomGrant.None) return false;
             PendingGrant = RandomGrant.None;
             if (confirmed != null) {
-                if (!Matches(confirmed,input) || (input.Panel.Phase == Phase.Cards &&
-                    input.Panel.Names.Intersect(confirmed).Any())) return false;
+                if ((extension != null || !Matches(confirmed,input)) && !Extend(input,time)) return false;
+                var current = extension ?? confirmed;
+                if (input.Panel.Phase == Phase.Cards && input.Panel.Names.Intersect(current).Any()) return false;
                 if (boxVisible && !input.Panel.Names.Contains("潘朵拉的盒子")) return false;
-                history = new Frame { Phase=Phase.Chosen, Names=(string[])confirmed.Clone() };
+                history = new Frame { Phase=Phase.Chosen, Names=(string[])current.Clone() };
             }
             boxVisible = input.Panel.Phase == Phase.Cards && input.Panel.Names.Contains("潘朵拉的盒子");
             pending = -1;
@@ -110,6 +126,10 @@ namespace HexAssistant {
 
         internal void Remember(Analysis.Observation input, Snapshot state, Frame history) {
             if (input.IconKeys == null) return;
+            if (extension != null && state.Chosen.SequenceEqual(extension)) {
+                confirmed = extension;
+                extension = null;
+            }
             if (input.Pick >= 0) {
                 // RoundTracker 仍须独立确认两次完整名单；选卡过渡帧本身不能用于推荐。
                 confirmed = state.Chosen.SequenceEqual(history.Names) ? (string[])state.Chosen.Clone() : null;
