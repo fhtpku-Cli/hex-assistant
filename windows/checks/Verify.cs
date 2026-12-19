@@ -94,6 +94,12 @@ namespace HexAssistant {
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
             if(args.Length==1 && args[0]=="--input-loop") return InputLoopChecks.Run();
+            if(args.Length==1 && args[0]=="--sampler") {
+                SamplerFlowChecks.Run();
+                SamplerFaultChecks.Run();
+                SamplerPickChecks.Run();
+                return 0;
+            }
             if(args.Length==1 && args[0]=="--cadence") return CadenceChecks.Run();
             if(args.Length==1 && args[0]=="--transitions") return TransitionChecks.Run();
             if(args.Length==1 && args[0]=="--item-stress") {

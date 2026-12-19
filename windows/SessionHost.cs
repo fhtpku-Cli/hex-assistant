@@ -49,6 +49,9 @@ namespace HexAssistant {
         }
 
         internal bool Busy { get { return pending != null || committing; } }
+        internal bool Stopped { get { return disposed; } }
+        internal bool CanSample { get { return !disposed && overlay.CanShow(); } }
+        internal bool Selecting { get { return row != null && row.Phase == Phase.Cards; } }
         internal bool Visible { get { return overlay.Visible; } }
         internal Advice Current { get; private set; }
 
