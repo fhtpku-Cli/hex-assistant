@@ -17,7 +17,7 @@ namespace HexAssistant {
             if (!ok) throw new InvalidOperationException("共用图案跨轮："+label);
         }
 
-        static Bitmap Scene(string[] row,int slot,bool shop,params string[] chosen) {
+        internal static Bitmap Scene(string[] row,int slot,bool shop,params string[] chosen) {
             var keys=GameData.Augments.Values.Select(a=>a.SmallIcon).Distinct().ToList();
             var image=PickChecks.Draw(row,0,slot,PickChecks.Case.First,shop);
             using (var panel=GridChecks.Panel(60,chosen.Select(n=>keys.IndexOf(GameData.Augments[n].SmallIcon)+1).ToArray()))

@@ -23,7 +23,7 @@ namespace HexAssistant {
         // 冲突后仅用旧记录检查包含关系，不把旧记录交给推荐层。
         private string[] confirmed = new string[0];
         private bool paused, firstPickObserved;
-        private bool markedOpening;
+        private bool markedOpening, titanResists;
         private RandomGrant waiting;
         // 单帧只增加限制。稳定后才允许用同排的普通棱彩排除混沌。
         private int chaosBase = -1;
@@ -47,7 +47,7 @@ namespace HexAssistant {
             Interrupt();
             following = false;
             minimumCount = 0;
-            firstPickObserved = false;
+            firstPickObserved = titanResists = false;
             confirmed = new string[0];
             paused = false;
             waiting = RandomGrant.None;
@@ -86,11 +86,12 @@ namespace HexAssistant {
             copy.RewardedQuests = (string[])state.RewardedQuests.Clone();
             copy.Ready = state.Ready;
             copy.FirstPickObserved = state.FirstPickObserved;
+            copy.TitanResists = state.TitanResists;
             return copy;
         }
 
         internal static bool SameRequest(Snapshot a, Snapshot b) {
-            return a.Phase == b.Phase && a.Ready == b.Ready && a.FirstPickObserved == b.FirstPickObserved
+            return a.Phase == b.Phase && a.Ready == b.Ready && a.FirstPickObserved == b.FirstPickObserved && a.TitanResists == b.TitanResists
                 && b.Current != null && b.Current.Names != null && b.Current.Anchors != null && SameRow(a,b)
                 && a.Player.Gold == b.Player.Gold && EqualSlots(a.Chosen,b.Chosen)
                 && EqualSlots(a.RewardedQuests,b.RewardedQuests) && EqualSlots(a.Current.Seen,b.Current.Seen)
@@ -321,6 +322,13 @@ namespace HexAssistant {
                         firstPickObserved = afterMark || (selectedRow != null && selectedRow.Contains(record.Names[0]) &&
                             selectedRow.All(n => GrantFor(n) == RandomGrant.None));
                     }
+                    // 保持坚定与另外五项共用图案。只采纳原排标记已消歧、已有前缀且只追加一项的双帧证据。
+                    const string titan = "保持坚定";
+                    if (waiting == RandomGrant.Box || !record.Names.Contains(titan)) titanResists = false;
+                    else if (waiting == RandomGrant.None && selectedRow != null && selectedRow.Contains(titan) &&
+                        confirmed.Length > 0 && count == confirmed.Length + 1 && record.Names[count - 1] == titan &&
+                        confirmed.SequenceEqual(record.Names.Take(confirmed.Length)) && GameData.Augments[titan].LaterResists > 0)
+                        titanResists = true;
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
                     if (waiting != RandomGrant.None || (chaosBase >= 0 && count > chaosBase)) ClearChaos();
                     else if (count < chaosBase) chaosBase = count;
@@ -371,6 +379,7 @@ namespace HexAssistant {
                         if (tones[i] == prior.ButtonTones[i]) f.ButtonTones[i] = tones[i];
                 }
                 result.FirstPickObserved = firstPickObserved;
+                result.TitanResists = titanResists;
                 f.Seen = seen.ToArray();
                 result.Ready = true;
             } else if (f.Phase == Phase.Shop) result.Ready = true;

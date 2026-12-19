@@ -49,7 +49,9 @@ namespace HexAssistant {
             if (s.FirstPickObserved && s.Ready && s.Phase == Phase.Cards && s.Current != null && s.Current.Phase == Phase.Cards &&
                 picks.Count == 1 && s.Player.ExpectedPicks == 1 && RoundTracker.GrantFor(s.Chosen[0]) == RandomGrant.None)
                 bonus = GameData.Augments[name].SecondBonus;
-            return new Build(hero, picks, gear, s.Player, hasManaItem, bonus).Evaluate(name)
+            bool titan = s.TitanResists && s.Ready && s.Phase == Phase.Cards && s.Current != null &&
+                s.Current.Phase == Phase.Cards && picks.Count > 1 && picks.Count == s.Player.ExpectedPicks && picks.Contains("保持坚定");
+            return new Build(hero, picks, gear, s.Player, hasManaItem, bonus, titan).Evaluate(name)
                 ?? SkillEffects.Rate(s, name) ?? Tactics.Rate(s, name) ?? RareEffects.Rate(s, name);
         }
 
@@ -60,6 +62,7 @@ namespace HexAssistant {
         private sealed class Build {
             readonly HeroInfo hero;
             readonly int secondBonus;
+            readonly bool titanResists;
             readonly HashSet<string> picks, gear;
             readonly bool toAttack, toPower, toSpeed, speedConverted;
             readonly bool snowball, late, early, marksman, front, attack, caster, physical, magic, poke, dot, dash, control;
@@ -76,7 +79,8 @@ namespace HexAssistant {
             bool Has(params string[] names) { return picks.Overlaps(names); }
             bool Own(params string[] names) { return gear.Overlaps(names); }
 
-            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player, bool hasManaItem, int bonus) {
+            public Build(HeroInfo h, HashSet<string> chosen, HashSet<string> items, Player player, bool hasManaItem, int bonus, bool titan) {
+                titanResists = titan;
                 secondBonus = bonus;
                 int level = player.Level;
                 snowball = player.HasSnowball;
@@ -325,8 +329,8 @@ namespace HexAssistant {
                         if (sustain && (!shield || Is("Sona Nami Milio Taric Rakan Senna Seraphine Yuumi"))) return Score(84, 68, "回血还能转为额外伤害");
                         return Score(41, 34, "回复有限，额外伤害偏低");
                     case "蛋白粉奶昔":
-                        if (heal && (front || Own("锁子甲", "负极斗篷", "日炎圣盾"))) return Score(85, 75, "双抗还能增强治疗护盾");
-                        return Score(41, 34, "还需双抗配合治疗或护盾");
+                        if (heal && (titanResists || front || Own("锁子甲", "负极斗篷", "日炎圣盾"))) return Score(85, 75, "双抗还能增强治疗护盾");
+                        return Score(41, 34, titanResists ? "已有双抗，缺治疗或护盾" : "还需双抗配合治疗或护盾");
                     case "强力护盾":
                         if (Has("巨像的勇气", "快中求稳") || (!toAttack && Has("超强大脑")) || (usesMana && Has("蓝色屏障")) || Is("Karma Shen Janna Mordekaiser Sion Sett Riven Vi Nautilus Udyr")) return Score(83, 70, "已有护盾可触发适应之力");
                         return Score(41, 34, "缺少稳定护盾来源");
@@ -505,12 +509,13 @@ namespace HexAssistant {
                         return Score(41, 34, "救援队友的机会有限");
                     case "超坚定风采":
                         if (front) return Score(82, 79, "双抗和韧性利于前排承伤");
+                        if (titanResists) return Score(76, 72, "放大保持坚定的双抗");
                         return Score(68, 66, "双抗韧性提高容错");
                     case "坚不可破":
-                        if (Own("锁子甲", "日炎圣盾", "冰脉护手", "荆棘之甲", "兰顿之兆", "冰霜之心") || Is("Malphite Rammus Ornn")) return Score(84, 77, "放大已有护甲收益");
+                        if (titanResists || Own("锁子甲", "日炎圣盾", "冰脉护手", "荆棘之甲", "兰顿之兆", "冰霜之心") || Is("Malphite Rammus Ornn")) return Score(84, 77, "放大已有护甲收益");
                         return Score(62, 51, "补护甲应对物理伤害");
                     case "秘术卫士":
-                        if (Own("璀璨回响", "振奋盔甲", "自然之力", "负极斗篷") || Is("Galio Ornn")) return Score(84, 77, "放大已有魔抗收益");
+                        if (titanResists || Own("璀璨回响", "振奋盔甲", "自然之力", "负极斗篷") || Is("Galio Ornn")) return Score(84, 77, "放大已有魔抗收益");
                         return Score(62, 51, "补魔抗应对魔法伤害");
                     case "高压锅":
                         if (health && front) return Score(91, 74, "血量放大贴身灼烧，利于完成任务");

@@ -87,9 +87,16 @@ namespace HexAssistant {
                 case "三重射击":
                     return caster || haste ? Score(85, 63, "正面消耗可多瞄准两名敌人") : Score(73, 49, "优先打多人，重复命中会减伤");
                 case "保持坚定":
-                    // kiwi_titanspulse_tooltip 写明按伤害类型提供护甲或魔抗。
-                    return front || gear.Contains("心之钢") || gear.Contains("狂徒铠甲")
-                        ? Score(79, 66, "先打中英雄补抗性再扛伤") : Score(58, 46, "命中英雄才补抗性，防不了先手");
+                    bool tanky = front || gear.Contains("心之钢") || gear.Contains("狂徒铠甲");
+                    // 只需证明已持有至少一项。重连后不必还原第几轮，也不能用等级补名单。
+                    if (info.LaterResists > 0 && s.Ready && s.Phase == Phase.Cards && s.Current != null &&
+                        s.Current.Phase == Phase.Cards && picks.Count > 0 && picks.Count == s.Chosen.Length &&
+                        picks.Count == s.Player.ExpectedPicks && !picks.Contains(name) &&
+                        Array.TrueForAll(s.Chosen, p => p != null && GameData.Augments.ContainsKey(p) && RoundTracker.GrantFor(p) == RandomGrant.None)) {
+                        string reason = "护甲魔抗各加" + info.LaterResists + "，指定技能再叠";
+                        return tanky ? Score(86, 82, reason) : Score(70, 62, reason);
+                    }
+                    return Score(tanky ? 79 : 58, tanky ? 66 : 46, "指定技能伤害敌方英雄后叠抗性");
                 default: return null;
             }
         }

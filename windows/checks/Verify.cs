@@ -147,6 +147,8 @@ namespace HexAssistant {
             PoolFailureChecks.Run();
             SecondPickChecks.Run();
             SecondOfferChecks.Run();
+            TitanChecks.Run();
+            TitanOfferChecks.Run();
             ShortMarkChecks.Run();
             BandRollChecks.Run();
             PartialOfferChecks.Run();

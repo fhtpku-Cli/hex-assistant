@@ -64,6 +64,17 @@ function secondBonus(def, summary) {
   }
   return 0;
 }
+// 保持坚定的摘要只说明施法收益。非首项补偿须由详细说明与同一个技能的数据共同证明。
+function laterResists(def) {
+  if (def.AugmentNameId !== "TitansPulse") return 0;
+  const tip = table[def.AugmentTooltipTra?.toLowerCase()]?.replace(/<[^>]+>/g, "");
+  if (!tip?.includes("如果这不是你的第一个强化符文，获得@AdditionalARMR@护甲和魔抗")) return 0;
+  const data = kiwi[def.RootSpell]?.mSpell?.DataValues;
+  if (!Array.isArray(data)) return 0;
+  const entries = data.filter(v => v?.name === "AdditionalARMR");
+  const values = entries.length === 1 && entries[0].values;
+  return Array.isArray(values) && values.length === 7 && values.every(v => v === 20) ? 20 : 0;
+}
 const Augments = [];
 const remaining = new Set(keys);
 let disabled = 0;
@@ -95,7 +106,8 @@ for (const x of load("cherry-augments")) {
       throw Error("质变品质说明不符：" + key);
   }
   Augments.push({Id:x.id, Key:key, Name:name, SmallIcon, Tier:tiers[x.rarity], Text:text(key,name,desc),
-    SecondBonus:secondBonus(def, description), Tags:def.mAugmentTags === undefined ? 0 : mask(def.mAugmentTags)});
+    SecondBonus:secondBonus(def, description), LaterResists:laterResists(def),
+    Tags:def.mAugmentTags === undefined ? 0 : mask(def.mAugmentTags)});
 }
 if (remaining.size) throw Error("缺失模式强化："+[...remaining].join("、"));
 // 同一地图上的 ARAM、KIWI、KIWI_JADE 共享部分配置，只跟随 KIWI 自身的引用。
