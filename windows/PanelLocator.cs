@@ -68,7 +68,9 @@ namespace HexAssistant {
                 matches.Add(box);
                 roles.Add(role);
             }
-            foreach (var box in ContrastBoxes(pixels,w,h,acceptGrid)) {
+            var outlines = ContrastBoxes(pixels,w,h,acceptGrid);
+            if (outlines == null) return false;
+            foreach (var box in outlines) {
                 // 同一条边的内外轮廓合并，避免描边被计为第二组候选。
                 if (matches.Exists(r => Math.Abs(r.Left-box.Left)<=4 && Math.Abs(r.Top-box.Top)<=4 &&
                     Math.Abs(r.Bottom-box.Bottom)<=4 && Math.Abs(r.Right-box.Right)<=4)) continue;
@@ -156,7 +158,12 @@ namespace HexAssistant {
         }
 
         // 梯度背景不要求同色边框。配对两条平行的长边，再核验左右两侧，避免把文字当外框。
-        static IEnumerable<Rectangle> ContrastBoxes(int[] p, int w, int h, bool acceptGrid) {
+        static List<Rectangle> ContrastBoxes(int[] p, int w, int h, bool acceptGrid) {
+            // 沿用原先 128 条边两两配对、每对最多扫四条纵边的工作上界。
+            // 单纯横纹不应耗尽所有配对机会。超过上界则拒绝整帧，不能只采信纯色框。
+            const int edgeLimit = 128, pairLimit = edgeLimit*(edgeLimit-1)/2;
+            long budget = pairLimit*(1+4L*h) + 2L*edgeLimit*h;
+            var boxes = new List<Rectangle>();
             var edges = new List<Rectangle>();
             int minimum = Math.Max(96, w / 16);
             for (int y = 1; y < h; y++) {
@@ -174,31 +181,42 @@ namespace HexAssistant {
                         first = -1;
                     }
                 }
-                if (edges.Count > 128) yield break;
+                if ((long)edges.Count*(edges.Count-1)/2 > budget) return null;
             }
+            budget -= (long)edges.Count*(edges.Count-1)/2;
             for (int i = 0; i < edges.Count; ++i) {
                 var a = edges[i];
                 if (a.Left == 0 || a.Right == w) continue;
                 // 已选栏紧贴画布底部时不存在下方像素。限定外框比例、双侧连续性和底部位置，
                 // 只补齐这种已选栏，不把普通悬浮面板或卡框当成贴底栏。
                 var dock=Rectangle.FromLTRB(a.Left,a.Top,a.Right,h);
-                if (acceptGrid && OwnedGrid.Possible(dock) && DockEdge(p,w,a.Left,a.Top,h) &&
-                    DockEdge(p,w,a.Right,a.Top,h)) yield return dock;
+                if (acceptGrid && OwnedGrid.Possible(dock)) {
+                    budget -= 2L*dock.Height;
+                    if (budget<0) return null;
+                    if (DockEdge(p,w,a.Left,a.Top,h) && DockEdge(p,w,a.Right,a.Top,h)) boxes.Add(dock);
+                }
+                if (boxes.Count>pairLimit+edgeLimit) return null;
                 if (a.Width<minimum) continue;
                 for (int j = i+1; j < edges.Count; j++) {
                     var b = edges[j];
                     if (b.Width<minimum || b.Top-a.Top < 26 || Math.Abs(a.Left-b.Left)>3 || Math.Abs(a.Right-b.Right)>3) continue;
+                    budget -= 4L*(b.Top-a.Top);
+                    if (budget<0) return null;
                     if (Vertical(p,w,a.Left,a.Top,b.Top) && Vertical(p,w,a.Right,a.Top,b.Top)) {
-                        yield return Rectangle.FromLTRB(a.Left,a.Top,a.Right,b.Top);
+                        if (boxes.Count>=pairLimit+edgeLimit) return null;
+                        boxes.Add(Rectangle.FromLTRB(a.Left,a.Top,a.Right,b.Top));
                         continue;
                     }
                     // 抗锯齿描边的四角会各缺一像素。只对独立卡框向外检查相邻的完整双边。
                     var rim=Rectangle.FromLTRB(a.Left-1,a.Top,a.Right+1,b.Top);
                     if (rim.Left>0 && rim.Right<w && IsCard(rim,new Size(w,h)) &&
-                        Vertical(p,w,rim.Left,rim.Top,rim.Bottom) && Vertical(p,w,rim.Right,rim.Top,rim.Bottom))
-                        yield return rim;
+                        Vertical(p,w,rim.Left,rim.Top,rim.Bottom) && Vertical(p,w,rim.Right,rim.Top,rim.Bottom)) {
+                        if (boxes.Count>=pairLimit+edgeLimit) return null;
+                        boxes.Add(rim);
+                    }
                 }
             }
+            return boxes;
         }
 
         static bool DockEdge(int[] p, int w, int x, int top, int bottom) {

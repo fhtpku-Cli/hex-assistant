@@ -10,7 +10,7 @@ using System.Windows.Forms;
 namespace HexAssistant {
     // 独立自绘的整窗字体场景检查：不调用生产坐标/绘制函数，不读取真实截图或游戏数据。
     // 所有图形、图标和候选文字都由本文件按 16.24 设计坐标重画，再交给真实 Scan/Commit 链路。
-    internal static class FontSceneChecks {
+    internal static partial class FontSceneChecks {
         static readonly string[] Titles = { "火上浇油", "循环往复", "坦克引擎", "吞噬灵魂" };
         static readonly string[][] Lines = {
             new[] { "午后的风很轻", "沿河走慢慢回家" },

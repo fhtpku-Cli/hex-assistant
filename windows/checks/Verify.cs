@@ -76,6 +76,8 @@ namespace HexAssistant {
         public static int Run(string[] args) {
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             if(args.Length==1 && args[0]=="--title-tables") return TitleTableChecks.Run();
+            if(args.Length==1 && args[0]=="--dense-edges") return FontSceneChecks.DenseEdges();
+            if(args.Length==1 && args[0]=="--large-sampler") return FontSceneChecks.LargeSampler();
             if(args.Length==1 && args[0]=="--large-cards") return LargeCardChecks.Run();
             if(args.Length==1 && args[0]=="--large-tables") return TitleTableChecks.Large();
             if(args.Length==1 && args[0]=="--rank-stream") return RankReplay.Run();
@@ -143,6 +145,7 @@ namespace HexAssistant {
                 return CatalogChecks.Run();
             }
             if(args.Length==1 && args[0]=="--texture-stress") {
+                if (FontSceneChecks.DenseEdges()!=0) return 1;
                 ToneSequenceChecks.Edges();
                 TextureChecks.Run();
                 InkChecks.Run();
