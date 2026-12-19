@@ -84,9 +84,87 @@ namespace HexAssistant {
                 throw new Exception("不能用无法触发的蓝色屏障证明有护盾");
         }
 
+        static void EquipmentQuests() {
+            // 任务装按不同名成装件数递进：散件不算，同名重复只算一件。
+            var lux = State("Lux");
+            var hat = State("Lux"); hat.Player.Items = new[] { 3089 };
+            var zhonya = State("Lux"); zhonya.Player.Items = new[] { 3157 };
+            var component = State("Lux"); component.Player.Items = new[] { 1058 };
+            var both = State("Lux"); both.Player.Items = new[] { 3089, 3157 };
+            var duplicate = State("Lux"); duplicate.Player.Items = new[] { 3157, 223157 };
+            Better("沃格勒特的巫师帽", hat, lux);
+            Better("沃格勒特的巫师帽", zhonya, lux);
+            Better("沃格勒特的巫师帽", both, hat);
+            Better("沃格勒特的巫师帽", both, zhonya);
+            if (Get(component, "沃格勒特的巫师帽").Value != Get(lux, "沃格勒特的巫师帽").Value ||
+                Get(duplicate, "沃格勒特的巫师帽").Value != Get(zhonya, "沃格勒特的巫师帽").Value)
+                throw new Exception("巫师帽任务不能把散件或同名装备计件");
+            if (!Get(hat, "沃格勒特的巫师帽").Reason.Contains("中娅沙漏") ||
+                !Get(zhonya, "沃格勒特的巫师帽").Reason.Contains("灭世者的死亡之帽"))
+                throw new Exception("巫师帽任务理由应指出缺少的装备");
+
+            var rell = State("Rell");
+            var sunfire = State("Rell"); sunfire.Player.Items = new[] { 3068 };
+            var echo = State("Rell"); echo.Player.Items = new[] { 6664 };
+            var slag = State("Rell"); slag.Player.Items = new[] { 6660 };
+            var sacrifice = State("Rell"); sacrifice.Player.Items = new[] { 3068, 6664 };
+            var sameSunfire = State("Rell"); sameSunfire.Player.Items = new[] { 3068, 223068 };
+            Better("艾卡西亚的陷落", sunfire, rell);
+            Better("艾卡西亚的陷落", echo, rell);
+            Better("艾卡西亚的陷落", sacrifice, sunfire);
+            Better("艾卡西亚的陷落", sacrifice, echo);
+            if (Get(slag, "艾卡西亚的陷落").Value != Get(rell, "艾卡西亚的陷落").Value ||
+                Get(sameSunfire, "艾卡西亚的陷落").Value != Get(sunfire, "艾卡西亚的陷落").Value)
+                throw new Exception("献祭任务不能把散件或同名装备计件");
+            if (!Get(sunfire, "艾卡西亚的陷落").Reason.Contains("璀璨回响") ||
+                !Get(echo, "艾卡西亚的陷落").Reason.Contains("日炎圣盾"))
+                throw new Exception("献祭任务理由应指出缺少的装备");
+
+            int[] hydras = { 3074, 6698, 3748 };
+            string[] hydraNames = { "贪欲九头蛇", "亵渎九头蛇", "巨型九头蛇" };
+            var bare = State("Jinx");
+            Rating zero = Get(bare, "终极九头蛇");
+            for (int i = 0; i < hydras.Length; i++) {
+                var one = State("Jinx"); one.Player.Items = new[] { hydras[i] };
+                Rating single = Get(one, "终极九头蛇");
+                if (single.Value <= zero.Value) throw new Exception("终极九头蛇一件应比没有成装更有利");
+                for (int j = 0; j < hydraNames.Length; j++)
+                    if (j != i && !single.Reason.Contains(hydraNames[j]))
+                        throw new Exception("终极九头蛇一件应指出缺少的两件装备");
+                var pair = State("Jinx"); pair.Player.Items = new[] { hydras[i], hydras[(i + 1) % 3] };
+                Rating two = Get(pair, "终极九头蛇");
+                if (two.Value <= single.Value) throw new Exception("终极九头蛇两件应比一件更有利");
+                if (!two.Reason.Contains(hydraNames[(i + 2) % 3])) throw new Exception("终极九头蛇两件应指出缺少的装备");
+                var full = State("Jinx"); full.Player.Items = hydras;
+                if (Get(full, "终极九头蛇").Value <= two.Value) throw new Exception("终极九头蛇三件应比两件更有利");
+            }
+            var hydraComponent = State("Jinx"); hydraComponent.Player.Items = new[] { 3077 };
+            var hydraDup = State("Jinx"); hydraDup.Player.Items = new[] { 3074, 223074 };
+            var oneHydra = State("Jinx"); oneHydra.Player.Items = new[] { 3074 };
+            if (Get(hydraComponent, "终极九头蛇").Value != zero.Value ||
+                Get(hydraDup, "终极九头蛇").Value != Get(oneHydra, "终极九头蛇").Value)
+                throw new Exception("九头蛇任务不能把散件或同名装备计件");
+
+            var reaver = State("Jinx"); reaver.Player.Items = new[] { 3508 };
+            Better("升级：耀光", reaver, State("Jinx"));
+            var dusk = State("Kayle"); dusk.Player.Items = new[] { 2510 };
+            Better("升级：耀光", dusk, State("Kayle"));
+            if (GameData.Items[3508].Name != "夺萃之镰") throw new Exception("装备编号未对应夺萃之镰");
+
+            var zhonyaUpgrade = State("Lux"); zhonyaUpgrade.Player.Items = new[] { 3157 };
+            var witchcapUpgrade = State("Lux"); witchcapUpgrade.Player.Items = new[] { 228002 };
+            Rating hasZhonya = Get(zhonyaUpgrade, "升级：中娅");
+            Rating hasWitchcap = Get(witchcapUpgrade, "升级：中娅");
+            if (hasZhonya.Value != hasWitchcap.Value || hasZhonya.Floor != hasWitchcap.Floor)
+                throw new Exception("已有巫师帽应和已有中娅一样兑现升级");
+            if (!hasZhonya.Reason.Contains("中娅") || hasWitchcap.Reason.Contains("中娅") || !hasWitchcap.Reason.Contains("巫师帽"))
+                throw new Exception("已有巫师帽的升级理由不能说已有中娅");
+        }
+
         public static void Run() {
             Mechanisms();
             ManaItems();
+            EquipmentQuests();
             var lux = State("Lux");
             if (Synergy.Rate(null, "易损") != null || Synergy.Rate(State("未知英雄"), "易损") != null ||
                 Synergy.Rate(lux, "未知强化") != null || Synergy.Rate(lux, "鞭挞") != null || Synergy.Rate(lux, "复位") != null || Synergy.Rate(lux, "王中王，靴中靴") != null)

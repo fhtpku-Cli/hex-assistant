@@ -127,6 +127,8 @@ namespace HexAssistant {
             RefreshTagChecks.Run();
             ManaChecks.Run();
             ItemPlanChecks.Run();
+            QuestShopChecks.Run();
+            QuestSequenceChecks.Run();
             SynergyChecks.Run();
             SkillEffectsChecks.Run();
             RankReplay.CheckPanels();

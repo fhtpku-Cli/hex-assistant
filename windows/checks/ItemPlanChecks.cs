@@ -72,7 +72,10 @@ namespace HexAssistant {
                 foreach (int id in left.Intersect(item.Conflicts)) {
                     bool quest = pick == "艾卡西亚的陷落" &&
                         ((id == 3068 && item.Id == 6664) || (id == 6664 && item.Id == 3068));
-                    Check(quest, "满栏装备互斥 " + name + " " + id);
+                    var required = new[] { 3074, 3748, 6698 };
+                    bool hydra = pick == "终极九头蛇" && required.Contains(item.Id) && required.Contains(id) &&
+                        item.Id != id && !bag.Contains(226668) && !bag.Contains(6631);
+                    Check(quest || hydra, "满栏装备互斥 " + name + " " + id);
                 }
                 shown++;
             }
@@ -214,6 +217,14 @@ namespace HexAssistant {
             var convertedOther = Shop("拉克丝", "没法力，没问题");
             convertedOther.Player.Resource = ResourceKind.Other;
             Check(Next(convertedOther) == "卢登的回声" && ItemPlan.Shop(convertedOther).Tips[0].Reason.Contains("法力转法强"), "非法力资源仍可走装备法力转法强");
+            Check(Next(Shop("娑娜", "升级：花晓之剑"), 3114, 1052, 3067) == "花晓之剑", "花晓用本图配方");
+            Check(Next(Shop("娑娜", "升级：花晓之剑"), 4011) != "花晓之剑", "花晓同名判重");
+            Check(Next(Shop("盖伦", "升级：贪欲九头蛇"), 3077) == "贪欲九头蛇", "顺劈升级联动");
+            Check(Next(Shop("盖伦", "升级：贪欲九头蛇"), 3748) != "贪欲九头蛇", "仅升级不豁免顺劈组");
+            Check(Next(Shop("艾希", "钢化你心")) == "心之钢", "持有任务不再按坦克职业过滤");
+            var startQuest = Shop("瑞兹", "沃格勒特的巫师帽");
+            startQuest.Player.Level = 4;
+            Check(Next(startQuest, 1058, 1058) == "灭世者的死亡之帽", "开局叠泪不能覆盖任务成装");
             Check(Next(Shop("金克丝", "升级：无尽之刃")) == "无尽之刃", "升级联动");
             Check(Next(Shop("金克丝"), 3033, 6676, 6672, 3031, 3072) != "多米尼克领主的致意", "穿甲互斥");
             Check(Next(Shop("拉克丝"), 3137, 3089, 4645, 6655) != "虚空之杖", "法穿互斥");

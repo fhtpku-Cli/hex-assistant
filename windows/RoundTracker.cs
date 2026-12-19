@@ -16,6 +16,7 @@ namespace HexAssistant {
         private int previousCount = -1, minimumCount;
         private bool following;
         private readonly List<string> seen = new List<string>();
+        private readonly HashSet<string> rewarded = new HashSet<string>();
         // 冲突后仅用旧记录检查包含关系，不把旧记录交给推荐层。
         private string[] confirmed = new string[0];
         private bool paused;
@@ -45,6 +46,7 @@ namespace HexAssistant {
             waiting = RandomGrant.None;
             ClearChaos();
             seen.Clear();
+            rewarded.Clear();
         }
 
         private static Snapshot Copy(Frame f, Player p) {
@@ -294,7 +296,15 @@ namespace HexAssistant {
                 f.Seen = seen.ToArray();
                 result.Ready = true;
             } else if (f.Phase == Phase.Shop) result.Ready = true;
-            if (result.Ready) result.Player.ExpectedPicks = count;
+            if (result.Ready) {
+                result.Player.ExpectedPicks = count;
+                // 同一局稳定看见已选任务和奖励后，即使卖掉奖励也不再为它追材料。
+                foreach (int id in result.Player.Items) {
+                    string quest = ItemPlan.RewardFor(id);
+                    if (quest != null && confirmed.Contains(quest)) rewarded.Add(quest);
+                }
+                if (rewarded.Count > 0) result.RewardedQuests = rewarded.ToArray();
+            }
             return result;
         }
     }

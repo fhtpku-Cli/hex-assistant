@@ -36,6 +36,7 @@ namespace HexAssistant {
     public sealed class Snapshot {
         public Phase Phase;
         public string[] Chosen = new string[0];
+        internal string[] RewardedQuests = new string[0];
         public bool Ready;
         public Frame Current = new Frame();
         public Player Player = new Player();

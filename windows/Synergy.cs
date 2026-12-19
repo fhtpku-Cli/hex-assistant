@@ -314,10 +314,14 @@ namespace HexAssistant {
                         return Score(46, 27, "要先买心之钢并叠层");
                     case "沃格勒特的巫师帽":
                         if (Own("灭世者的死亡之帽") && Own("中娅沙漏")) return Score(97, 94, "帽子和中娅都已具备");
-                        return Score(57, 34, "需集齐帽子和中娅");
+                        if (Own("灭世者的死亡之帽")) return Score(78, 56, "已有帽子，还缺中娅沙漏");
+                        if (Own("中娅沙漏")) return Score(78, 56, "已有中娅，还缺灭世者的死亡之帽");
+                        return Score(57, 34, "还缺灭世者的死亡之帽和中娅沙漏");
                     case "艾卡西亚的陷落":
                         if (Own("日炎圣盾") && Own("璀璨回响")) return Score(95, 91, "两件献祭装备都已具备");
-                        return Score(51, 30, "需集齐两件献祭装备");
+                        if (Own("日炎圣盾")) return Score(76, 56, "已有日炎圣盾，还缺璀璨回响");
+                        if (Own("璀璨回响")) return Score(76, 56, "已有璀璨回响，还缺日炎圣盾");
+                        return Score(51, 30, "还缺日炎圣盾和璀璨回响");
                     case "升级：无尽之刃":
                         return Upgrade(Own("无尽之刃"), crit || marksman, "已有无尽，可放大暴击上限");
                     case "升级：收集者":
@@ -325,9 +329,10 @@ namespace HexAssistant {
                     case "升级：献祭":
                         return Upgrade(Own("日炎圣盾", "璀璨回响"), front, "已有献祭，贴身可赚金币");
                     case "升级：耀光":
-                        return Upgrade(Own("耀光", "三相之力", "巫妖之祸", "冰脉护手"), hybrid || physical, "已有咒刃可增伤回血");
+                        return Upgrade(Own("耀光", "三相之力", "巫妖之祸", "冰脉护手", "夺萃之镰", "黄昏与黎明"), hybrid || physical, "已有咒刃可增伤回血");
                     case "升级：中娅":
-                        return Upgrade(Own("中娅沙漏", "沃格勒特的巫师帽"), magic, "已有中娅，凝滞更灵活");
+                        if (Own("中娅沙漏")) return Upgrade(true, magic, "已有中娅，凝滞更灵活");
+                        return Upgrade(Own("沃格勒特的巫师帽"), magic, "已有巫师帽，凝滞更灵活");
                     case "升级：花晓之剑":
                         return Upgrade(Own("花晓之剑"), heal, "已有花晓，普攻强化治疗");
                     case "升级：风暴狂涌":
@@ -436,8 +441,19 @@ namespace HexAssistant {
                         if (front) return Score(84, 69, "贴身叠灼烧推动任务");
                         return Score(41, 34, "难以持续贴身叠灼烧");
                     case "终极九头蛇":
-                        if (Own("巨型九头蛇", "亵渎九头蛇", "贪欲九头蛇")) return Score(76, 44, "已有九头蛇，需凑齐三种");
-                        return Score(41, 34, "要凑齐三种九头蛇");
+                        int hydraCount = (Own("贪欲九头蛇") ? 1 : 0) + (Own("亵渎九头蛇") ? 1 : 0) + (Own("巨型九头蛇") ? 1 : 0);
+                        if (hydraCount == 3) return Score(96, 92, "三种九头蛇都已具备");
+                        if (hydraCount == 2) {
+                            if (!Own("贪欲九头蛇")) return Score(78, 58, "已有两件九头蛇，还缺贪欲九头蛇");
+                            if (!Own("亵渎九头蛇")) return Score(78, 58, "已有两件九头蛇，还缺亵渎九头蛇");
+                            return Score(78, 58, "已有两件九头蛇，还缺巨型九头蛇");
+                        }
+                        if (hydraCount == 1) {
+                            if (Own("贪欲九头蛇")) return Score(60, 42, "还缺亵渎九头蛇和巨型九头蛇");
+                            if (Own("亵渎九头蛇")) return Score(60, 42, "还缺贪欲九头蛇和巨型九头蛇");
+                            return Score(60, 42, "还缺贪欲九头蛇和亵渎九头蛇");
+                        }
+                        return Score(41, 34, "还缺贪欲、亵渎和巨型九头蛇");
                     case "翻倍时间":
                         if (!usesMana) return Score(caster ? 57 : 41, 34, "双技能连击仍能追加魔法伤害");
                         if (caster) return mana ? Score(80, 66, "技能连击能补充最大法力") :

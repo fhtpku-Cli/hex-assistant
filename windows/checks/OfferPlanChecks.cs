@@ -11,6 +11,27 @@ namespace HexAssistant {
             return new Rating { Value = value, Floor = floor, Reason = "模拟机制" };
         }
 
+        // 同一组棱彩牌，固定右栏模拟池。只有背包和剩余次数不同。
+        static void QuestRefresh() {
+            const string quest = "沃格勒特的巫师帽";
+            var f = new Frame { Phase=Phase.Cards, Tier="棱彩", Names=new[]{"科学狂人", "双发快射", "利刃华尔兹"},
+                CanReroll=new[]{false,false,true}, SlotRemaining=new[]{0,0,2} };
+            var s = new Snapshot { Ready=true, Phase=Phase.Cards, Current=f,
+                Player=new Player { Champion="Lux", Level=9 } };
+            var pool = new string[][] { null, null, new[]{quest, "战争交响乐"} };
+            Check(OfferPlan.BySlot(s,pool).Refresh=="暂不刷新", "缺两件不追巫师帽");
+            s.Player.Items = new[]{3089};
+            Check(OfferPlan.BySlot(s,pool).Refresh.Contains(quest), "已持有死亡之帽且有两次机会可以追");
+            Check(OfferPlan.BySlot(s,null).Refresh=="", "不能把任务进度当作刷新池证据");
+            f.SlotRemaining[2]=1;
+            Check(OfferPlan.BySlot(s,pool).Refresh=="暂不刷新", "当前提升不值得用最后一次");
+            f.Names[2]=quest;
+            var best = OfferPlan.BySlot(s,null).Tips.Single(t=>t.Highlight);
+            Check(best.Title==quest && best.Reason.Contains("中娅"), "已出现的任务牌应说明还差中娅");
+            s.Player.Items=new int[0];
+            Check(OfferPlan.BySlot(s,null).Tips.Single(t=>t.Highlight).Title=="科学狂人", "卖出帽子后重算");
+        }
+
         // 真实评分、构造的同品质候选与单槽池。只改变已选强化和可用次数。
         static void Snowball() {
             var f = new Frame { Phase=Phase.Cards, Tier="金色", Names=new[]{ "超强大脑", "循环往复", "弹球" },
@@ -131,6 +152,7 @@ namespace HexAssistant {
         public static void Run() {
             NoTrigger();
             Snowball();
+            QuestRefresh();
             // 只使用字典中的真实名字、品质，其余为可控的反事实输入。
             var n = GameData.Augments.Keys.Where(k => GameData.Augments[k].Tier == "金色" && GameData.Augments[k].Tags == 0)
                 .OrderBy(k => k, StringComparer.Ordinal).Take(6).ToArray();

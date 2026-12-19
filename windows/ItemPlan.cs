@@ -17,6 +17,16 @@ namespace HexAssistant {
                 hero.CanUseMana(p) && (EarlyAD(hero.Alias) || EarlyAP(hero.Alias));
         }
 
+        // 只有明确对应的奖励编号能证明任务已兑现。散件、凑齐材料、属性和层数都不作为结算证据。
+        internal static string RewardFor(int id) {
+            switch (id) {
+                case 226668: return "终极九头蛇";
+                case 228002: return "沃格勒特的巫师帽";
+                case 223069: return "艾卡西亚的陷落";
+                default: return null;
+            }
+        }
+
         public static Advice Shop(Snapshot s) {
             if (s == null || !s.Ready || s.Phase != Phase.Shop || s.Current == null ||
                 s.Current.Phase != Phase.Shop || s.Current.Anchors == null || s.Current.Anchors.Length != 1 ||
@@ -31,7 +41,7 @@ namespace HexAssistant {
                 s.Chosen.Length != p.ExpectedPicks || s.Chosen.Distinct().Count() != s.Chosen.Length ||
                 s.Chosen.Any(a => String.IsNullOrEmpty(a) || !GameData.Augments.ContainsKey(a))) return new Advice();
 
-            return new Plan(p, hero, s.Chosen).Choose();
+            return new Plan(p, hero, s.Chosen.Except(s.RewardedQuests)).Choose();
         }
 
         // 仅对已有物品做系列判重。候选和配方均按地图 12 的具体编号核对。
@@ -48,7 +58,7 @@ namespace HexAssistant {
             int best;
             Tip tip;
 
-            public Plan(Player player, HeroInfo h, string[] picks) {
+            public Plan(Player player, HeroInfo h, IEnumerable<string> picks) {
                 p = player;
                 hero = h;
                 chosen = new HashSet<string>(picks);
@@ -63,11 +73,18 @@ namespace HexAssistant {
             bool Pick(params string[] names) { return chosen.Overlaps(names); }
             bool Is(params string[] aliases) { return aliases.Contains(hero.Alias, StringComparer.OrdinalIgnoreCase); }
 
+            // 只有任务明确要求同时持有的成装可以共存。普通组件、挺进破坏者和任务奖励仍占限购组。
+            static bool Hydra(int id) { return id == 3074 || id == 3748 || id == 6698; }
+            bool QuestPair(int target, int other) {
+                if (Hydra(target) && Hydra(other)) return Pick("终极九头蛇") && !Has(226668);
+                return (target == 3068 && other == 6664 || target == 6664 && other == 3068) &&
+                    Pick("艾卡西亚的陷落") && !Has(223069);
+            }
+
             // 先扣除实际合成会消耗的组件，再看剩余格是否和目标同属限持一件的组。
             bool Blocked(ItemInfo target, IEnumerable<int> remaining) {
                 foreach (int id in target.Conflicts) {
-                    if ((target.Id == 3068 && id == 6664 || target.Id == 6664 && id == 3068) &&
-                        Pick("艾卡西亚的陷落")) continue;
+                    if (QuestPair(target.Id, id)) continue;
                     if (remaining.Contains(id)) return true;
                     // 已购的同名变体仍用于判重，但不把异图组件当成本图材料。
                     if (!target.From.Contains(id) && Has(id)) return true;
@@ -117,6 +134,28 @@ namespace HexAssistant {
                 tip = new Tip { Label = "下一件成装", Title = item.Name, Reason = why, Highlight = true };
             }
 
+            // 以当前背包为准，不假设赠品已经到账。任务还差一件时优先补齐，否则比较已有材料和英雄构筑。
+            void EquipmentQuests(string role) {
+                if (Pick("钢化你心")) Offer(3084, 150, "任务需要心之钢，尽早开始叠层");
+                if (Pick("艾卡西亚的陷落") && !Has(223069)) {
+                    int priority = Has(3068, 6664) ? 190 : 155;
+                    Offer(3068, priority, "献祭任务补日炎圣盾");
+                    Offer(6664, priority, "献祭任务补璀璨回响");
+                }
+                if (Pick("沃格勒特的巫师帽") && !Has(228002)) {
+                    int priority = Has(3089, 3157) ? 190 : 155;
+                    Offer(3157, priority + (Pick("升级：中娅") ? 12 : 0), "巫师帽任务补中娅，凝滞避险");
+                    Offer(3089, priority + (p.HighPower ? 5 : 0), "巫师帽任务补帽子，放大法强");
+                }
+                if (Pick("终极九头蛇") && !Has(226668)) {
+                    int count = (Has(3074) ? 1 : 0) + (Has(3748) ? 1 : 0) + (Has(6698) ? 1 : 0);
+                    int priority = count == 2 ? 190 : count == 1 ? 165 : 155;
+                    Offer(3074, priority + (Pick("升级：贪欲九头蛇") ? 12 : 0), "九头蛇任务补贪欲，增强续航");
+                    Offer(3748, priority + (p.HighHealth || role == "tank" ? 5 : 0), "九头蛇任务补巨型，增加生命");
+                    Offer(6698, priority + (role == "assassin" ? 5 : 0), "九头蛇任务补亵渎，增加穿甲");
+                }
+            }
+
             public Advice Choose() {
                 string role = hero.Roles[0];
                 bool tearAD = EarlyAD(hero.Alias);
@@ -128,10 +167,10 @@ namespace HexAssistant {
                 bool kaisaMage = Is("Kaisa") && (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师"));
                 bool onHit = Pick("伤不过三", "双刀流", "虚幻武器", "火上浇油", "灵巧", "踢踏舞", "战争交响乐") ||
                              Has(3124, 3153, 3115, 6672);
-                if (Pick("艾卡西亚的陷落") && !Has(223069)) {
-                    Offer(3068, 155, "任务要日炎和璀璨回响，补日炎");
-                    Offer(6664, 154, "任务要两件献祭装，补璀璨回响");
-                }
+                EquipmentQuests(role);
+                bool pursuingQuest = tip != null;
+                if (Pick("升级：花晓之剑")) Offer(124011, 142, "普攻命中英雄，强化花晓治疗");
+                if (Pick("升级：贪欲九头蛇")) Offer(3074, 142, "技能命中触发顺劈，增强续航");
                 // 同名泪只能提示路线，材料进度仍按精确编号核算。
                 if (Has(3070) && canMana && !convertsMana) {
                     if (kaisaMage || (magic && Is("Varus", "KogMaw", "Ezreal"))) Offer(3003, 115, "额外法力提升法强，叠满进化");
@@ -166,7 +205,7 @@ namespace HexAssistant {
                 else if (role == "support") Support();
 
                 // 首轮叠泪只限明确依赖法力且成装路线可行的英雄。
-                if (EarlyTear(p) &&
+                if (!pursuingQuest && EarlyTear(p) &&
                     !Has(3070) && !Has(TearLine) && !p.Items.Any(id => GameData.Items[id].Finished) &&
                     !Pick("物理转魔法", "魔法转物理", "没法力，没问题")) {
                     ItemInfo tear, target;
@@ -180,7 +219,6 @@ namespace HexAssistant {
             }
 
             void Tank() {
-                if (Pick("钢化你心")) Offer(3084, 150, "任务需要心之钢，尽早开始叠层");
                 if (Pick("升级：献祭")) Offer(3068, 142, "贴身触发献祭，额外赚金币");
                 if (Pick("黎明使者的坚决")) Offer(3065, 114, "放大低血量时的持续回复");
                 if (Pick("不动如山")) Offer(2502, 108, "余震扛第一波，贴身久战靠回血");
