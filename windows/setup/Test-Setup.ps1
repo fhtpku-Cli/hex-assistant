@@ -31,7 +31,7 @@ try {
         [IO.File]::Delete($payload)
     }
     $desktop = (Resolve-Path ".cache/windows-bin/HexAssistant-Offline.exe").Path
-    if ([Reflection.AssemblyName]::GetAssemblyName($desktop).Version -lt [version]"0.2.1.0") {
+    if ([Reflection.AssemblyName]::GetAssemblyName($desktop).Version -lt [version]"0.2.2.0") {
         throw "Rebuild the desktop application with --self-check before testing installation"
     }
     $standard = Join-Path $lab "Desktop.exe"
@@ -76,11 +76,16 @@ try {
     }
     function Confirm-DesktopApp {
         if ((Get-FileHash -LiteralPath $app).Hash -ne $desktopHash) { throw "Wrong desktop payload" }
+        $priorNote = (Get-FileHash -LiteralPath $receipt).Hash
         $child = Start-Process -FilePath $app -ArgumentList "--self-check" -WorkingDirectory $root -PassThru
         try {
+            Confirm-SetupResult $standard "--uninstall" 1
+            if ($child.HasExited -or (Get-FileHash -LiteralPath $app).Hash -ne $desktopHash -or
+                (Get-FileHash -LiteralPath $receipt).Hash -ne $priorNote -or
+                @(Get-ChildItem -Force -LiteralPath $root).Count -ne 1) { throw "Running desktop changed" }
             if (!$child.WaitForExit(30000)) { throw "Installed desktop check timed out" }
             if ($child.ExitCode -ne 0) { throw "Installed desktop check failed: $($child.ExitCode)" }
-            Write-Output "Installed desktop passed: exact build, cards, selection, shop, purchase, close"
+            Write-Output "Installed desktop passed: $($child.ExitTime.Subtract($child.StartTime).TotalMilliseconds) ms, uninstall refused, timed sampling, interrupted read, recovery, purchase, close, missing history"
         } finally {
             if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
             $child.Dispose()

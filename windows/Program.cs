@@ -3,7 +3,7 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly:AssemblyTitle("Hex Assistant · 离线联调版")]
 [assembly:AssemblyProduct("Hex Assistant")]
-[assembly:AssemblyVersion("0.2.1.0")]
+[assembly:AssemblyVersion("0.2.2.0")]
 namespace HexAssistant {
     internal static class Program {
         [STAThread]
@@ -16,6 +16,7 @@ namespace HexAssistant {
                 return Verify.Run(args);
 #else
                 if (args.Length==1 && args[0]=="--self-check") return OfflineDiagnostic.Run();
+                if (args.Length!=0) return 2;
                 using (Desktop host = new Desktop()) Application.Run(host);
                 return 0;
 #endif

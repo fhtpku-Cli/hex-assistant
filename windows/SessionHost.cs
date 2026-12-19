@@ -9,7 +9,7 @@ namespace HexAssistant {
     internal sealed class SessionHost : IDisposable {
         const int LifetimeMs = 750;
         readonly Form owner;
-        readonly StripOverlay overlay;
+        readonly ISessionSurface overlay;
         readonly Analysis analyzer;
         readonly MatchSequence sequence = new MatchSequence();
         readonly Timer timer = new Timer { Interval = 25 };
@@ -30,28 +30,31 @@ namespace HexAssistant {
         bool discarded, disposed, committing, unlocatedGap;
 
         internal SessionHost(Form owner, Func<Snapshot,string[][]> pools = null, Func<long> now = null,
-            Func<Snapshot,string[]> sharedPool = null, OwnedGrid references = null) {
-            analyzer = new Analysis(references);
-            grid = references;
+            Func<Snapshot,string[]> sharedPool = null, OwnedGrid references = null)
+            : this(new StripOverlay(owner),pools,now,sharedPool,references) {
             this.owner = owner;
-            slots = pools;
-            shared = sharedPool;
-            var watch = Stopwatch.StartNew();
-            clock = now ?? (() => watch.ElapsedMilliseconds);
-            overlay = new StripOverlay(owner);
             owner.Resize += Lost;
             owner.Deactivate += Lost;
             owner.VisibleChanged += Lost;
             owner.HandleDestroyed += Lost;
             owner.Disposed += Closed;
+        }
+
+        internal SessionHost(ISessionSurface surface, Func<Snapshot,string[][]> pools = null, Func<long> now = null,
+            Func<Snapshot,string[]> sharedPool = null, OwnedGrid references = null) {
+            analyzer = new Analysis(references);
+            grid = references;
+            overlay = surface;
+            slots = pools;
+            shared = sharedPool;
+            var watch = Stopwatch.StartNew();
+            clock = now ?? (() => watch.ElapsedMilliseconds);
             timer.Tick += Tick;
             timer.Start();
         }
 
         internal bool Busy { get { return pending != null || committing; } }
-#if CHECKS
         internal int CompletedFrames { get; private set; }
-#endif
         internal bool Stopped { get { return disposed; } }
         internal bool CanSample { get { return !disposed && overlay.CanShow(); } }
         internal bool Selecting { get { return row != null && row.Phase == Phase.Cards; } }
@@ -133,7 +136,7 @@ namespace HexAssistant {
             if (disposed) return false;
             long now = clock();
             if ((!timed && String.IsNullOrWhiteSpace(key)) || String.IsNullOrEmpty(response) || canvas == null ||
-                canvas.Size != owner.ClientSize || !overlay.CanShow() ||
+                canvas.Size != overlay.ClientSize || !overlay.CanShow() ||
                 imageMs < 0 || responseMs < 0 || imageMs > now || responseMs > now ||
                 now - Math.Min(imageMs,responseMs) > LifetimeMs || Math.Abs(imageMs - responseMs) > 250 ||
                 !(dpi > 0 && dpi <= 8) || now < 0) {
@@ -179,7 +182,7 @@ namespace HexAssistant {
             long now = clock();
             // 明确缺图只撤回显示，不抹掉连续两次合法的加载响应。
             if (canvas == null) { Interrupt(); return false; }
-            if (canvas.Size != owner.ClientSize || !overlay.CanShow() ||
+            if (canvas.Size != overlay.ClientSize || !overlay.CanShow() ||
                 imageMs < 0 || imageMs <= lastTime || imageMs > now || now-imageMs > LifetimeMs ||
                 !(dpi > 0 && dpi <= 8) || (player != null && (stamp != lastResponse ||
                 imageMs < stamp || imageMs-stamp > 250 || now-stamp > LifetimeMs))) {
@@ -314,7 +317,7 @@ namespace HexAssistant {
             try {
                 committing = true;
                 var input = done.GetAwaiter().GetResult();
-                if (input == null || input.Client != owner.ClientSize) { Interrupt(); return; }
+                if (input == null || input.Client != overlay.ClientSize) { Interrupt(); return; }
                 Placement placement;
                 bool locateOnly = unlocatedGap && (input.Regions != null || records == null);
                 regions = input.Regions;
@@ -334,12 +337,10 @@ namespace HexAssistant {
                     return;
                 }
                 var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);
-#if CHECKS
                 CompletedFrames++;
-#endif
                 if (advice.Tips.Length == 0) { Clear(); return; }
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
-                overlay.Update(owner.RectangleToScreen(owner.ClientRectangle), placement, advice, scale);
+                overlay.Present(placement, advice, scale);
                 if (!overlay.Visible) { Interrupt(); return; }
                 shown = true;
                 Current = advice;
@@ -352,11 +353,13 @@ namespace HexAssistant {
             if (disposed) return;
             disposed = true;
             timer.Dispose();
-            owner.Resize -= Lost;
-            owner.Deactivate -= Lost;
-            owner.VisibleChanged -= Lost;
-            owner.HandleDestroyed -= Lost;
-            owner.Disposed -= Closed;
+            if (owner != null) {
+                owner.Resize -= Lost;
+                owner.Deactivate -= Lost;
+                owner.VisibleChanged -= Lost;
+                owner.HandleDestroyed -= Lost;
+                owner.Disposed -= Closed;
+            }
             Interrupt();
             overlay.Dispose();
             pending = null;

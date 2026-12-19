@@ -7,8 +7,17 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace HexAssistant {
+    // 会话只提交客户区坐标。自检使用独立的内存画布，不能创建或显示窗口。
+    internal interface ISessionSurface : IDisposable {
+        Size ClientSize { get; }
+        bool CanShow();
+        bool Visible { get; }
+        void Present(Placement placement, Advice advice, float scale);
+        void Hide();
+    }
+
     // 单个附属分层窗口。只接收宿主自己的事件，不枚举其他窗口。
-    public sealed class StripOverlay : NativeWindow, IDisposable {
+    public sealed class StripOverlay : NativeWindow, ISessionSurface {
         readonly Form owner;
         Point offset;
         Size canvas;
@@ -24,6 +33,12 @@ namespace HexAssistant {
             owner.Deactivate += Conceal;
             owner.HandleDestroyed += Conceal;
             owner.Disposed += Close;
+        }
+
+        Size ISessionSurface.ClientSize { get { return owner.ClientSize; } }
+        bool ISessionSurface.CanShow() { return CanShow(); }
+        void ISessionSurface.Present(Placement placement, Advice advice, float scale) {
+            Update(owner.RectangleToScreen(owner.ClientRectangle),placement,advice,scale);
         }
 
         internal bool CanShow() {
