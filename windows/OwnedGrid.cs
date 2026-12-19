@@ -120,18 +120,35 @@ namespace HexAssistant {
         }
 
         // 底部中心锚定。默认和小地图换边时，背景左边缘在设计坐标 124 和 1213。
-        static double CompactLeft(Rectangle box, Size client) {
+        static double CompactLeft(Rectangle box, Size client, double height) {
             int offset=box.Left>client.Width*.5 ? 413 : -676;
-            return client.Width*.5+offset*(client.Height/1200.0);
+            return client.Width*.5+offset*(height/1200.0);
         }
 
-        // 外框尺寸与左侧整列留白同时成立时采用。不能将五格模式中缺失的图案视作空格。
-        static bool Compact(Bitmap panel, Rectangle box, Size client) {
+        // 分辨率不变时，已选栏也可能单独缩放。用外框宽、高及离中心的距离
+        // 交叉核对同一个比例。只有取整后能同时解释三个量的高度才进入图案匹配。
+        static IEnumerable<double> CompactHeights(Rectangle box, Size client) {
+            if (box.Bottom!=client.Height || !new Rectangle(Point.Empty,client).Contains(box)) yield break;
             double scale=client.Height/1200.0;
-            return new Rectangle(Point.Empty,client).Contains(box) && box.Bottom==client.Height &&
-                Math.Abs(box.Left-CompactLeft(box,client))<=1 &&
-                Math.Abs(box.Width-228*scale)<=1 && Math.Abs(box.Height-159*scale)<=1 &&
-                ClearMargin(panel,new Rectangle(Point.Empty,panel.Size));
+            if (Math.Abs(box.Width-228*scale)<=1 && Math.Abs(box.Height-159*scale)<=1) {
+                if (Math.Abs(box.Left-CompactLeft(box,client,client.Height))<=1) {
+                    yield return client.Height;
+                    yield break;
+                }
+                // 原尺寸仅发生位置偏移时，仍按旧规则拒绝，不能借缩放解释。
+                if (Math.Round(228*scale)==box.Width && Math.Round(159*scale)==box.Height) yield break;
+            }
+            double offset=box.Left>client.Width*.5 ? 413 : -676;
+            double distance=box.Left-client.Width*.5;
+            double estimate=distance*1200/offset;
+            // 像素取整只留下很窄的范围。以四分之一像素步长核对，最多 12 个位置。
+            int start=(int)Math.Ceiling(4*(estimate-600/Math.Abs(offset)));
+            int end=(int)Math.Floor(4*(estimate+600/Math.Abs(offset)));
+            for (int step=start;step<=end;step++) {
+                double h=step*.25, s=h/1200.0;
+                if (Math.Round(228*s)==box.Width && Math.Round(159*s)==box.Height &&
+                    Math.Round(client.Width*.5+offset*s)==box.Left) yield return h;
+            }
         }
 
         internal static bool ClearMargin(Bitmap image, Rectangle panel) {
@@ -142,16 +159,17 @@ namespace HexAssistant {
         }
 
         // 四格中心来自 16:9 测量。改变宽高比时只平移，不横向拉伸。换边时整栏平移，格序不反转。
-        static RectangleF CompactCell(int i, Rectangle box, Size client) {
-            int size=(int)Math.Round(client.Height*.05);
-            double width=client.Height*16.0/9;
+        static RectangleF CompactCell(int i, Rectangle box, Size client, double h) {
+            int size=(int)Math.Round(h*.05);
+            double width=h*16.0/9;
             if (Math.Abs(width-client.Width)<=1) width=client.Width;
             // 校验实际外框后，图案在框内的横向位置不随整栏一像素的取整差异而改变。
-            double left=CompactLeft(box,client);
+            double left=CompactLeft(box,client,h);
             double shift=(client.Width-width)*.5;
-            if (box.Left>client.Width*.5) shift+=1089*client.Height/1200.0;
+            if (box.Left>client.Width*.5) shift+=1089*h/1200.0;
             int x=(int)Math.Round(shift+width*(i%2==0 ? .23595 : .26795)-size*.5)-(int)Math.Round(left);
-            int y=(int)Math.Round(client.Height*(i<2 ? .9049 : .9618)-size*.5)-box.Y;
+            int y=h==client.Height ? (int)Math.Round(h*(i<2 ? .9049 : .9618)-size*.5)-box.Y
+                : (int)Math.Round(client.Height-h*(i<2 ? .0951 : .0382)-size*.5)-box.Y;
             return new RectangleF(x,y,size,size);
         }
 
@@ -201,11 +219,31 @@ namespace HexAssistant {
             var groups=new List<string>();
             bool ended=false;
             float sx=panel.Width/228f, sy=panel.Height/159f;
-            compact=!box.IsEmpty && box.Size==panel.Size && Compact(panel,box,client);
+            Symbol[] row=null;
+            if (!box.IsEmpty && box.Size==panel.Size) {
+                RectangleF priorFirst=RectangleF.Empty, priorLast=RectangleF.Empty;
+                foreach (double h in CompactHeights(box,client)) {
+                    if (!compact && !ClearMargin(panel,new Rectangle(Point.Empty,panel.Size))) break;
+                    compact=true;
+                    var first=CompactCell(0,box,client,h);
+                    var last=CompactCell(3,box,client,h);
+                    if (first==priorFirst && last==priorLast) continue;
+                    priorFirst=first; priorLast=last;
+                    var sample=new Symbol[4];
+                    for (int i=0;i<4;i++) {
+                        sample[i]=Match(Read(panel,CompactCell(i,box,client,h)),symbols);
+                        if (sample[i]==null) break;
+                    }
+                    // 不拼接不同尺度下的单格，也不用文字在相互矛盾的图案之间挑选。
+                    if (sample[3]==null) continue;
+                    if (row!=null && !row.SequenceEqual(sample)) return null;
+                    row=sample;
+                }
+            }
+            if (compact && row==null) return null;
             if (!compact && !ClearCorner(panel,new Rectangle(Point.Empty,panel.Size))) return null;
             for (int i=0; i<(compact ? 4 : 5); ++i) {
-                var cell=compact ? CompactCell(i,box,client) : new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy);
-                var symbol=Match(Read(panel,cell),symbols);
+                var symbol=compact ? row[i] : Match(Read(panel,new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy)),symbols);
                 if (symbol==null) return null;
                 if (symbol.Key=="") { ended=true; continue; }
                 if (ended) return null;

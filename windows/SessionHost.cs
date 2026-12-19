@@ -171,7 +171,10 @@ namespace HexAssistant {
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             bool missing = (regions != null && PanelPresence.Missing(canvas,regions)) ||
                 (buttons != null && PanelPresence.Missing(canvas,buttons,true)) ||
-                (!iconPanel.IsEmpty && !(compact ? OwnedGrid.ClearMargin(canvas,iconPanel) : grid.ClearCorner(canvas,iconPanel)));
+                // 外框向外扩展时，原框内的像素可能完全不变。双列还要核对已定位的三条可见边。
+                (!iconPanel.IsEmpty && (compact
+                    ? PanelPresence.Missing(canvas,new[]{iconPanel}) || !OwnedGrid.ClearMargin(canvas,iconPanel)
+                    : !grid.ClearCorner(canvas,iconPanel)));
             var next = missing || cards == null ? null : cards.Resample(canvas);
             var history = missing || records == null ? null : records.Resample(canvas);
             var status = missing || markers == null ? null : markers.Resample(canvas);
