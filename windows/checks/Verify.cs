@@ -137,6 +137,7 @@ namespace HexAssistant {
                 TextureChecks.Run();
                 InkChecks.Run();
                 InkChecks.Rounding();
+                SmallTitleChecks.Run();
                 FontSceneChecks.Run();
                 ExtraLabelChecks.Run();
                 return 0;

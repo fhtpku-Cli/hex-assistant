@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.Linq;
 using System.Runtime.InteropServices;
 
@@ -281,13 +282,14 @@ namespace HexAssistant {
             return new string(bits);
         }
 
-        static Dictionary<string,string> ContrastWords(int px, bool half, IEnumerable<string> words) {
-            var map=new Dictionary<string,string>();
+        static Dictionary<string,string> ContrastWords(int px, bool half, IEnumerable<string> words,
+            TextRenderingHint hint=TextRenderingHint.AntiAliasGridFit, Dictionary<string,string> map=null) {
+            if (map==null) map=new Dictionary<string,string>();
             foreach (var group in words.GroupBy(s=>s.Length<=5))
             using (var sheet=new Bitmap((group.Max(s=>s.Length)+2)*px,(px*3+1)/2))
             using (var format=new StringFormat { Alignment=StringAlignment.Center })
             using (var g=Graphics.FromImage(sheet)) {
-                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.TextRenderingHint=hint;
                 if (half) g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
                 // 参考字形用同一画布和缓冲区，避免高分辨率下反复分配大块内存。
                 var pixels=new int[sheet.Width*sheet.Height];
@@ -315,6 +317,21 @@ namespace HexAssistant {
 
         // 720p 窄卡下，按 16 个设计单位缩放后可能只有 9px。
         const int MinContrastFont = 9, MinLabelFont = 7;
+
+        // 小字的整词轮廓还会受抗锯齿影响。常用方式没有命中时才生成额外参考。
+        // 合并时把不同名字产生的同形键记为空，不能按字体或词表顺序二选一。
+        const int SmallTitleMax = 14;
+        static Dictionary<string,string> SmallWords(int size) {
+            var map=new Dictionary<string,string>();
+            foreach (var mode in new[]{TextRenderingHint.SingleBitPerPixelGridFit,TextRenderingHint.AntiAlias})
+            foreach (bool half in new[]{false,true})
+                ContrastWords(size,half,GameData.Augments.Keys,mode,map);
+            return map;
+        }
+
+        static readonly Lazy<Dictionary<string,string>>[] SmallFonts=Enumerable.Range(MinContrastFont,SmallTitleMax-MinContrastFont+1)
+            .Select(px=>new Lazy<Dictionary<string,string>>(()=>SmallWords(px))).ToArray();
+
         // 卡框和字号各自取整。例如 900 高时卡框为 440，22 号字可能落在 16 或 17 像素。
         // 只试三个设计字号对应的上下整数。按字宽安排顺序，不缩放笔画或拼接近似名称。
         static string MatchTitle(string key, Rectangle box, int cardHeight) {
@@ -330,10 +347,11 @@ namespace HexAssistant {
             foreach (int size in sizes.Distinct().Where(s=>s>=MinContrastFont && s<=MaxTitleFont && box.Height<=s+2)
                 .OrderBy(s=>Math.Abs(box.Width+Math.Round(s*.10)-Math.Round((double)box.Width/s)*s)+2*Math.Max(0,box.Height-s))
                 .ThenBy(s=>Math.Abs(22*cardHeight-586*s))) {
+                string word;
                 foreach (var fonts in ContrastFonts.Reverse()) {
-                    string word;
                     if (fonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return word;
                 }
+                if (size<=SmallTitleMax && SmallFonts[size-MinContrastFont].Value.TryGetValue(key,out word)) return word;
             }
             return null;
         }
