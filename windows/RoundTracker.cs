@@ -178,8 +178,9 @@ namespace HexAssistant {
             }
         }
 
-        internal Snapshot FollowPick(Frame owned, Player player, int count, long timestampMs) {
-            return Sample(new Frame(), owned, player, count, timestampMs, true, true, false, true);
+        // 只有 PickEvidence 已核对原排、卡框、槽位和新增图标后才从这里进入。
+        internal Snapshot FollowPick(Frame owned, Player player, int count, long timestampMs, string[] selectedRow) {
+            return Sample(new Frame(), owned, player, count, timestampMs, true, true, false, selectedRow);
         }
 
         bool ValidResult(string[] names, bool direct) {
@@ -219,7 +220,7 @@ namespace HexAssistant {
         }
 
         private Snapshot Sample(Frame frame, Frame owned, Player player, int visibleOwnedCount, long timestampMs,
-                                bool dual, bool follow = false, bool independentIcons = false, bool direct = false) {
+                                bool dual, bool follow = false, bool independentIcons = false, string[] selectedRow = null) {
             // 不跨模式拼两帧，也不把单区模拟赛程当作独立数量证据。
             if (following != follow) Interrupt();
             if (frame == null || player == null || String.IsNullOrWhiteSpace(player.Session)
@@ -252,8 +253,8 @@ namespace HexAssistant {
             bool conflict = expected < -1 || visibleOwnedCount < -1 || (expected >= 0 && count != expected);
             bool known = count >= minimumCount && !conflict && (!dual || visibleOwnedCount >= 0);
             bool complete = known && f.Phase != Phase.Chosen && Complete(f, count);
-            if (openingRow != null && (conflict || (count == 0 && f.Phase == Phase.Cards &&
-                !openingRow.SequenceEqual(f.Names)))) openingRow = null;
+            // 没有选中动画时，仅保留紧跟稳定空栏候选的连续两次独立读数。
+            if (!recent || !known || count != 1 || owned == null) openingRow = null;
             // 盒子可能整套替换，数量不变也不能沿用旧名单。出现过候选本身不证明选中。
             if (follow && previous != null && previous.Phase == Phase.Cards &&
                 previous.Current.Names.Contains("潘朵拉的盒子") &&
@@ -284,17 +285,24 @@ namespace HexAssistant {
                 var record = known && owned != null && owned.Phase == Phase.Chosen && owned.Names != null
                     ? Copy(owned, player).Current : null;
                 bool valid = record != null && Complete(record, count)
-                    && ValidResult(record.Names,direct)
+                    && ValidResult(record.Names,selectedRow != null)
                     && !(checkOverlap && f.Names.Intersect(record.Names).Any());
+                // 冲突后即使能重新认出独享图案，也不能沿用冲突前的首排推断轮次。
                 matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
+                if (!valid || (!matched && previousOwned != null && previousOwned.Length != 0)) openingRow = null;
                 previousOwned = valid ? record.Names : null;
                 bool unchanged = follow && valid && count == confirmed.Length && confirmed.SequenceEqual(record.Names);
                 paused = !matched && (paused || !unchanged);
                 if (matched) {
                     // 盒子可能一换一。只有在空栏看过完整首排，又确实读到其中一项时才计入第二项收益。
                     if (waiting != RandomGrant.None || count != 1) firstPickObserved = false;
-                    else if (confirmed.Length == 0)
-                        firstPickObserved = openingRow != null && openingRow.Contains(record.Names[0]);
+                    else if (confirmed.Length == 0) {
+                        // 标记先到或宿主忙时会清空连续读数。只有同槽新图标再次读准，
+                        // 才能使用本帧已核对的原排。无标记的独立名单仍需先前看清的首排。
+                        var first = selectedRow ?? openingRow;
+                        firstPickObserved = first != null && first.Contains(record.Names[0]) &&
+                            first.All(n => GrantFor(n) == RandomGrant.None);
+                    }
                     if (count > 0) openingRow = null;
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
                     if (waiting != RandomGrant.None || (chaosBase >= 0 && count > chaosBase)) ClearChaos();
@@ -340,8 +348,7 @@ namespace HexAssistant {
                     for (int i = 0; i < tones.Length; i++)
                         if (tones[i] == prior.ButtonTones[i]) f.ButtonTones[i] = tones[i];
                 }
-                if (count == 0) openingRow = f.Names.All(n => GrantFor(n) == RandomGrant.None)
-                    ? (string[])f.Names.Clone() : null;
+                if (count == 0 && recent) openingRow = (string[])f.Names.Clone();
                 result.FirstPickObserved = firstPickObserved;
                 f.Seen = seen.ToArray();
                 result.Ready = true;

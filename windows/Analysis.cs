@@ -69,7 +69,7 @@ namespace HexAssistant {
                 return new Advice();
             }
             Snapshot state;
-            if (input.Pick >= 0) state = tracker.FollowPick(history,input.Player,input.Count,sampledMs);
+            if (input.Pick >= 0) state = tracker.FollowPick(history,input.Player,input.Count,sampledMs,f.Names);
             else if (!whole) state = tracker.Observe(f,history,input.Player,input.Count,sampledMs);
             else if (input.IconKeys != null && input.History != null)
                 state = tracker.FollowIcons(f,history,input.Player,input.Count,sampledMs);

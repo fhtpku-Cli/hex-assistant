@@ -41,7 +41,8 @@ namespace HexAssistant {
                     string label = (busy ? "忙时" : "空闲") + (frames == 0 ? "仅标记" : "完整选中帧数=" + frames);
                     long now = 0;
                     string[] chosen = null;
-                    using (var host = new SessionHost(owner,null,() => now,s => { chosen = s.Chosen; return null; },grid)) {
+                    bool first = false;
+                    using (var host = new SessionHost(owner,null,() => now,s => { chosen = s.Chosen; first |= s.FirstPickObserved; return null; },grid)) {
                         Func<Bitmap,bool> submit = scene => {
                             now += 100;
                             return host.SubmitTimed(json,scene,1f,now,now);
@@ -65,7 +66,7 @@ namespace HexAssistant {
                         hidden("选中当下未撤回");
                         SessionChecks.Drain(host);
                         hidden("回调后恢复旧建议");
-                        if (frames == 0) continue;
+                        if (frames == 0) { Check(!first,label + "首选证据错误"); continue; }
                         // 忙时被拒的一帧不计入确认。单帧组与双帧组只差一次成功提交。
                         if (busy) step(picked,0);
                         if (frames == 2) step(picked,0);
@@ -75,6 +76,7 @@ namespace HexAssistant {
                         if (frames == 1) Check(chosen == null,label + "单帧选中进入下一轮推荐");
                         else Check(host.Current.Tips.Select(t => t.Title).SequenceEqual(next) && chosen != null &&
                             chosen.SequenceEqual(new[]{row[2]}),label + "下一轮未确认第三槽防护面纱");
+                        Check(first == (frames == 2),label + "首选证据错误");
                     }
                 }
                 // 标记领先于图标。即使第一帧被宿主丢弃，也只能等原槽位的新图标独立确认。
@@ -84,7 +86,8 @@ namespace HexAssistant {
                     long time=0;
                     string label=(busy ? "忙时" : "空闲") + "标记领先 " + test;
                     string[] chosen=null;
-                    using (var host=new SessionHost(owner,null,()=>time,s=>{chosen=s.Chosen;return null;},grid)) {
+                    bool firstSeen=false;
+                    using (var host=new SessionHost(owner,null,()=>time,s=>{chosen=s.Chosen;firstSeen|=s.FirstPickObserved;return null;},grid)) {
                         Func<Bitmap,bool> submit=scene=>{
                             time+=80;
                             return host.SubmitTimed(json,scene,1f,time,time);
@@ -112,11 +115,58 @@ namespace HexAssistant {
                         show(later,0); show(later,valid ? 3 : 0);
                         Check(valid ? chosen!=null && chosen.SequenceEqual(new[]{row[2]}) : chosen==null,
                             label+" 已选名称不符");
+                        Check(firstSeen==valid,label+" 首选证据错误");
+                    }
+                }
+                // 无新响应的标记图只能撤回和限制槽位，不能代替两次带响应的完整图。
+                foreach (string mode in new[]{"同槽确认","标记前断流","首次新增后断流","切局"}) {
+                    long now=0;
+                    bool first=false;
+                    string[] chosen=null;
+                    using (var host=new SessionHost(owner,null,()=>now,s=>{chosen=s.Chosen;first|=s.FirstPickObserved;return null;},grid))
+                    using (var input=new SessionInput(host)) {
+                        string response=json;
+                        Action<Bitmap,int> pair=(scene,count)=>{
+                            input.Response(response,now+=100);
+                            Check(input.Frame(scene,1f,now),mode+" 未接收 "+now);
+                            SessionChecks.Drain(host);
+                            Check(count==0 ? !host.Visible && host.Current==null :
+                                host.Visible && host.Current.Tips.Length==count,mode+" 提示错误 "+now);
+                        };
+                        Action<Bitmap> withdraw=scene=>{
+                            Check(!input.Frame(scene,1f,now+=100),mode+" 不应接收未配对帧");
+                            Check(!host.Visible && host.Current==null && !host.Busy,mode+" 未立即撤回");
+                        };
+                        pair(cards,0); pair(cards,3);
+                        if (mode!="标记前断流") withdraw(mark);
+                        if (mode.EndsWith("断流")) {
+                            if (mode=="首次新增后断流") pair(picked,0);
+                            withdraw(null);
+                            pair(picked,0); pair(picked,0);
+                            pair(later,0); pair(later,0);
+                            Check(!first,mode+" 共用图案误记为首选");
+                            continue;
+                        }
+                        pair(picked,0); pair(picked,0);
+                        pair(shop,0); pair(shop,1);
+                        chosen=null; first=false;
+                        pair(later,0); pair(later,3);
+                        Check(first && chosen!=null && chosen.SequenceEqual(new[]{row[2]}),mode+" 未确认第三槽防护面纱");
+                        if (mode!="切局") continue;
+                        first=false;
+                        now+=3000;
+                        for (int i=0;i<2;i++) {
+                            input.Response(SessionChecks.TimedSample(.02,1),now+=100);
+                            Check(!input.Frame(null,0,now) && !host.Visible && !host.Busy,"切局 加载期未撤回 "+i);
+                        }
+                        response=SessionChecks.TimedSample(.12,3);
+                        pair(cards,0); pair(cards,3);
+                        Check(!first,"切局 沿用上一局首选");
                     }
                 }
                 owner.Close();
             }
-            Console.WriteLine("同框选中：忙时与空闲各含仅标记、单帧和双帧共 6 组，标记领先 10 组");
+            Console.WriteLine("同框选中：忙时与空闲各含仅标记、单帧和双帧共 6 组，标记领先 10 组，无新响应标记领先 1 组，断流 2 组，切局 1 组");
         }
     }
 }
