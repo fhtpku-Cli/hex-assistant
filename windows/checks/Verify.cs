@@ -140,6 +140,7 @@ namespace HexAssistant {
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
             FirstRollChecks.Run();
+            PoolFailureChecks.Run();
             SecondPickChecks.Run();
             SecondOfferChecks.Run();
             ShortMarkChecks.Run();
@@ -162,6 +163,7 @@ namespace HexAssistant {
             GridChecks.Run();
             PickChecks.Run();
             GrantChecks.Run();
+            BoxHistoryChecks.Run();
             GrantTextChecks.Run();
             SeparateChecks.Run();
             TitleBandChecks.Run();

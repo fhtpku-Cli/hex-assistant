@@ -138,8 +138,10 @@ namespace HexAssistant {
             string json = SessionChecks.TimedSample(400,9);
             int reads = 0;
             bool hasPool = true;
+            Action<Snapshot> change = null;
             Func<Snapshot,string[][]> pools = s => {
                 reads++;
+                if (change != null) change(s);
                 return hasPool ? new[] { new[]{"巨像的勇气"}, null, null } : null;
             };
             using (var left = Draw(owner.ClientSize,"金色刷新次|刷新0次|刷新0次"))
@@ -176,6 +178,23 @@ namespace HexAssistant {
                 Require(host.Visible && host.Current.Refresh == "" && host.Current.Tips.All(t=>t.Label != "可刷新"),
                     "无池复用旧目标");
                 hasPool = true;
+                // 回调改写的牌序、次数、已见和构筑会让返回结果与实际画面不再对应。
+                foreach (Action<Snapshot> edit in new Action<Snapshot>[] {
+                    s => s.Current.Names[1] = "超强大脑", s => s.Current.SlotRemaining[0] = 1,
+                    s => s.Current.Seen[0] = "巨像的勇气", s => s.Player.Items = new[]{3083},
+                    s => s.Current.Anchors[0] = Rectangle.Empty, s => s.Chosen = new[]{"吞噬灵魂"},
+                    s => { throw new TimeoutException(); }
+                }) {
+                    change = edit;
+                    Require(submit(middle),"异常帧未接收");
+                    SessionChecks.Drain(host);
+                    Require(host.Visible && host.Current.Refresh == "" && host.Current.Tips.All(t=>t.Label != "可刷新") &&
+                        String.Join("|",host.Current.Tips.Select(t=>t.Title)) == Names,"刷新查询影响了本排比较");
+                    change = null;
+                    Require(submit(middle),"恢复帧未接收");
+                    SessionChecks.Drain(host);
+                    Require(host.Visible && host.Current.Refresh == target,"恢复查询后未按原画面重算");
+                }
                 expect(empty,"刷新已用完");
                 expect(left,"");
                 expect(full,target);

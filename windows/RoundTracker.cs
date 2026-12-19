@@ -78,6 +78,26 @@ namespace HexAssistant {
             };
         }
 
+        // 查询方可能原地排序或筛选。只交出独立副本，避免反向改写已经确认的画面及构筑。
+        internal static Snapshot PoolRequest(Snapshot state) {
+            var copy = Copy(state.Current, state.Player);
+            copy.Current.Seen = (string[])state.Current.Seen.Clone();
+            copy.Chosen = (string[])state.Chosen.Clone();
+            copy.RewardedQuests = (string[])state.RewardedQuests.Clone();
+            copy.Ready = state.Ready;
+            copy.FirstPickObserved = state.FirstPickObserved;
+            return copy;
+        }
+
+        internal static bool SameRequest(Snapshot a, Snapshot b) {
+            return a.Phase == b.Phase && a.Ready == b.Ready && a.FirstPickObserved == b.FirstPickObserved
+                && b.Current != null && b.Current.Names != null && b.Current.Anchors != null && SameRow(a,b)
+                && a.Player.Gold == b.Player.Gold && EqualSlots(a.Chosen,b.Chosen)
+                && EqualSlots(a.RewardedQuests,b.RewardedQuests) && EqualSlots(a.Current.Seen,b.Current.Seen)
+                && EqualSlots(a.Current.CanReroll,b.Current.CanReroll)
+                && EqualSlots(a.Current.ButtonTones,b.Current.ButtonTones) && EqualSlots(a.Current.SlotRemaining,b.Current.SlotRemaining);
+        }
+
         static bool EqualSlots<T>(T[] x, T[] y) {
             return x == null ? y == null : y != null && x.SequenceEqual(y);
         }
@@ -304,6 +324,11 @@ namespace HexAssistant {
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
                     if (waiting != RandomGrant.None || (chaosBase >= 0 && count > chaosBase)) ClearChaos();
                     else if (count < chaosBase) chaosBase = count;
+                    // 重连或随机奖励可能只在已选区出现过。整套替换确认后，它们不再参与构筑，
+                    // 仍和本局见过的候选一样，不作为未来的追刷目标。
+                    if (waiting == RandomGrant.Box) {
+                        foreach (string old in confirmed) if (!seen.Contains(old)) seen.Add(old);
+                    }
                     waiting = RandomGrant.None;
                     confirmed = record.Names;
                     minimumCount = count;

@@ -150,7 +150,7 @@ namespace HexAssistant {
                         if (advice.Tips.Length!=k*expected || layout.Strips.Length!=k*expected ||
                             (expected==0 && actual!=null)) throw new Exception(tag+" t="+time+" 实际建议="+advice.Tips.Length);
                         if (k==1 && expected==3 && cards==next && (actual==null || !actual.Chosen.SequenceEqual(held) ||
-                            !row.All(actual.Current.Seen.Contains))) throw new Exception(tag+" 未正确保留名单或已见候选");
+                            !row.Concat(old).All(actual.Current.Seen.Contains))) throw new Exception(tag+" 未正确保留名单或已见候选");
                     }
                 }
             };

@@ -35,6 +35,20 @@ namespace HexAssistant {
                 out placement, verifiedPool, slotPools);
         }
 
+        // 可刷范围是可选证据。来源暂不可用时保留本排比较，不重用上一份结果。
+        static T Query<T>(Snapshot state, Func<Snapshot,T> lookup) where T : class {
+            if (lookup == null) return null;
+            var request = RoundTracker.PoolRequest(state);
+            T result;
+            try { result = lookup(request); }
+            catch (TimeoutException) { return null; }
+            catch (OperationCanceledException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            catch (System.IO.IOException) { return null; }
+            catch (FormatException) { return null; }
+            return result != null && RoundTracker.SameRequest(state,request) ? result : null;
+        }
+
         internal Advice Commit(Observation input, long sampledMs, float scale, out Placement placement,
             string[] verifiedPool = null, Func<Snapshot,string[][]> slotPools = null,
             Func<Snapshot,string[]> sharedPool = null) {
@@ -80,8 +94,8 @@ namespace HexAssistant {
             Advice advice;
             if (state.Phase == Phase.Shop) advice = ItemPlan.Shop(state);
             else if (f.SlotRemaining != null || f.Golden != null)
-                advice = OfferPlan.BySlot(state, slotPools == null ? null : slotPools(state));
-            else advice = OfferPlan.Cards(state, sharedPool == null ? verifiedPool : sharedPool(state));
+                advice = OfferPlan.BySlot(state, Query(state,slotPools));
+            else advice = OfferPlan.Cards(state, sharedPool == null ? verifiedPool : Query(state,sharedPool));
             if (advice.Tips.Length == 0 || advice.Tips.Length != f.Anchors.Length) return new Advice();
             var toggle = input.Buttons==null ? Rectangle.Empty : PanelLocator.ToggleBounds(client);
             if (!toggle.IsEmpty) toggle.Inflate(2,2);
