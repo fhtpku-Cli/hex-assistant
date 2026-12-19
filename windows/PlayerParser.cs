@@ -5,7 +5,7 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 
 namespace HexAssistant {
     public static class PlayerParser {
-        private const int Limit = 1024 * 1024;
+        internal const int Limit = 1024 * 1024;
 
         private static object Get(object source, string key) {
             var map = source as Map;

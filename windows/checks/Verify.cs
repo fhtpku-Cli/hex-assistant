@@ -87,6 +87,8 @@ namespace HexAssistant {
             if(args.Length==1 && args[0]=="--flipped-opening") return OpeningStream.Run(pending:true,compact:true,split:true,dock:OpeningStream.Dock.Flipped);
             if(args.Length==1 && args[0]=="--hud-opening") return OpeningStream.Run(pending:true,compact:true,split:true,dock:OpeningStream.Dock.Scaled);
             if(args.Length==1 && args[0]=="--input-stream") return SessionChecks.ReplayTimeline(true);
+            if(args.Length==1 && args[0]=="--body-stream") return SessionChecks.ReplayTimeline(true,true);
+            if(args.Length==1 && args[0]=="--body-flow") { BodyChecks.Run(); BodyFlowChecks.Run(); return 0; }
             if(args.Length==1 && args[0]=="--timeline-stream") return SessionChecks.ReplayTimeline();
             if(args.Length==1 && args[0]=="--shop-stream") return SessionChecks.ReplayShop();
             if(args.Length==1 && args[0]=="--stream") {
@@ -139,6 +141,7 @@ namespace HexAssistant {
                 ScaleChecks.Run();
                 return 0;
             }
+            BodyChecks.Run();
             Console.WriteLine("player={0}",PlayerChecks.Run());
             RoundTrackerChecks.Run();
             AlternatingChecks.Run();

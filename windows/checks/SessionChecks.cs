@@ -151,7 +151,7 @@ namespace HexAssistant {
 
         // 每行是采样毫秒、制表符和一份响应。原时间间隔只用于过期判断，不模拟真实耗时。
         // 始终使用同一张自绘商店，逐帧重走识别和异步绘制，不还原实际开店或选卡时刻。
-        internal static int ReplayTimeline(bool split=false) {
+        internal static int ReplayTimeline(bool split=false,bool raw=false) {
             Console.InputEncoding = new System.Text.UTF8Encoding(false);
             long now = 0;
             int total = 0, changed = 0, gaps = 0, shown = 0, noTarget = 0, extra = 0;
@@ -185,6 +185,14 @@ namespace HexAssistant {
                         if (gap) gaps++;
                         now = stamp;
                         string json = line.Substring(sep+1);
+                        if (raw) {
+                            // 仅为标准输入保留原始换行与编码，交替模拟已知长度和未知长度。
+                            byte[] bytes=Convert.FromBase64String(json);
+                            json=ResponseBody.Read(new System.IO.MemoryStream(bytes,false),200,
+                                total%2==0 ? bytes.Length : -1,System.Threading.CancellationToken.None);
+                            Check(json!=null && System.Text.Encoding.UTF8.GetBytes(json).SequenceEqual(bytes),
+                                "读取前后字节不一致，序号 "+total);
+                        }
                         var p = PlayerParser.Parse(json,"timeline",true);
                         Check(p != null, "历史响应解析失败");
                         bool reset = previous == null || gap || p.Champion != previous.Champion || p.Level != previous.Level ||
