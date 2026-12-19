@@ -157,12 +157,17 @@ namespace HexAssistant {
             return true;
         }
 
-        // 仅比较会改变建议的本人信息。金币自然增长时只关心是否刚好可以买泪。
+        // 仅在价格两侧且两份英雄、背包等信息已对齐时调用。名单未确认时保守重读。
+        internal bool GoldChangesShop(Player a, Player b) {
+            if (paused || waiting != RandomGrant.None) return true;
+            return ItemPlan.WouldStartTear(a.Gold > b.Gold ? a : b, confirmed.Except(rewarded));
+        }
+
+        // 金币不参与选牌，商店按同一局的已选项和背包另行检查。
         internal static bool SameBuild(Player a, Player b, bool shop = false) {
             if (a == null || b == null || a.Session != b.Session || a.Champion != b.Champion ||
                 a.HighHealth != b.HighHealth || a.HighPower != b.HighPower || a.Resource != b.Resource ||
-                a.Level != b.Level || a.ExpectedPicks != b.ExpectedPicks || !EqualSlots(a.Items,b.Items) ||
-                ItemPlan.EarlyTear(a) != ItemPlan.EarlyTear(b)) return false;
+                a.Level != b.Level || a.ExpectedPicks != b.ExpectedPicks || !EqualSlots(a.Items,b.Items)) return false;
             // 出装只看上述信息和已选名单。加点、召唤师技能、急速和法力上限仅参与选牌。
             return shop || (EqualSlots(a.AbilityRanks,b.AbilityRanks) && a.HighMana == b.HighMana &&
                 a.HighHaste == b.HighHaste && a.SpellsKnown == b.SpellsKnown &&
@@ -311,6 +316,8 @@ namespace HexAssistant {
                 (!complete || f.Phase != Phase.Cards || !f.Names.Contains("潘朵拉的盒子"))) Interrupt();
             var prior = complete && previous != null && previousCount == count ? previous.Current : null;
             bool aligned = prior != null && SameRow(previous, result, f.Phase == Phase.Shop);
+            if (aligned && f.Phase == Phase.Shop && ItemPlan.EarlyTear(previous.Player) != ItemPlan.EarlyTear(player) &&
+                GoldChangesShop(previous.Player,player)) aligned = false;
             bool stable = aligned && EqualSlots(prior.CanReroll,f.CanReroll) && EqualSlots(prior.SlotRemaining,f.SlotRemaining);
             int missing = aligned && !stable && recent && dual ? OnlyMissingDigit(prior, f) : -1;
             // 保存原始读数，输出中的未知栏不能阻止下一对完整读数重新确认。

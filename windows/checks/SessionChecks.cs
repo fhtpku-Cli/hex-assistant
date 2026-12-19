@@ -156,6 +156,7 @@ namespace HexAssistant {
             long now = 0;
             int total = 0, changed = 0, gaps = 0, shown = 0, noTarget = 0, extra = 0;
             Player previous = null;
+            string previousTarget = null;
             using (var owner = new TestOwner { FormBorderStyle = FormBorderStyle.None, Opacity = 0,
                 StartPosition = FormStartPosition.Manual, ShowInTaskbar = false, Bounds = new Rectangle(-24000,-23000,1440,810) })
             using (var shop = RegionReaderChecks.Draw(720,300,32,true,"装备商店","","出售|购买"))
@@ -195,10 +196,15 @@ namespace HexAssistant {
                         }
                         var p = PlayerParser.Parse(json,"timeline",true);
                         Check(p != null, "历史响应解析失败");
-                        // 固定商店画面，先按出装输入判断撤回，再独立调用 ItemPlan 核对每一帧的实际目标与理由。
+                        // 直接按固定商店和已选计算每次应显示的目标，不借用宿主的金币判断。
+                        p.ExpectedPicks = 1;
+                        var direct = ItemPlan.Shop(new Snapshot { Ready = true, Player = p, Phase = Phase.Shop,
+                            Chosen = new[] { "吞噬灵魂" }, Current = new Frame { Phase = Phase.Shop, Anchors = new[] { new Rectangle(Point.Empty,shop.Size) } } });
+                        string target=direct.Tips.Length==0 ? null : direct.Tips.Single().Title;
                         bool reset = previous == null || gap || p.Champion != previous.Champion || p.Level != previous.Level ||
                             p.Resource != previous.Resource || p.HighHealth != previous.HighHealth || p.HighPower != previous.HighPower ||
-                            ItemPlan.EarlyTear(p) != ItemPlan.EarlyTear(previous) || !p.Items.SequenceEqual(previous.Items);
+                            target != previousTarget || !p.Items.SequenceEqual(previous.Items);
+                        previousTarget = target;
                         previous = p; total++;
                         host.Poll();
                         Check(!gap || !host.Visible, "断流未隐藏");
@@ -209,9 +215,6 @@ namespace HexAssistant {
                         } else Check(host.SubmitTimed(json,scene,1f,now,now), "未接受历史帧");
                         Check(!reset || !host.Visible, "整帧识别结束前仍保留已失效出装，序号 " + total);
                         Drain(host);
-                        p.ExpectedPicks = 1;
-                        var direct = ItemPlan.Shop(new Snapshot { Ready = true, Player = p, Phase = Phase.Shop,
-                            Chosen = new[] { "吞噬灵魂" }, Current = new Frame { Phase = Phase.Shop, Anchors = new[] { new Rectangle(Point.Empty,shop.Size) } } });
                         bool expect = !reset && direct.Tips.Length == 1;
                         Check(host.Visible == expect && (host.Current != null) == expect && !owner.ContainsFocus,
                             "历史帧状态与预期不符，序号 " + total);

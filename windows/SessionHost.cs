@@ -23,7 +23,8 @@ namespace HexAssistant {
         CardChanges cards, records, markers, columns;
         readonly OwnedGrid grid;
         Rectangle iconPanel;
-        bool compact, shopLocated, pendingShopOnly;
+        bool compact;
+        Phase locatedPhase, requiredPhase;
         Frame row;
         string session;
         float scale;
@@ -76,7 +77,7 @@ namespace HexAssistant {
         }
 
         internal void Interrupt() {
-            shopLocated = pendingShopOnly = false;
+            locatedPhase = requiredPhase = Phase.Quiet;
             shown = false;
             regions = buttons = null;
             cards = records = markers = columns = null;
@@ -156,12 +157,18 @@ namespace HexAssistant {
             return Process(parsed,canvas,dpi,responseMs,imageMs);
         }
 
-        // 新响应到来时可能仍在识别上一张图。仅允许已经定位到商店、且结果仍是商店的帧忽略选牌属性。
+        // 只按已定位的面板忽略无关变化。在途图返回时必须仍是这一种面板。
         bool SameSubmittedBuild(Player player) {
-            if (RoundTracker.SameBuild(player,submittedPlayer)) return true;
-            if (!shopLocated || regions == null || discarded || committing ||
-                !RoundTracker.SameBuild(player,submittedPlayer,true)) return false;
-            if (pending != null) pendingShopOnly = true;
+            if (submittedPlayer == null) return false;
+            bool same = RoundTracker.SameBuild(player,submittedPlayer);
+            bool crosses = ItemPlan.EarlyTear(player) != ItemPlan.EarlyTear(submittedPlayer);
+            if (same && !crosses) return true;
+            if (regions == null || discarded || committing) return false;
+            if (locatedPhase == Phase.Shop) {
+                if (!same && !RoundTracker.SameBuild(player,submittedPlayer,true)) return false;
+                if (crosses && analyzer.GoldChangesShop(player,submittedPlayer)) return false;
+            } else if (locatedPhase != Phase.Cards || !same) return false;
+            if (pending != null) requiredPhase = locatedPhase;
             return true;
         }
 
@@ -269,7 +276,8 @@ namespace HexAssistant {
             if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
             ObserveChanges(parsed,canvas,imageMs,false);
             if (Busy) return false;
-            unlocatedGap = pendingShopOnly = false;
+            unlocatedGap = false;
+            requiredPhase = Phase.Quiet;
             submittedPlayer = parsed;
             submitted = imageMs;
             sampled = Math.Min(responseMs, imageMs);
@@ -334,8 +342,8 @@ namespace HexAssistant {
                 committing = true;
                 var input = done.GetAwaiter().GetResult();
                 if (input == null || input.Client != overlay.ClientSize ||
-                    (pendingShopOnly && input.Panel.Phase != Phase.Shop)) { Interrupt(); return; }
-                shopLocated = input.Panel.Phase == Phase.Shop;
+                    (requiredPhase != Phase.Quiet && input.Panel.Phase != requiredPhase)) { Interrupt(); return; }
+                locatedPhase = input.Panel.Phase;
                 Placement placement;
                 bool locateOnly = unlocatedGap && (input.Regions != null || records == null);
                 regions = input.Regions;

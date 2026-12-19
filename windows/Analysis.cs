@@ -16,6 +16,7 @@ namespace HexAssistant {
         public void Reset() { tracker.Reset(); picks.Clear(); lastSize = Size.Empty; }
 
         internal bool AwaitingPick { get { return picks.AwaitingPick; } }
+        internal bool GoldChangesShop(Player a, Player b) { return tracker.GoldChangesShop(a,b); }
         internal void Interrupt() { tracker.Interrupt(); picks.Clear(); }
         internal void InterruptColumns(bool[] unchanged) { tracker.InterruptColumns(unchanged); picks.Clear(); }
 

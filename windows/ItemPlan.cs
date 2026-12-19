@@ -44,6 +44,14 @@ namespace HexAssistant {
             return new Plan(p, hero, s.Chosen.Except(s.RewardedQuests)).Choose();
         }
 
+        // 调用时已确认两份背包相同，且仅其中一份达到购买门槛。
+        internal static bool WouldStartTear(Player richer, IEnumerable<string> active) {
+            HeroInfo hero;
+            if (richer.Items.Any(id => !GameData.Items.ContainsKey(id)) ||
+                !GameData.Heroes.TryGetValue(richer.Champion, out hero) || hero.Roles == null || hero.Roles.Length == 0) return true;
+            return new Plan(richer, hero, active).CanStartTear();
+        }
+
         // 仅对已有物品做系列判重。候选和配方均按地图 12 的具体编号核对。
         static int BaseId(int id) { return id >= 320000 && id < 330000 ? id - 320000 : id; }
         // 进化形态和另外的泪系成装不重复规划。
@@ -58,6 +66,7 @@ namespace HexAssistant {
             int best;
             Tip tip;
             readonly bool toAttack, toPower, speedConverted, attackConverted;
+            readonly bool magic, kaisaMage, attackTear, spellTear;
 
             public Plan(Player player, HeroInfo h, IEnumerable<string> picks) {
                 p = player;
@@ -69,6 +78,13 @@ namespace HexAssistant {
                 attackConverted = toPower || Pick("嗡嗡怪兽");
                 owned = new HashSet<int>(p.Items.Select(BaseId));
                 ownedNames = new HashSet<string>(p.Items.Select(id => GameData.Items[id].Name));
+                // 提前买泪与持有泪后必须核对同一条进化路线。
+                magic = !toAttack && (Pick("没法力，没问题") || toPower ||
+                    Has(3802, 6655, 3003, 3040, 4645, 3089, 3135) || p.HighPower);
+                kaisaMage = Is("Kaisa") && (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师"));
+                attackTear = EarlyAD(hero.Alias) || Is("Kaisa", "Varus", "Corki", "MissFortune", "Ashe");
+                spellTear = kaisaMage || (magic && Is("Varus", "KogMaw", "Ezreal")) || (toPower && attackTear);
+                EquipmentQuests(hero.Roles[0]);
             }
 
             // 同名变体（220000段、77xxxx 等）编号不等于基础编号，按名字补齐判重。
@@ -175,16 +191,29 @@ namespace HexAssistant {
                 if (Pick("升级：死亡之舞")) Offer(6333, 142, "激活死亡之舞升级，延后承伤");
             }
 
+            // 先按实际任务、互斥和法力路线判断。金币跨过价格时与正常出装使用同一套规则。
+            public bool CanStartTear() {
+                if (tip != null || !EarlyTear(p) || Has(3070) || Has(TearLine) ||
+                    p.Items.Any(id => GameData.Items[id].CountsAsFinished) ||
+                    Pick("物理转魔法", "魔法转物理", "没法力，没问题")) return false;
+                ItemInfo target;
+                int line = attackTear && !spellTear ? 3004 : 3003;
+                return GameData.Items.TryGetValue(line, out target) && target.KiwiRecipe && target.Finished &&
+                    target.From != null && target.From.Contains(3070) && !Blocked(target, p.Items);
+            }
+
             public Advice Choose() {
                 string role = hero.Roles[0];
-                bool tearAD = EarlyAD(hero.Alias);
                 bool tearAP = EarlyAP(hero.Alias);
                 bool convertsMana = Pick("没法力，没问题");
                 bool canMana = hero.CanUseMana(p);
-                // 两个方向同时存在时没有先后依据。保留明确的任务，不猜泪的进化路线。
-                EquipmentQuests(role);
-                bool pursuingQuest = tip != null;
+                if (CanStartTear()) {
+                    var tear = new Tip { Label = "提前买", Title = GameData.Items[3070].Name,
+                        Reason = "趁早用技能叠法力，提前进化", Highlight = true };
+                    return new Advice { Tips = new[] { tear } };
+                }
                 EquipmentUpgrades();
+                // 两个方向同时存在时没有先后依据。保留明确的任务，不猜泪的进化路线。
                 if (toAttack && toPower) {
                     // 耀光有多个可用成装。双向转换只按已有明确的职业路线选，不猜哪种加成更高。
                     if (Pick("升级：耀光")) {
@@ -194,15 +223,10 @@ namespace HexAssistant {
                     }
                     return tip == null ? new Advice() : new Advice { Tips = new[] { tip } };
                 }
-                bool magic = !toAttack && (convertsMana || toPower ||
-                             Has(3802, 6655, 3003, 3040, 4645, 3089, 3135) || p.HighPower);
-                bool kaisaMage = Is("Kaisa") && (magic || Pick("老练狙神", "狙神飞星", "纯粹主义者 - 术师"));
                 bool onHit = Pick("伤不过三", "双刀流", "虚幻武器", "火上浇油", "灵巧", "踢踏舞", "战争交响乐") ||
                              Has(3124, 3153, 3115, 6672);
                 // 同名泪只能提示路线，材料进度仍按精确编号核算。
                 if (Has(3070) && canMana && !convertsMana) {
-                    bool attackTear = tearAD || Is("Kaisa", "Varus", "Corki", "MissFortune", "Ashe");
-                    bool spellTear = kaisaMage || (magic && Is("Varus", "KogMaw", "Ezreal")) || (toPower && attackTear);
                     if (!toAttack && spellTear) Offer(3003, 115, "额外法力提升法强，叠满进化");
                     else if (attackTear || (toAttack && role == "marksman")) Offer(3004, 115, attackConverted ? "提高法力，叠满进化" : "提高法力与攻击力，叠满进化");
                     if (!toAttack && !spellTear && (tearAP || role == "mage")) Offer(3003, 115, "额外法力提升法强，叠满进化");
@@ -240,17 +264,6 @@ namespace HexAssistant {
 
                 if (toAttack && tip == null) RodFallback();
 
-                // 首轮叠泪只限明确依赖法力且成装路线可行的英雄。
-                if (!pursuingQuest && EarlyTear(p) &&
-                    !Has(3070) && !Has(TearLine) && !p.Items.Any(id => GameData.Items[id].CountsAsFinished) &&
-                    !Pick("物理转魔法", "魔法转物理", "没法力，没问题")) {
-                    ItemInfo tear, target;
-                    int line = tearAD ? 3004 : 3003;
-                    if (GameData.Items.TryGetValue(line, out target) && target.KiwiRecipe && target.Finished &&
-                        target.From != null && target.From.Contains(3070) && !Blocked(target, p.Items) &&
-                        GameData.Items.TryGetValue(3070, out tear) && tear.KiwiRecipe)
-                        tip = new Tip { Label = "提前买", Title = tear.Name, Reason = "趁早用技能叠法力，提前进化", Highlight = true };
-                }
                 return tip == null ? new Advice() : new Advice { Tips = new[] { tip } };
             }
 

@@ -158,6 +158,18 @@ namespace HexAssistant {
             var ryze = Shop("瑞兹");
             ryze.Player.Level = 4;
             Check(Next(ryze, 3155) != "女神之泪", "不能为已冲突的成装提前买泪");
+            foreach (bool chapter in new[]{true,false}) {
+                var bag=chapter ? new[]{3802} : new int[0];
+                foreach (string alias in new[]{"Ezreal","Jayce","Smolder"}) {
+                    var early=Shop(alias);
+                    early.Player.Level=5;
+                    early.Player.HighPower=!chapter;
+                    bool spell=alias=="Ezreal";
+                    Check(Next(early,bag)=="女神之泪",alias+" 法强或章节仍能叠泪");
+                    Check(Next(early,bag.Concat(new[]{3070}).ToArray())==(spell ? "大天使之杖" : "魔宗"),alias+" 泪系路线");
+                    Check((Next(early,bag.Concat(new[]{3155}).ToArray())=="女神之泪")==!spell,alias+" 提前检查实际成装互斥");
+                }
+            }
             foreach (string hero in new[]{"Ezreal","Jayce","Smolder","Ryze","Anivia","Cassiopeia","Kassadin"}) {
                 var early = Shop(hero);
                 early.Player.Level = 6;
