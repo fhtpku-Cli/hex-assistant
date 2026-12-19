@@ -94,6 +94,8 @@ namespace HexAssistant {
                 return PlayerChecks.CheckStream()>0 ? 0 : 1;
             }
             if(args.Length==1 && args[0]=="--input-loop") return InputLoopChecks.Run();
+            if(args.Length==1 && args[0]=="--shared-flow") return SharedFlowChecks.Run(false);
+            if(args.Length==1 && args[0]=="--shared-stream") return SharedFlowChecks.Run(true);
             if(args.Length==1 && args[0]=="--wave-timing") return SamplerFlowChecks.MeasureWave();
             if(args.Length==1 && args[0]=="--sampler") {
                 SamplerPauseChecks.Run();
@@ -194,6 +196,7 @@ namespace HexAssistant {
             AlternatingWindowChecks.Run();
             HistoryBusyChecks.Run();
             SelectionBusyChecks.Run();
+            SharedFlowChecks.Boundaries();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;
             if (dir!=null) Directory.CreateDirectory(dir);
             Console.WriteLine("layout={0} evidence={1} advice={2}",LayoutChecks.Run(),EvidenceChecks.Run(),AdviceChecks.Run());

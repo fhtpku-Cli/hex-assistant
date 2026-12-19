@@ -18,7 +18,10 @@ namespace HexAssistant {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-            try { return InputLoopChecks.Run(); }
+            try {
+                int result = InputLoopChecks.Run();
+                return result == 0 ? SharedFlowChecks.Run(false) : result;
+            }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         }
     }

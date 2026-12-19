@@ -26,6 +26,22 @@ namespace HexAssistant {
             PendingGrant = RandomGrant.None;
         }
 
+        // 面板收起或背包变化不代表已选重置。只留下已确认的名字用于下次逐格复核，
+        // 不延长时限，也不携带候选、单帧标记或追加中的名单。
+        internal bool Pause(Player player, long time, Rectangle icons, Analysis.Observation frame) {
+            if (confirmed == null || extension != null || boxVisible || expected >= 0 ||
+                PendingGrant != RandomGrant.None || session != player.Session || champion != player.Champion ||
+                icons != area || last < 0 || time < last || time - last > 750) return false;
+            if (frame != null && (frame.IconKeys == null || frame.Pick >= 0 || !Matches(confirmed,frame) ||
+                frame.Panel.Names.Contains("潘朵拉的盒子") || frame.Panel.Names.Intersect(confirmed).Any())) return false;
+            var names = confirmed;
+            long stamp = last;
+            Clear();
+            confirmed = names;
+            last = stamp;
+            return true;
+        }
+
         // 拒收的动画只限制随后允许确认的槽位，不能代替两帧正面证据。
         internal void Expect(int slot) {
             if (slot < 0 || row == null || pending >= 0 || (expected >= 0 && expected != slot)) {

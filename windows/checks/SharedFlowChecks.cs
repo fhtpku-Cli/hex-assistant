@@ -1,0 +1,193 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace HexAssistant {
+    // 首尾两张共用图案。用原排和选中位置消歧，后续没有额外文字名单。
+    internal static class SharedFlowChecks {
+        static readonly string[] first={"吵闹鬼","急救用具","防护面纱"};
+        static readonly string[] second={"吞噬灵魂","循环往复","坦克引擎"};
+        static readonly string[] third={"火上浇油","超强大脑","急速之追求"};
+        static readonly string before=SessionChecks.TimedSample(400,9);
+        static readonly string after=before.Replace("\"items\":[]","\"items\":[{\"slot\":0,\"itemID\":3084}]");
+
+        static void Check(bool ok,string label) {
+            if (!ok) throw new InvalidOperationException("共用图案跨轮："+label);
+        }
+
+        static Bitmap Scene(string[] row,int slot,bool shop,params string[] chosen) {
+            var keys=GameData.Augments.Values.Select(a=>a.SmallIcon).Distinct().ToList();
+            var image=PickChecks.Draw(row,0,slot,PickChecks.Case.First,shop);
+            using (var panel=GridChecks.Panel(60,chosen.Select(n=>keys.IndexOf(GameData.Augments[n].SmallIcon)+1).ToArray()))
+            using (var g=Graphics.FromImage(image)) g.DrawImageUnscaled(panel,20,900);
+            return image;
+        }
+
+        static TestOwner Window() {
+            var owner=new TestOwner { Opacity=0,ShowInTaskbar=false,FormBorderStyle=FormBorderStyle.None,
+                StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(-24000,-23000,1920,1080) };
+            Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds),"必须离屏");
+            owner.Show();
+            return owner;
+        }
+
+        // 固定采样时刻，分别让变化出现在成对读数之前、识别途中或买装时。
+        internal static void Boundaries() {
+            var grid=OpeningStream.References();
+            using (var owner=Window())
+            using (var opening=Scene(first,-1,false))
+            using (var picked=Scene(first,0,false,first[0]))
+            using (var quiet=Scene(null,-1,false,first[0]))
+            using (var shop=Scene(null,-1,true,first[0]))
+            using (var later=Scene(second,-1,false,first[0]))
+            using (var other=Scene(null,-1,false,second[0]))
+            using (var box=Scene(new[]{"潘朵拉的盒子","大地苏醒","巨像的勇气"},-1,false,first[0]))
+            using (var conflict=Scene(null,-1,true,first[0])) {
+                using (var g=Graphics.FromImage(conflict))
+                using (var text=RegionReaderChecks.Draw(640,134,24,false,"已选强化1",first[2]))
+                    g.DrawImageUnscaled(text,1050,920);
+                var proof=new Analysis(grid).Scan(before,"冲突",conflict);
+                Check(proof!=null && proof.History!=null && proof.History.Names.SequenceEqual(new[]{first[2]}),"同图异名反例");
+                string[] pass={"正常","买装","独立关店","独立关卡","独立动画","忙时关店","买装关店","忙时买装"};
+                string[] fail={"断流","过期","另图关店","单帧标记","在途异名","在途换图","在途盒子","遮挡后还原","同英雄新局","缩放切换","仅一帧候选"};
+                foreach (string mode in pass.Concat(fail)) {
+                    long now=0;
+                    string response=before;
+                    Snapshot seen=null;
+                    using (var host=new SessionHost(owner,null,()=>now,s=>{seen=s;return null;},grid))
+                    using (var input=new SessionInput(host)) {
+                        Action<Bitmap> start=scene=>{
+                            Check(input.Response(response,now+=100),mode+" 响应");
+                            Check(input.Frame(scene,1,now),mode+" 取图");
+                        };
+                        Action<Bitmap,bool> send=(scene,show)=>{
+                            start(scene);
+                            SessionChecks.Drain(host);
+                            Check(host.Visible==show && (host.Current!=null)==show,mode+" 时间 "+now);
+                        };
+                        Action<Bitmap> probe=scene=>Check(!input.Frame(scene,1,now+=10) && !host.Visible && host.Current==null,mode+" 独立图");
+                        send(opening,false);
+                        if (mode!="仅一帧候选") send(opening,true);
+                        if (mode=="独立动画") probe(picked);
+                        send(picked,false);
+                        if (mode!="单帧标记") send(picked,false);
+                        if (mode=="独立关卡" || mode=="单帧标记") probe(quiet);
+                        send(quiet,false); send(quiet,false);
+                        send(shop,false); send(shop,mode!="单帧标记" && mode!="仅一帧候选");
+                        if (mode=="独立关店") probe(quiet);
+                        if (mode=="忙时关店") { start(shop); probe(quiet); }
+                        if (mode=="另图关店") probe(other);
+                        if (mode=="遮挡后还原") { probe(quiet); probe(other); probe(quiet); }
+                        if (mode=="同英雄新局") {
+                            response=SessionChecks.TimedSample(.02,1);
+                            Check(!input.Response(response,now+=2001) && !host.Visible,mode+" 旧局没有撤回");
+                        }
+                        if (mode=="缩放切换") Check(!input.Frame(quiet,1.25f,now+=10) && !host.Visible,mode+" 未撤回");
+                        if (mode=="断流") probe(null);
+                        if (mode=="过期") { now+=741; probe(quiet); }
+                        if (mode.StartsWith("在途") || mode=="忙时买装") {
+                            start(mode=="在途异名" ? conflict : mode=="在途换图" ? other : mode=="在途盒子" ? box : shop);
+                            response=after;
+                            Check(input.Response(response,now+=10) && !host.Visible,mode+" 在途未撤回");
+                            Check(!input.Frame(quiet,1,now),mode+" 在途不应接收");
+                        }
+                        SessionChecks.Drain(host);
+                        if (mode.Contains("买装")) {
+                            response=after;
+                            if (mode!="买装关店") {
+                                send(shop,false); send(shop,true);
+                                Check(host.Current.Tips.Single().Title=="千变者贾修",mode+" 重复推荐心之钢");
+                            }
+                        }
+                        send(quiet,false); send(quiet,false);
+                        seen=null;
+                        send(later,false); send(later,pass.Contains(mode));
+                        if (pass.Contains(mode)) Check(seen!=null && seen.FirstPickObserved &&
+                            seen.Chosen.SequenceEqual(new[]{first[0]}),mode+" 丢失已选名称");
+                        else Check(seen==null,mode+" 冲突后复用");
+                    }
+                }
+                Console.WriteLine("共用图案：连续恢复 {0}，中断及冲突拒绝 {1}",pass.Length,fail.Length);
+            }
+        }
+
+        internal static int Run(bool stream) {
+            Console.InputEncoding=new System.Text.UTF8Encoding(false);
+            string old=stream ? Console.ReadLine() : before, bought=stream ? Console.ReadLine() : after;
+            var p=PlayerParser.Parse(old,"前",true);
+            var q=PlayerParser.Parse(bought,"后",true);
+            Check(p!=null && q!=null && p.Champion==q.Champion && !p.Items.Contains(3084) && q.Items.Contains(3084),"需要购买心之钢前后两份本人响应");
+            using (var owner=Window()) foreach (int slot in new[]{0,2}) {
+                string one=first[slot], two=second[0];
+                using (var opening=Scene(first,-1,false))
+                using (var pick=Scene(first,slot,false,one))
+                using (var quiet=Scene(null,-1,false,one))
+                using (var shop=Scene(null,-1,true,one))
+                using (var later=Scene(second,-1,false,one))
+                using (var more=Scene(second,0,false,one,two))
+                using (var closed=Scene(null,-1,false,one,two))
+                using (var store=Scene(null,-1,true,one,two))
+                using (var final=Scene(third,-1,false,one,two)) {
+                    var images=new[]{opening,pick,quiet,shop,shop,quiet,later,more,closed,store,closed,final};
+                    int requested=0, stage=0, reads=0, frames=0, shown=0, hides=0;
+                    var counts=new int[images.Length];
+                    Snapshot seen=null;
+                    using (var host=new SessionHost(owner,null,null,s=>{seen=s;return null;},OpeningStream.References()))
+                    using (var sampler=new SessionSampler(host,token=>{
+                        int i=Volatile.Read(ref requested);
+                        Volatile.Write(ref stage,i);
+                        Interlocked.Increment(ref counts[i]);
+                        Interlocked.Increment(ref reads);
+                        return i<4 ? old : bought;
+                    },()=>{frames++; return (Bitmap)images[Volatile.Read(ref stage)].Clone();},()=>1f)) {
+                        sampler.Start();
+                        for (int i=0;i<images.Length;i++) {
+                            int prior=host.CompletedFrames;
+                            long begin=host.Now;
+                            bool hidden=!host.Visible;
+                            string[] row=i==0 ? first : i==6 ? second : i==11 ? third : null;
+                            bool shopping=i==3 || i==4 || i==9;
+                            seen=null;
+                            Volatile.Write(ref requested,i);
+                            while (true) {
+                                Application.DoEvents();
+                                int count=Volatile.Read(ref counts[i]);
+                                string label="位置 "+slot+" 场景 "+i+" 读取 "+count;
+                                Check(host.Now-begin<4000,label+" 超时");
+                                Check(!owner.ContainsFocus && host.Visible==(host.Current!=null),label+" 焦点或显隐");
+                                if (!host.Visible) {
+                                    if (!hidden) hides++;
+                                    hidden=true;
+                                    // 至多一张上一幕的在途图。至少三次实际处理结束，确保当前幕已处理两张。
+                                    if (!shopping && row==null && host.CompletedFrames-prior>=3 && !host.Busy) break;
+                                } else if (hidden) {
+                                    Check(count>=2,label+" 未重新确认");
+                                    var tips=host.Current.Tips;
+                                    if (shopping) {
+                                        Check(tips.Length==1 && tips[0].Title==(i==3 ? "心之钢" : "千变者贾修"),label+" 购买前后目标");
+                                        Console.WriteLine("第{0}栏 场景{1} {2}",slot+1,i,tips[0].Title);
+                                    } else {
+                                        Check(row!=null && tips.Select(t=>t.Title).SequenceEqual(row) && seen!=null,label+" 非预期贴条");
+                                        string[] expected=i==0 ? new string[0] : i==6 ? new[]{one} : new[]{one,two};
+                                        Check(seen.Chosen.SequenceEqual(expected) && seen.Player.Items.Contains(3084)==(i!=0),label+" 名单或装备");
+                                        var offered=first.Concat(second).Concat(third).Take(3*(1+expected.Length));
+                                        Check(seen.Current.Seen.Length==3*(1+expected.Length) && !offered.Except(seen.Current.Seen).Any(),label+" 已见范围");
+                                        if (i==6) Check(seen.FirstPickObserved && tips[0].Reason.Contains("300生命"),label+" 首选证据丢失");
+                                    }
+                                    shown++;
+                                    break;
+                                }
+                                Thread.Sleep(2);
+                            }
+                        }
+                    }
+                    Check(shown==6 && hides==5 && !owner.ContainsFocus,"完整转场");
+                    Console.WriteLine("共用图案第{0}栏 12幕 读取={1} 取图={2} 显示={3} 撤回={4}",slot+1,reads,frames,shown,hides);
+                }
+            }
+            return 0;
+        }
+    }
+}

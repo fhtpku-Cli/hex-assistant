@@ -49,6 +49,9 @@ namespace HexAssistant {
         }
 
         internal bool Busy { get { return pending != null || committing; } }
+#if CHECKS
+        internal int CompletedFrames { get; private set; }
+#endif
         internal bool Stopped { get { return disposed; } }
         internal bool CanSample { get { return !disposed && overlay.CanShow(); } }
         internal bool Selecting { get { return row != null && row.Phase == Phase.Cards; } }
@@ -76,6 +79,20 @@ namespace HexAssistant {
             row = null;
             Discard();
             if (Interrupted != null) Interrupted();
+        }
+
+        // 仅在原图标区域仍可核对时保留消歧结果。独立画面不能增加确认次数。
+        void WithdrawPanel(Player player, long time) {
+            if (iconPanel.IsEmpty || records == null || !analyzer.PausePanel(player,time,iconPanel)) {
+                Interrupt();
+                return;
+            }
+            discarded = true;
+            shown = false;
+            regions = buttons = null;
+            cards = markers = null;
+            row = null;
+            Clear();
         }
 
         void Discard(int slot = -1) {
@@ -143,8 +160,9 @@ namespace HexAssistant {
             }
             lastResponse = stamp;
             var player = sequence.Read(response,stamp);
-            if (player == null || (submittedPlayer != null && !RoundTracker.SameBuild(player,submittedPlayer)))
-                Interrupt();
+            if (player == null) Interrupt();
+            else if (submittedPlayer != null && !RoundTracker.SameBuild(player,submittedPlayer))
+                WithdrawPanel(player,stamp);
             return player;
         }
 
@@ -176,14 +194,14 @@ namespace HexAssistant {
 
         void ObserveChanges(Player parsed,Bitmap canvas,long imageMs,bool onlyCheck) {
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
-            bool missing = (regions != null && PanelPresence.Missing(canvas,regions)) ||
-                (buttons != null && PanelPresence.Missing(canvas,buttons,true)) ||
-                // 外框向外扩展时，原框内的像素可能完全不变。双列还要核对已定位的三条可见边。
-                (!iconPanel.IsEmpty && (compact
-                    ? PanelPresence.Missing(canvas,new[]{iconPanel}) || !OwnedGrid.ClearMargin(canvas,iconPanel)
-                    : !grid.ClearCorner(canvas,iconPanel)));
+            // 外框向外扩展时，原框内的像素可能完全不变。双列还要核对已定位的三条可见边。
+            bool lostIcons = !iconPanel.IsEmpty && (compact
+                ? PanelPresence.Missing(canvas,new[]{iconPanel}) || !OwnedGrid.ClearMargin(canvas,iconPanel)
+                : !grid.ClearCorner(canvas,iconPanel));
+            bool missing = lostIcons || (regions != null && PanelPresence.Missing(canvas,regions)) ||
+                (buttons != null && PanelPresence.Missing(canvas,buttons,true));
             var next = missing || cards == null ? null : cards.Resample(canvas);
-            var history = missing || records == null ? null : records.Resample(canvas);
+            var history = records == null || (missing && iconPanel.IsEmpty) ? null : records.Resample(canvas);
             var status = missing || markers == null ? null : markers.Resample(canvas);
             bool changed = next != null && cards.Differs(next);
             bool selected = status != null && markers.Differs(status);
@@ -191,7 +209,8 @@ namespace HexAssistant {
             bool sameBuild = RoundTracker.SameBuild(parsed,submittedPlayer);
             if (missing || changed || changedRecord || selected || !sameBuild) {
                 if (Busy || onlyCheck) {
-                    if (missing || !sameBuild) Interrupt();
+                    if (lostIcons || ((missing || !sameBuild) && (changedRecord || selected || changed))) Interrupt();
+                    else if (missing || !sameBuild) WithdrawPanel(parsed,imageMs);
                     else {
                         // 只在确认原排没动且出现配套标记时保留槽位约束。
                         int slot = !changed && markers != null && (selected || changedRecord)
@@ -200,7 +219,10 @@ namespace HexAssistant {
                     }
                 } else {
                     Clear();
-                    if (missing) { regions = buttons = null; iconPanel = Rectangle.Empty; }
+                    if (missing) {
+                        regions = buttons = null;
+                        if (lostIcons || changedRecord) iconPanel = Rectangle.Empty;
+                    }
                     cards = next;
                     records = history;
                     markers = status;
@@ -272,7 +294,15 @@ namespace HexAssistant {
             var done = pending;
             pending = null;
             if (!overlay.CanShow() || now < sampled || now - sampled > LifetimeMs) { Interrupt(); return; }
-            if (discarded) return;
+            if (discarded) {
+                // 迟到的结果不能增加确认次数。若在途画面已与保留的名单冲突，仍要否决延续。
+                if (!iconPanel.IsEmpty && regions == null) {
+                    var old = done.Status == TaskStatus.RanToCompletion ? done.Result : null;
+                    if (old == null || old.Owned != iconPanel || old.Compact != compact ||
+                        !analyzer.PausePanel(old.Player,submitted,iconPanel,old)) Interrupt();
+                }
+                return;
+            }
             try {
                 committing = true;
                 var input = done.GetAwaiter().GetResult();
@@ -289,11 +319,15 @@ namespace HexAssistant {
                 row = markers == null ? null : input.Panel;
                 if (locateOnly) {
                     // 保留定位与笔画计数，使紧随其后的高频采样能比较变化。该帧不累计为选卡或开店证据。
-                    analyzer.Interrupt();
+                    if (!analyzer.PausePanel(input.Player,submitted,iconPanel,input))
+                        analyzer.Interrupt();
                     Clear();
                     return;
                 }
                 var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);
+#if CHECKS
+                CompletedFrames++;
+#endif
                 if (advice.Tips.Length == 0) { Clear(); return; }
                 if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
                 overlay.Update(owner.RectangleToScreen(owner.ClientRectangle), placement, advice, scale);

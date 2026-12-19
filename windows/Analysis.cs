@@ -17,6 +17,13 @@ namespace HexAssistant {
 
         internal void Interrupt() { tracker.Interrupt(); picks.Clear(); }
 
+        internal bool PausePanel(Player player, long time, Rectangle icons, Observation frame = null) {
+            if (icons.IsEmpty || lastIcons != icons || (frame != null && frame.Compact != lastCompact) ||
+                !picks.Pause(player,time,icons,frame)) return false;
+            tracker.Interrupt();
+            return true;
+        }
+
         // 只保留已经确认的候选位置。被拒绝的输入不能确认一次选择，也不能作为下一轮名单。
         internal void SkipSelection(int slot) { tracker.Interrupt(); picks.Expect(slot); }
 
