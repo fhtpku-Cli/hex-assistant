@@ -15,6 +15,12 @@ namespace HexAssistant {
     // 16.24 KIWI。两列都是供候选比较的启发式分，不能解读为胜率、抽取率或实测伤害。
     // Value 偏向成型收益，Floor 看当前兑现条件。未确认具体技能、任务或机制时不补默认分。
     public static class Synergy {
+        // 16.24 KIWI 的三项常驻通用急速分别是 70、60、60，均达到本人面板 40 的判断线。
+        // 只作为同一条收益证据，不再叠加面板数值，也不拿单槽、雪球或终极急速代替。
+        internal static bool HasGeneralHaste(Player player, HashSet<string> picks) {
+            return player.HighHaste || picks.Contains("回归基本功") || picks.Contains("循环往复") || picks.Contains("无限循环往复");
+        }
+
         public static Rating Rate(Snapshot s, string name) {
             HeroInfo hero;
             if (s == null || s.Player == null || s.Chosen == null || s.Player.Items == null ||
@@ -33,7 +39,7 @@ namespace HexAssistant {
             // kiwi_bigbrain_summary 明确法强提供护盾。不会从法强推断已选或护盾是否转好。
             if (name == "超强大脑" && s.Player.HighPower && !picks.Contains("魔法转物理"))
                 return Score(86, 79, "已有高法强，护盾吸收更多伤害");
-            if (name == "急急小子" && s.Player.HighHaste)
+            if (name == "急急小子" && HasGeneralHaste(s.Player, picks))
                 return Score(85, 77, "已有急速还能换移速");
             if (name == "尤里卡" && s.Player.HighPower && !picks.Contains("魔法转物理"))
                 return Score(89, 80, "高法强换急速，技能更快转好");
@@ -75,6 +81,24 @@ namespace HexAssistant {
                 foreach (string pick in picks) if (GameData.Augments[pick].Key == "GoH_PentakillAug_R") return true;
                 return false;
             }
+            // 只针对当前英雄原本能拿高分、且主要触发手段是大招的情况。
+            // 不能从强化名称反推所有英雄都依赖大招，也不据此裁剪游戏卡池。
+            Rating WithoutUltimate(string name) {
+                if (name == "仆从大师" && Is("Annie Ivern"))
+                    return Rating.NoTrigger(Is("Annie") ? "封印大招，无法召唤提伯斯" : "封印大招，无法召唤小菊");
+                if (name == "旋转至胜") {
+                    if (Is("MonkeyKing")) return Rating.NoTrigger("大招被封，无法旋转击飞");
+                    if (Is("Katarina Samira")) return Score(54, 35, "大招被封，少了旋转爆发");
+                }
+                if (name == "别停止引导") {
+                    if (Is("MissFortune Karthus Velkoz Katarina Jhin Malzahar"))
+                        return Rating.NoTrigger("大招被封，缺少持续引导");
+                    // 蓄力或持续施法不等于能稳定触发每秒护盾，不推断额外触发次数。
+                    if (Is("Nunu Warwick Xerath")) return Score(41, 34, "大招被封，引导收益受限");
+                }
+                return null;
+            }
+
             bool Role(string role) { return Array.IndexOf(hero.Roles, role) >= 0; }
             bool Has(params string[] names) { return picks.Overlaps(names); }
             bool Own(params string[] names) { return gear.Overlaps(names); }
@@ -153,6 +177,10 @@ namespace HexAssistant {
             }
 
             public Rating Evaluate(string name) {
+                if (picks.Contains("回归基本功")) {
+                    Rating affected = WithoutUltimate(name);
+                    if (affected != null) return affected;
+                }
                 // 两种相反转换同时出现时没有顺序证据，不能指定哪些属性留下。
                 if (toAttack && toPower) {
                     switch (name) {
@@ -227,6 +255,14 @@ namespace HexAssistant {
                         if (Has("终极刷新", "终极循环往复", "奥术公理", "终极唤醒", "终极不可阻挡", "你摸不到",
                             "最终形态", "和我一起困在这里", "精怪魔法", "杀戮时间到了") || HasUltimateSlot())
                             return Score(12, 8, "封印大招会浪费已有强化");
+                        bool reduced = false;
+                        foreach (string pick in picks) {
+                            Rating affected = WithoutUltimate(pick);
+                            if (affected == null) continue;
+                            if (affected.Inactive) return Score(12, 8, "封印大招会浪费已有强化");
+                            reduced = true;
+                        }
+                        if (reduced) return Score(24, 16, "封印大招会削弱已有强化");
                         if (Is("KogMaw Ezreal Zoe")) return Score(64, 38, "强化基础技能但会失去大招");
                         return Score(36, 30, "封印大招影响团战");
                     case "纯粹主义者 - 术师":
@@ -237,7 +273,7 @@ namespace HexAssistant {
                         if (caster || control || heal) return Score(77, 69, "技能轮转更快");
                         return Score(41, 34, "普攻为主，技能回转收益小");
                     case "急急小子":
-                        if (Has("循环往复", "无限循环往复") || (!toAttack && Has("尤里卡"))) return Score(85, 77, "已有急速还能换移速");
+                        if (!toAttack && Has("尤里卡")) return Score(85, 77, "已有急速还能换移速");
                         return Score(60, 51, "急速堆高后移速更强");
                     case "超凡邪恶":
                         if (toAttack) return SecondGrowth(name, physical, "技能命中叠法强，再转攻击力");

@@ -20,7 +20,7 @@ namespace HexAssistant {
             bool front = Array.IndexOf(hero.Roles, "tank") >= 0 || Array.IndexOf(hero.Roles, "fighter") >= 0;
             bool ranged = Array.IndexOf(hero.Roles, "marksman") >= 0 || Array.IndexOf(hero.Roles, "mage") >= 0;
             bool rapid = !picks.Contains("纯粹主义者 - 术师") && (gear.Overlaps(new[] { "鬼索的狂暴之刃", "破败王者之刃", "纳什之牙" }) || picks.Overlaps(new[] { "双刀流", "战争交响乐" }));
-            bool haste = s.Player.HighHaste || picks.Contains("无限循环往复") || picks.Contains("纯粹主义者 - 术师");
+            bool haste = Synergy.HasGeneralHaste(s.Player, picks) || picks.Contains("纯粹主义者 - 术师");
             switch (name) {
                 // multishot_quest_desc、augment_specializedrecursion_desc、augment_specializedempowerment_desc
                 case "多重射击":

@@ -163,6 +163,7 @@ namespace HexAssistant {
             QuestSequenceChecks.Run();
             SynergyChecks.Run();
             ConversionChecks.Run();
+            UltimateSourceChecks.Run();
             SkillEffectsChecks.Run();
             RankReplay.CheckPanels();
             PartialRankChecks.Run();
