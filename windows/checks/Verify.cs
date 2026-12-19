@@ -172,6 +172,7 @@ namespace HexAssistant {
             AnalysisChecks.Run();
             PanelLocatorChecks.Run();
             GridChecks.Run();
+            IconLayerChecks.Run();
             PickChecks.Run();
             GrantChecks.Run();
             BoxHistoryChecks.Run();

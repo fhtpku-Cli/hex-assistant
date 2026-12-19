@@ -200,6 +200,12 @@ namespace HexAssistant {
         void ObserveChanges(Player parsed,Bitmap canvas,long imageMs,bool onlyCheck) {
             // 旧框消失或本人构筑变化时，先撤掉贴条。正常切换须保留连续选卡证据。
             // 外框向外扩展时，原框内的像素可能完全不变。双列还要核对已定位的三条可见边。
+            // 同色缺像素不会改变亮度边缘。独立帧和忙时也要立即撤回，不能跨缺口保留选中证据。
+            if ((!iconPanel.IsEmpty && !OwnedGrid.CompletePanel(canvas,iconPanel)) ||
+                (markers!=null && Array.Exists(regions,r=>!OwnedGrid.Opaque(canvas,OwnedGrid.Marker(r))))) {
+                Interrupt();
+                return;
+            }
             bool lostIcons = !iconPanel.IsEmpty && (compact
                 ? PanelPresence.Missing(canvas,new[]{iconPanel}) || !OwnedGrid.ClearMargin(canvas,iconPanel)
                 : !grid.ClearCorner(canvas,iconPanel));

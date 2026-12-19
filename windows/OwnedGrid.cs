@@ -11,14 +11,18 @@ namespace HexAssistant {
     internal sealed class OwnedGrid {
         sealed class Symbol {
             internal string Name, Key;
-            internal double[] Samples;
+            internal double[] Samples, Black, White;
         }
         readonly List<Symbol> symbols = new List<Symbol>();
         readonly Dictionary<string,List<Symbol>> states = new Dictionary<string,List<Symbol>>();
         readonly Symbol available;
+        readonly bool layered;
         const int Side = 12;
 
-        internal OwnedGrid(Func<string,Bitmap> reference, Func<string,bool,Bitmap> status = null, Func<Bitmap> available = null) {
+        internal OwnedGrid(Func<string,Bitmap> reference, Func<string,bool,Bitmap> status = null, Func<Bitmap> available = null,
+            Color? iconBackground = null) {
+            layered=iconBackground.HasValue;
+            if (iconBackground.HasValue && iconBackground.Value.A!=255) throw new ArgumentException("图案底色必须不透明");
             if (status!=null) foreach (var tier in GameData.Augments.Values.Select(a=>a.Tier).Distinct()) {
                 var pair=new List<Symbol>();
                 Add(pair,k=>status(tier,true),"picked",null);
@@ -26,27 +30,77 @@ namespace HexAssistant {
                 if (pair.Any(p=>Match(p.Samples,pair)==null)) throw new ArgumentException("两种状态无法区分");
                 states.Add(tier,pair);
             }
-            Add(symbols,reference, "", "");
+            Add(symbols,reference, "", "",layered);
             // 就绪是独立样式。和所有已选图案、空槽一起竞争，重名或过于相似时拒绝。
             if (available != null) {
-                Add(symbols,k=>available(),null,null);
+                Add(symbols,k=>available(),null,null,layered);
                 this.available = symbols[symbols.Count-1];
             }
             foreach (var group in GameData.Augments.Values.GroupBy(a => a.SmallIcon)) {
                 if (String.IsNullOrEmpty(group.Key)) throw new ArgumentException("缺少小图标来源");
                 // 同图多名仍加入比对，防止它被当成另一个相似图标。
-                Add(symbols,reference,group.Key,group.Count()==1 ? group.First().Name : null);
+                Add(symbols,reference,group.Key,group.Count()==1 ? group.First().Name : null,layered,iconBackground);
             }
         }
 
-        static void Add(List<Symbol> symbols, Func<string,Bitmap> reference, string key, string name) {
+        static void Add(List<Symbol> symbols, Func<string,Bitmap> reference, string key, string name,
+            bool average = false, Color? background = null) {
             using (var image = reference(key)) {
                 if (image == null || image.Width != image.Height || image.Width < 24)
                     throw new ArgumentException("缺少完整参考图");
-                var pixels = Read(image,new Rectangle(Point.Empty,image.Size));
+                var pixels = Reference(image,background,average);
                 if (pixels==null) throw new ArgumentException("参考图没有可辨识内容");
-                symbols.Add(new Symbol { Name = name, Key = key, Samples = pixels });
+                var icon=new Symbol { Name=name, Key=key, Samples=pixels };
+                // 只有明确的透明留角才可使用格子底色。普通图、空格与选中标记不参与。
+                if (background.HasValue && image.GetPixel(0,0).A==0 && image.GetPixel(image.Width-1,0).A==0 &&
+                    image.GetPixel(0,image.Height-1).A==0 && image.GetPixel(image.Width-1,image.Height-1).A==0) {
+                    icon.Black=Composite(image,Color.Black,true);
+                    icon.White=Composite(image,Color.White,true);
+                }
+                symbols.Add(icon);
             }
+        }
+
+        // 透明层只允许来自已声明底色的小图案参考。输入画面缺像素时，不得用底色补齐。
+        static double[] Reference(Bitmap image, Color? background, bool average) {
+            var bounds=new Rectangle(Point.Empty,image.Size);
+            if (!background.HasValue) {
+                if (average) return Average(image,bounds);
+                return Opaque(image,bounds) ? Read(image,bounds) : null;
+            }
+            return Composite(image,background.Value,false);
+        }
+
+        static double[] Composite(Bitmap image,Color background,bool raw) {
+            // 每格最多 4×4 像素。先平滑缩小高分辨率参考，避免细线只在参考里可见。
+            int side=Math.Min(Side*4,image.Width);
+            using (var flat=new Bitmap(side,side)) {
+                using (var g=Graphics.FromImage(flat)) {
+                    g.Clear(background);
+                    g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(image,0,0,side,side);
+                }
+                return Average(flat,new Rectangle(0,0,side,side),raw);
+            }
+        }
+
+        // 放大整块面板时外侧两圈可能被插值成半透明。所有格子均在其内，外框仍由定位器核对。
+        internal static bool CompletePanel(Bitmap image, Rectangle panel) {
+            return Opaque(image,Rectangle.Inflate(panel,-2,-2));
+        }
+
+        // 12×12 的比对点会跨过整列缺口。逐行只检查透明度，不保留画面。
+        internal static bool Opaque(Bitmap image, Rectangle bounds) {
+            if (bounds.Width<=0 || bounds.Height<=0 || !new Rectangle(Point.Empty,image.Size).Contains(bounds)) return false;
+            var data=image.LockBits(bounds,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+            try {
+                var row=new int[bounds.Width];
+                for (int y=0;y<bounds.Height;y++) {
+                    Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,row.Length);
+                    foreach (int pixel in row) if ((pixel>>24)!=-1) return false;
+                }
+                return true;
+            } finally { image.UnlockBits(data); }
         }
 
         // 比较相对亮度，允许同一图案在亮暗两种状态下出现。
@@ -62,24 +116,111 @@ namespace HexAssistant {
                 }
                 values[j*Side+i] = total/4;
             }
+            return Normalize(values);
+        }
+
+        // 多色图案缩小时，细线会偏离固定采样点。按格内像素覆盖面积求均值。
+        static double[] Average(Bitmap image, Rectangle rect, bool raw=false) {
+            if (!new Rectangle(Point.Empty,image.Size).Contains(rect)) return null;
+            var light=new double[rect.Width*rect.Height];
+            var data=image.LockBits(rect,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+            try {
+                var row=new int[rect.Width];
+                for (int y=0;y<rect.Height;y++) {
+                    Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),row,0,row.Length);
+                    for (int x=0;x<row.Length;x++) {
+                        int c=row[x];
+                        if ((c>>24)!=-1) return null;
+                        light[y*rect.Width+x]=.299*((c>>16)&255)+.587*((c>>8)&255)+.114*(c&255);
+                    }
+                }
+            } finally { image.UnlockBits(data); }
+            var values=new double[Side*Side];
+            double w=rect.Width/(double)Side,h=rect.Height/(double)Side;
+            for (int j=0;j<Side;j++) for (int i=0;i<Side;i++) {
+                double left=i*w, top=j*h;
+                double right=Math.Min(rect.Width,left+w), bottom=Math.Min(rect.Height,top+h);
+                double sum=0;
+                for (int y=(int)top;y<bottom;y++) {
+                    double dy=Math.Min(y+1,bottom)-Math.Max(y,top);
+                    for (int x=(int)left;x<right;x++)
+                        sum+=light[y*rect.Width+x]*dy*(Math.Min(x+1,right)-Math.Max(x,left));
+                }
+                values[j*Side+i]=sum/(w*h);
+            }
+            return raw ? values : Normalize(values);
+        }
+
+        static double[] Normalize(double[] values) {
             double mean=values.Average();
-            double norm=Math.Sqrt(values.Sum(v => (v-mean)*(v-mean)));
+            for (int i=0;i<values.Length;i++) values[i]-=mean;
+            double norm=Math.Sqrt(values.Sum(v=>v*v));
             if (norm < Side*12) return null;
-            for (int i=0;i<values.Length;i++) values[i]=(values[i]-mean)/norm;
+            for (int i=0;i<values.Length;i++) values[i]/=norm;
             return values;
         }
 
-        static Symbol Match(double[] values, List<Symbol> symbols) {
+        static bool EdgePair(Bitmap image, Rectangle r, int y, out double light) {
+            var c=image.GetPixel(r.Left,y);
+            light=(.299*c.R+.587*c.G+.114*c.B)/255;
+            return c.ToArgb()==image.GetPixel(r.Right-1,y).ToArgb();
+        }
+
+        // 四角同色才用纯色底。若两侧上、下留白同时呈线性变化，才按行估计底色。
+        static double[] Background(Bitmap image, Rectangle r) {
+            double top,bottom;
+            if (image.GetPixel(r.Left,r.Top).ToArgb()==image.GetPixel(r.Left,r.Bottom-1).ToArgb() &&
+                EdgePair(image,r,r.Top,out top) && EdgePair(image,r,r.Bottom-1,out bottom) &&
+                EdgePair(image,r,r.Top+1,out bottom) && Math.Abs(bottom-top)<3.0/255)
+                return Enumerable.Repeat(top,Side).ToArray();
+            // 最外一行可能有渐变回卷。内侧两条边必须各提供两段一致的证据。
+            if (r.Height<24 || !EdgePair(image,r,r.Top+1,out top) || !EdgePair(image,r,r.Bottom-2,out bottom) ||
+                Math.Abs(bottom-top)<12.0/255) return null;
+            double slope=(bottom-top)/(r.Height-3);
+            for (int dy=2;dy<=r.Height/5;dy++) {
+                double a,b;
+                if (!EdgePair(image,r,r.Top+dy,out a) || !EdgePair(image,r,r.Bottom-1-dy,out b) ||
+                    Math.Abs(a-top-slope*(dy-1))>1.5/255 || Math.Abs(b-bottom+slope*(dy-1))>1.5/255) return null;
+            }
+            var shades=new double[Side];
+            for (int j=0;j<Side;j++) shades[j]=Math.Max(0,Math.Min(1,top+slope*((j+.5)*r.Height/Side-1.5)));
+            return shades;
+        }
+
+        // 黑白底保留原亮度均值。按行插值后再去均值，才能保留渐变。
+        static double OnBackground(Symbol icon, double[] values, double[] shades) {
+            double dot=0,squares=0,total=0;
+            for (int j=0,i=0;j<Side;j++) {
+                double shade=shades[j];
+                for (int x=0;x<Side;x++,i++) {
+                    double v=icon.Black[i]*(1-shade)+icon.White[i]*shade;
+                    dot+=v*values[i]; squares+=v*v; total+=v;
+                }
+            }
+            squares-=total*total/values.Length;
+            return squares<Side*Side*144 ? -1 : dot/Math.Sqrt(squares);
+        }
+
+        static Symbol Match(double[] values, List<Symbol> symbols, double[] shades=null) {
             if (values==null) return null;
             double best=-1, next=-1;
             Symbol match=null;
             foreach (var icon in symbols) {
                 double score=0;
                 for (int j=0;j<values.Length;++j) score+=values[j]*icon.Samples[j];
+                if (shades!=null && icon.Black!=null) score=Math.Max(score,OnBackground(icon,values,shades));
                 if (score>best) { next=best; best=score; match=icon; }
                 else if (score>next) next=score;
             }
             return best >= .985 && best-next >= .05 ? match : null;
+        }
+
+        Symbol Recognize(Bitmap image, RectangleF cell) {
+            if (!layered) return Match(Read(image,cell),symbols);
+            var rect=new Rectangle((int)(cell.X+.5),(int)(cell.Y+.5),(int)(cell.Width+.5),(int)(cell.Height+.5));
+            var values=Average(image,rect);
+            if (values==null) return null;
+            return Match(values,symbols,Background(image,rect));
         }
 
         internal static bool Possible(Rectangle box) {
@@ -94,6 +235,7 @@ namespace HexAssistant {
             int index=-1, matches=0;
             for (int i=0; i<cards.Length; i++) {
                 var zone=Marker(cards[i]);
+                if (!Opaque(image,zone)) return -2;
                 var symbol=Match(Read(image,zone),states[GameData.Augments[panel.Names[i]].Tier]);
                 if (symbol==null) continue;
                 matches++;
@@ -115,7 +257,7 @@ namespace HexAssistant {
                                           panel.X+(int)(216*sx), panel.Y+(int)(144*sy));
             if (ClearBackground(image,area)) return true;
             var tile = new RectangleF(panel.X+153*sx,panel.Y+81*sy,60*sx,60*sy);
-            var symbol=Match(Read(image,tile),symbols);
+            var symbol=Recognize(image,tile);
             return symbol!=null && symbol.Key=="";
         }
 
@@ -215,6 +357,7 @@ namespace HexAssistant {
             pending=false;
             if (text!=null && (text.Phase!=Phase.Chosen || text.Names==null || text.Names.Length>5)) return null;
             if (panel==null || !Possible(new Rectangle(Point.Empty,panel.Size))) return null;
+            if (!CompletePanel(panel,new Rectangle(Point.Empty,panel.Size))) return null;
             var names=new List<string>();
             var groups=new List<string>();
             bool ended=false;
@@ -231,7 +374,7 @@ namespace HexAssistant {
                     priorFirst=first; priorLast=last;
                     var sample=new Symbol[4];
                     for (int i=0;i<4;i++) {
-                        sample[i]=Match(Read(panel,CompactCell(i,box,client,h)),symbols);
+                        sample[i]=Recognize(panel,CompactCell(i,box,client,h));
                         if (sample[i]==null) break;
                     }
                     // 不拼接不同尺度下的单格，也不用文字在相互矛盾的图案之间挑选。
@@ -242,8 +385,15 @@ namespace HexAssistant {
             }
             if (compact && row==null) return null;
             if (!compact && !ClearCorner(panel,new Rectangle(Point.Empty,panel.Size))) return null;
+            // 面板按整数格边长换算时，整除后的外框可能损失不足一个像素。
+            // 在宽高都能核对时，以原格距计算所有格位，避免末格累计偏移。
+            int size=(int)Math.Round(60*sx);
+            bool integral=layered && panel.Width==228*size/60 && panel.Height==159*size/60;
             for (int i=0; i<(compact ? 4 : 5); ++i) {
-                var symbol=compact ? row[i] : Match(Read(panel,new RectangleF((15+69*(i%3))*sx,(12+69*(i/3))*sy,60*sx,60*sy)),symbols);
+                int x=15+69*(i%3), y=12+69*(i/3);
+                var cell=integral ? new RectangleF((x*size+30)/60,(y*size+30)/60,size,size)
+                    : new RectangleF(x*sx,y*sy,60*sx,60*sy);
+                var symbol=compact ? row[i] : Recognize(panel,cell);
                 if (symbol==null) return null;
                 if (symbol.Key=="") { ended=true; continue; }
                 if (ended) return null;
