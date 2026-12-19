@@ -125,6 +125,7 @@ namespace HexAssistant {
             }
             Console.WriteLine("player={0}",PlayerChecks.Run());
             RoundTrackerChecks.Run();
+            AlternatingChecks.Run();
             RegionReaderChecks.Run();
             OfferPlanChecks.Run();
             PartialOfferChecks.Run();
@@ -167,6 +168,7 @@ namespace HexAssistant {
             BottomEdgeChecks.Run();
             CompactGridChecks.Run();
             RefreshBusyChecks.Run();
+            AlternatingWindowChecks.Run();
             HistoryBusyChecks.Run();
             SelectionBusyChecks.Run();
             var dir=args.Length>0?Path.GetFullPath(args[0]):null;

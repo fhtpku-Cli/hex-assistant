@@ -38,6 +38,54 @@ namespace HexAssistant {
             }
             Console.WriteLine("逐栏数字缺失：完整核对 {0} 张",total);
             Covered(reader);
+            AlternatingImages();
+        }
+
+        // 一处按钮数字隔帧消失。明确的目标放在第一栏，缺该栏时绝不能借另一帧的 2 次。
+        static void AlternatingImages() {
+            var engine = new Analysis();
+            string json = AnalysisChecks.Sample("芮尔");
+            long time=0;
+            int frames=0, shown=0, swaps=0;
+            using (var empty = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
+            foreach (int cols in new[]{3,4}) foreach (int px in new[]{16,24,32,40})
+            foreach (bool dark in new[]{false,true}) for (int slot=0;slot<cols;slot++) {
+                string row=Names+(cols==4 ? "|急救用具" : "");
+                var buttons=Enumerable.Repeat("刷新0次",cols).ToArray();
+                buttons[0]="金色刷新2次";
+                string full=String.Join("|",buttons);
+                buttons[slot]=slot==0 ? "金色刷新次" : "刷新次";
+                string label=cols+"栏 "+px+"px 深色="+dark+" 缺字栏="+(slot+1);
+                using (var a=RegionReaderChecks.Draw(cols*10*px,380*px/32,px,dark,"选择强化",row,full,""))
+                using (var b=RegionReaderChecks.Draw(cols*10*px,380*px/32,px,dark,"选择强化",row,String.Join("|",buttons),"")) {
+                    engine.Reset();
+                    for (int k=0;k<4;k++) {
+                        frames++;
+                        Placement placement;
+                        Snapshot observed=null;
+                        var advice=engine.Read(json,"隔帧",time+=100,new Size(1920,1080),1,k%2==0?a:b,
+                            new Point(130,100),empty,null,out placement,s=>{
+                                observed=s;
+                                var pool=new string[cols][];
+                                pool[0]=new[]{"巨像的勇气"};
+                                return pool;
+                            });
+                        int expect=k<2 ? 0 : cols;
+                        Require(advice.Tips.Length==expect && placement.Strips.Length==expect,label+" 帧="+k);
+                        if (k<2) { Require(observed==null,label+" 过早询问刷新池"); continue; }
+                        shown++;
+                        Require(observed!=null && observed.Current.SlotRemaining[slot]==-1 &&
+                            !observed.Current.CanReroll[slot],label+" 误用缺字栏");
+                        Require(String.Join("|",advice.Tips.Select(t=>t.Title))==row,label+" 候选串位");
+                        if (slot==0) Require(advice.Refresh=="" && advice.Tips.All(t=>t.Label!="可刷新"),label+" 误报次数");
+                        else {
+                            Require(advice.Tips[0].Label=="可刷新" && advice.Refresh.Contains("巨像的勇气"),label+" 丢失明确目标");
+                            swaps++;
+                        }
+                    }
+                }
+            }
+            Console.WriteLine("交替缺字：自绘={0} 恢复={1} 有独立目标={2}",frames,shown,swaps);
         }
 
         // 用同位置的 2 和 8 定位数字，擦掉数字时保留字间距，再对照左右各多遮一个像素。

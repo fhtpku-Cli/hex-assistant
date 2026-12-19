@@ -12,6 +12,9 @@ namespace HexAssistant {
         private long last = -1;
         private string session, champion;
         private Snapshot previous;
+        // 只记住相邻两帧之间的唯一差异。数值只用于排除真实变化，不传给建议层。
+        private int missingSlot = -1, observedDigit;
+        private long pairStart;
         private string[] previousOwned;
         private int previousCount = -1, minimumCount;
         private bool following;
@@ -30,6 +33,7 @@ namespace HexAssistant {
         // 暂时中断只撤销展示资格，不允许同一局的历史下限和已见集合倒退。
         public void Interrupt() {
             previous = null;
+            missingSlot = -1;
             previousOwned = null;
             previousCount = -1;
             paused = true;
@@ -75,14 +79,40 @@ namespace HexAssistant {
             return x == null ? y == null : y != null && x.SequenceEqual(y);
         }
 
-        private static bool Same(Snapshot a, Snapshot b) {
+        private static bool SameRow(Snapshot a, Snapshot b) {
             var x = a.Current;
             var y = b.Current;
             return x.Phase == y.Phase && x.HasAvailableSlot == y.HasAvailableSlot && x.Tier == y.Tier && x.Remaining == y.Remaining
                 && x.Names.SequenceEqual(y.Names) && x.Anchors.SequenceEqual(y.Anchors)
-                && EqualSlots(x.CanReroll, y.CanReroll) && EqualSlots(x.Golden, y.Golden)
-                && EqualSlots(x.SlotRemaining, y.SlotRemaining)
+                && EqualSlots(x.Golden, y.Golden)
                 && SameBuild(a.Player,b.Player);
+        }
+
+        private static int OnlyMissingDigit(Frame a, Frame b) {
+            if (b.Phase != Phase.Cards || b.Remaining != -1 || b.Golden == null ||
+                a.SlotRemaining == null || b.SlotRemaining == null || a.CanReroll == null || b.CanReroll == null) return -1;
+            int missing = -1;
+            for (int i = 0; i < b.Names.Length; i++) {
+                int x = a.SlotRemaining[i], y = b.SlotRemaining[i];
+                if (x < -1 || y < -1 || x > 9 || y > 9 || a.CanReroll[i] != (x > 0) || b.CanReroll[i] != (y > 0)) return -1;
+                if (x >= 0 && x == y) continue;
+                if (missing >= 0 || (x == -1) == (y == -1)) return -1;
+                missing = i;
+            }
+            return missing;
+        }
+
+        // 三帧须确认同一份已选。确认空名单可以用明确的零，正数不能代替名单。
+        private bool Alternating(Frame a, Frame b, int slot, long at, long now) {
+            int digit = Math.Max(a.SlotRemaining[slot],b.SlotRemaining[slot]);
+            bool match = missingSlot == slot && observedDigit == digit && now - pairStart <= 750;
+            pairStart = at;
+            missingSlot = slot;
+            observedDigit = digit;
+            if (!match) return false;
+            b.SlotRemaining[slot] = -1;
+            b.CanReroll[slot] = false;
+            return true;
         }
 
         // 仅比较会改变建议的本人信息。金币自然增长时只关心是否刚好可以买泪。
@@ -206,6 +236,7 @@ namespace HexAssistant {
             else if (last >= 0 && timestampMs - last > (waiting != RandomGrant.None ? 750 : MaxGapMs)) Interrupt();
             if (follow && !following) paused = true;
             following = follow;
+            long priorTime = last;
             bool recent = last >= 0 && timestampMs - last <= 750;
             last = timestampMs;
             session = player.Session;
@@ -223,7 +254,10 @@ namespace HexAssistant {
                 previous.Current.Names.Contains("潘朵拉的盒子") &&
                 (!complete || f.Phase != Phase.Cards || !f.Names.Contains("潘朵拉的盒子"))) Interrupt();
             var prior = complete && previous != null && previousCount == count ? previous.Current : null;
-            bool stable = prior != null && Same(previous, result);
+            bool aligned = prior != null && SameRow(previous, result);
+            bool stable = aligned && EqualSlots(prior.CanReroll,f.CanReroll) && EqualSlots(prior.SlotRemaining,f.SlotRemaining);
+            int missing = aligned && !stable && recent && dual ? OnlyMissingDigit(prior, f) : -1;
+            // 保存原始读数，输出中的未知栏不能阻止下一对完整读数重新确认。
             previous = complete ? Copy(f, result.Player) : null;
             // 只在两帧整排一致后逐个核对颜色。悬停和特效不影响卡名及已选的确认。
             f.ButtonTones = null;
@@ -233,6 +267,7 @@ namespace HexAssistant {
             if (conflict || (count >= 0 && count != confirmed.Length)) paused = true;
             bool checkOverlap = follow && complete && f.Phase == Phase.Cards;
             if (waiting != RandomGrant.None && !independentIcons) { Interrupt(); return result; }
+            bool matched = false;
             if (follow && known && owned == null && count == 0) {
                 // 明确的零本身就是完整空名单，仍须连续两帧。
                 owned = new Frame { Phase = Phase.Chosen };
@@ -246,7 +281,7 @@ namespace HexAssistant {
                 bool valid = record != null && Complete(record, count)
                     && ValidResult(record.Names,direct)
                     && !(checkOverlap && f.Names.Intersect(record.Names).Any());
-                bool matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
+                matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
                 previousOwned = valid ? record.Names : null;
                 bool unchanged = follow && valid && count == confirmed.Length && confirmed.SequenceEqual(record.Names);
                 paused = !matched && (paused || !unchanged);
@@ -266,6 +301,8 @@ namespace HexAssistant {
                     paused = false;
                 }
             }
+            if (missing >= 0 && matched && !paused) stable = Alternating(prior,f,missing,priorTime,timestampMs);
+            else missingSlot = -1;
             // 各入口共用同一限制。仅记录当时数量，不能据此填充已选。
             // 重连时已有的名单可能尚未确认，不能把其中的最后一项错算为新奖励。
             if (complete && f.Phase == Phase.Cards && f.Names.Contains("质变：混沌") &&
