@@ -107,8 +107,8 @@ namespace HexAssistant {
                 hero + " 第一轮应确认已选零张且处于候选阶段");
             Check(HasAll(zero.Current.Seen, firstNames), hero + " 第一轮 Seen 应记录稳定候选");
 
-            feed(new Frame(), Owned(prior), 1);
-            Snapshot one = feed(new Frame(), Owned(prior), 1);
+            tracker.FollowPick(Owned(prior), player, 1, now += 100, firstNames);
+            Snapshot one = tracker.FollowPick(Owned(prior), player, 1, now += 100, firstNames);
             Check(!one.Ready && one.Chosen.Length == 1 && one.Chosen[0] == prior, hero + " 应确认已真实选到第一张");
 
             Frame secondRow = Row(secondNames);

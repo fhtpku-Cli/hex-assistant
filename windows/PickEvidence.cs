@@ -12,6 +12,8 @@ namespace HexAssistant {
         Rectangle[] anchors;
         int pending = -1, expected = -1;
         bool boxVisible, readySlot;
+        int leadingMarks;
+        internal bool MarkedOpening { get; private set; }
         internal RandomGrant PendingGrant { get; private set; }
 
         internal void Clear() {
@@ -19,7 +21,8 @@ namespace HexAssistant {
             anchors = null;
             pending = expected = -1;
             last = readyAt = -1;
-            boxVisible = readySlot = false;
+            boxVisible = readySlot = MarkedOpening = false;
+            leadingMarks = 0;
             PendingGrant = RandomGrant.None;
         }
 
@@ -30,6 +33,7 @@ namespace HexAssistant {
                 return;
             }
             confirmed = null;
+            leadingMarks = 0;
             expected = slot;
         }
 
@@ -55,6 +59,7 @@ namespace HexAssistant {
         }
 
         internal bool Read(Analysis.Observation input, long time, out Frame history) {
+            MarkedOpening = false;
             history = input.History;
             if (input.IconKeys == null) {
                 // 数量标志无法核对任何一个图案，不能让上一帧跨帧消歧的结果进入数量复用路径。
@@ -69,7 +74,15 @@ namespace HexAssistant {
             champion = input.Player.Champion;
             area = input.Owned;
 
-            if (expected >= 0 && input.Pick != expected) return false;
+            if (expected >= 0 && input.Pick != expected) {
+                // 短动画已消失。必须先在空栏上连续看清两帧同槽标记，再独立认出该槽的独享图案。
+                // 被拒的采样、残留的就绪图案和共用图标都不能补齐这条证据。
+                if (input.Pick >= 0 || leadingMarks < 2 || prior.Length != 0 || history == null ||
+                    input.Count != 1 || time - readyAt > 750 || !Matches(new[]{row[expected]},input) ||
+                    input.Panel.Names.Contains(row[expected]) || row.Any(n => RoundTracker.GrantFor(n) != RandomGrant.None) ||
+                    GameData.Augments.Values.Count(a => a.SmallIcon == input.IconKeys[0]) != 1) return false;
+                MarkedOpening = true;
+            }
             expected = -1;
             if (input.Pick >= 0) {
                 // 选中态必须与刚才完整可见的一排逐字、逐位置一致，普通选卡要求旧图标顺序不变且只多一格。
@@ -94,11 +107,13 @@ namespace HexAssistant {
                 // 计时仍从候选确认起算，不能用一串旧图标延长有效期。
                 if (pending < 0 && (readyAt < 0 || time - readyAt > 750)) return false;
                 if (pending < 0 && Matches(prior,input)) {
+                    leadingMarks = input.Panel.HasAvailableSlot ? 0 : Math.Min(2,leadingMarks+1);
                     expected = input.Pick;
                     confirmed = null;
                     history = null;
                     return true;
                 }
+                leadingMarks = 0;
                 var names = prior.Concat(new[]{picked}).ToArray();
                 if (!Matches(names,input)) return false;
                 boxVisible = false;
@@ -107,6 +122,7 @@ namespace HexAssistant {
                 return true;
             }
 
+            leadingMarks = 0;
             // 一帧选中态不能跨关窗补成两帧。独立文字或图案有冲突时，不回退到数量。
             if (pending >= 0 && confirmed == null && PendingGrant == RandomGrant.None) return false;
             PendingGrant = RandomGrant.None;

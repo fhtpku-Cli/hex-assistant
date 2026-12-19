@@ -10,14 +10,19 @@ namespace HexAssistant {
 
         // 固定本人状态，只改变已选区、候选和可刷次数。最后一栏的测试池不能沿用到下一帧。
         static void Panels(string hero, string target, string amount) {
-            var engine = new Analysis();
+            const string chosen = "家园卫士";
+            var ids=GameData.Augments.Values.Select(a=>a.SmallIcon).Distinct()
+                .Select((key,i)=>new {key,id=i+1}).ToDictionary(x=>x.key,x=>x.id);
+            var grid=OpeningStream.References();
+            var engine = new Analysis(grid);
             string json = AnalysisChecks.Sample(hero);
             long time = 0;
             Placement layout = null;
             bool hasPool = true;
+            Snapshot seen = null;
             Func<Bitmap,Bitmap,Advice> read = (cards,owned) => engine.Read(json,"test",time+=100,
                 new Size(1920,1080),1,cards,new Point(250,100),owned,null,out layout,
-                s=>hasPool ? new string[][] {null,null,new[]{target}} : null);
+                s=>{seen=s; return hasPool ? new string[][] {null,null,new[]{target}} : null;});
             Func<Bitmap,Bitmap,Advice> pair = (cards,owned) => {
                 Check(read(cards,owned).Tips.Length==0 && layout.Strips.Length==0 && layout.Summary.IsEmpty,
                     hero+" 变化首帧残留");
@@ -25,20 +30,58 @@ namespace HexAssistant {
                 Check(advice.Tips.Length==3 && layout.Strips.Length==3,hero+" 候选未确认 "+time);
                 return advice;
             };
+            const string openingRow = "家园卫士|大力|急救用具";
             const string row = "循环往复|火上浇油|神射法师";
+            var openingNames=openingRow.Split('|');
+            var rowNames=row.Split('|');
             const string three = "刷新0次|刷新0次|刷新3次";
             const string two = "刷新0次|刷新0次|刷新2次";
             using (var empty = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
-            using (var one = RegionReaderChecks.Draw(640,210,32,false,"已选强化1","家园卫士"))
-            using (var missing = RegionReaderChecks.Draw(640,210,32,false,"已选强化2","家园卫士"))
-            using (var next = RegionReaderChecks.Draw(640,210,32,false,"已选强化2","家园卫士|火上浇油"))
-            using (var first = RegionReaderChecks.Draw(960,380,32,false,"选择强化","家园卫士|大力|急救用具",three,""))
+            using (var one = RegionReaderChecks.Draw(640,210,32,false,"已选强化1",chosen))
+            using (var missing = RegionReaderChecks.Draw(640,210,32,false,"已选强化2",chosen))
+            using (var next = RegionReaderChecks.Draw(640,210,32,false,"已选强化2",chosen+"|火上浇油"))
+            using (var first = RegionReaderChecks.Draw(960,380,32,false,"选择强化",openingRow,three,""))
             using (var pool = RegionReaderChecks.Draw(960,380,32,false,"选择强化",row,three,""))
             using (var fewer = RegionReaderChecks.Draw(960,380,32,false,"选择强化",row,two,""))
             using (var show = RegionReaderChecks.Draw(960,380,32,false,"选择强化","循环往复|火上浇油|"+target,two,""))
-            using (var later = RegionReaderChecks.Draw(960,380,32,false,"选择强化","循环往复|神射法师|"+target,two,"")) {
-                pair(first,empty);
-                Check(pair(pool,one).Refresh.Contains("右栏刷新找"+target) && !layout.Summary.IsEmpty, hero+" 应追 "+target);
+            using (var later = RegionReaderChecks.Draw(960,380,32,false,"选择强化","循环往复|神射法师|"+target,two,""))
+            using (var pending = PickChecks.Draw(openingNames,OpeningStream.AvailableTile,-1,PickChecks.Case.First,false))
+            using (var mixed = PickChecks.Draw(openingNames,OpeningStream.AvailableTile,0,PickChecks.Case.First,false))
+            using (var picked = PickChecks.Draw(openingNames,ids[GameData.Augments[chosen].SmallIcon],0,PickChecks.Case.First,false))
+            using (var opened = PickChecks.Draw(rowNames,ids[GameData.Augments[chosen].SmallIcon],-1,PickChecks.Case.First,false)) {
+                using (var icons=GridChecks.Panel(60,ids[GameData.Augments[chosen].SmallIcon],OpeningStream.AvailableTile))
+                using (var g=Graphics.FromImage(opened)) g.DrawImageUnscaled(icons,20,900);
+                Action positive = () => {
+                    engine.Reset();
+                    hasPool = true;
+                    Func<Bitmap,string[],int,Advice> scan = (cards,names,expected) => {
+                        var input=engine.Scan(json,"test",cards);
+                        Check(input!=null && input.Panel!=null && input.Panel.Names.SequenceEqual(names),
+                            hero+" 自绘候选名单未确认");
+                        var advice=engine.Commit(input,time+=100,1,out layout,sharedPool:s=>{seen=s;return null;});
+                        Check(advice.Tips.Length==expected,hero+" 自绘首排时序错误 "+time);
+                        return advice;
+                    };
+                    seen=null;
+                    scan(pending,openingNames,0);
+                    scan(pending,openingNames,3);
+                    Check(seen!=null && seen.Current!=null && seen.Current.Names.SequenceEqual(openingNames) &&
+                        seen.Chosen.Length==0 && !seen.FirstPickObserved,hero+" 空栏首排未确认");
+                    scan(mixed,openingNames,0);
+                    scan(picked,openingNames,0);
+                    scan(picked,openingNames,0);
+                    seen=null;
+                    scan(opened,rowNames,0);
+                    scan(opened,rowNames,3);
+                    Check(seen!=null && seen.FirstPickObserved && seen.Chosen.SequenceEqual(new[]{chosen}),
+                        hero+" 同槽双帧新增图标未确认首选");
+                    engine.Interrupt();
+                };
+                positive();
+                Check(pair(pool,one).Refresh.Contains("右栏刷新找"+target) && !layout.Summary.IsEmpty,
+                    hero+" 应追 "+target);
+                Check(seen!=null && seen.FirstPickObserved && seen.Chosen.SequenceEqual(new[]{chosen}),
+                    hero+" 中断后丢失已确认首选");
                 hasPool = false;
                 var without = read(pool,one);
                 Check(without.Tips.Length==3 && without.Refresh=="" && layout.Summary.IsEmpty,hero+" 沿用旧池");
@@ -47,11 +90,22 @@ namespace HexAssistant {
                 Check(pair(pool,one).Refresh.Contains(target),hero+" 重新确认后应恢复");
                 var card = pair(show,one).Tips[2];
                 Check(card.Highlight && card.Reason.Contains(amount),hero+" 目标出现后漏掉补偿");
-                engine.Reset();
-                pair(first,empty);
+                positive();
                 Check(pair(fewer,one).Refresh=="暂不刷新",hero+" 忽略剩余次数");
                 var third = pair(later,next).Tips[2];
                 Check(!third.Reason.Contains(amount),hero+" 已有两项仍显示第二项收益");
+
+                engine.Reset();
+                pair(first,empty);
+                var conservative = pair(pool,one);
+                Check(seen!=null && seen.Chosen.SequenceEqual(new[]{chosen}) && !seen.FirstPickObserved,
+                    hero+" 只有名单也认出了首选");
+                Check(conservative.Tips.Length==3 &&
+                    conservative.Tips.Select(t=>t.Title).SequenceEqual(rowNames) &&
+                    conservative.Tips.All(t=>!String.IsNullOrWhiteSpace(t.Reason)) &&
+                    !conservative.Refresh.Contains(target),hero+" 无标记时未正常对比");
+                var unearned = pair(show,one).Tips[2];
+                Check(!unearned.Reason.Contains(amount),hero+" 无标记仍计算起始属性");
             }
         }
 
@@ -110,7 +164,7 @@ namespace HexAssistant {
                     Check(advice.Tips.Length==0,tag+" 单帧冒充完整选择");
                     advice = read(later);
                 }
-                bool ok = mode=="未见标记" || mode=="独立边界" || mode=="延迟" || mode=="跳帧" || mode=="边界";
+                bool ok = mode=="延迟" || mode=="跳帧" || mode=="边界";
                 Check(seen!=null && seen.Chosen.SequenceEqual(new[]{row[1]}) && advice.Tips.Length==3,tag+" 未恢复已选");
                 Check(seen.FirstPickObserved==ok && advice.Tips[0].Reason.Contains(bonus)==ok,tag+" 首选补偿错误");
             }
@@ -152,7 +206,7 @@ namespace HexAssistant {
             WholeWindow();
             Panels("芮尔","吞噬灵魂","300生命");
             Panels("拉克丝","超凡邪恶","40法强");
-            Console.WriteLine("第二项入场收益：两名英雄32帧、盒子与重连10帧、首选时序28组，刷新、当前收益和跨轮撤回通过");
+            Console.WriteLine("第二项入场收益：两名英雄有无标记对照、盒子与重连10帧、首选时序28组，刷新、当前收益和跨轮撤回通过");
         }
     }
 }

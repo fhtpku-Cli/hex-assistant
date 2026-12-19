@@ -72,7 +72,7 @@ namespace HexAssistant {
             if (input.Pick >= 0) state = tracker.FollowPick(history,input.Player,input.Count,sampledMs,f.Names);
             else if (!whole) state = tracker.Observe(f,history,input.Player,input.Count,sampledMs);
             else if (input.IconKeys != null && input.History != null)
-                state = tracker.FollowIcons(f,history,input.Player,input.Count,sampledMs);
+                state = tracker.FollowIcons(f,history,input.Player,input.Count,sampledMs,picks.MarkedOpening);
             else state = tracker.Follow(f,history,input.Player,input.Count,sampledMs);
             picks.Remember(input,state,history);
             if (!state.Ready) return new Advice();

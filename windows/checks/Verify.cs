@@ -133,6 +133,7 @@ namespace HexAssistant {
             FirstRollChecks.Run();
             SecondPickChecks.Run();
             SecondOfferChecks.Run();
+            ShortMarkChecks.Run();
             BandRollChecks.Run();
             PartialOfferChecks.Run();
             RefreshTagChecks.Run();

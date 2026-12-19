@@ -23,7 +23,7 @@ namespace HexAssistant {
         // 冲突后仅用旧记录检查包含关系，不把旧记录交给推荐层。
         private string[] confirmed = new string[0];
         private bool paused, firstPickObserved;
-        private string[] openingRow;
+        private bool markedOpening;
         private RandomGrant waiting;
         // 单帧只增加限制。稳定后才允许用同排的普通棱彩排除混沌。
         private int chaosBase = -1;
@@ -34,7 +34,7 @@ namespace HexAssistant {
         // 暂时中断只撤销展示资格，不允许同一局的历史下限和已见集合倒退。
         public void Interrupt() {
             previous = null;
-            openingRow = null;
+            markedOpening = false;
             missingSlot = -1;
             previousOwned = null;
             previousCount = -1;
@@ -164,8 +164,8 @@ namespace HexAssistant {
             if (selected != RandomGrant.None) waiting = selected;
         }
 
-        internal Snapshot FollowIcons(Frame panel, Frame owned, Player player, int count, long timestampMs) {
-            return Sample(panel, owned, player, count, timestampMs, true, true, true);
+        internal Snapshot FollowIcons(Frame panel, Frame owned, Player player, int count, long timestampMs, bool justMarked = false) {
+            return Sample(panel, owned, player, count, timestampMs, true, true, true, null, justMarked);
         }
 
         internal static RandomGrant GrantFor(string name) {
@@ -220,7 +220,7 @@ namespace HexAssistant {
         }
 
         private Snapshot Sample(Frame frame, Frame owned, Player player, int visibleOwnedCount, long timestampMs,
-                                bool dual, bool follow = false, bool independentIcons = false, string[] selectedRow = null) {
+                                bool dual, bool follow = false, bool independentIcons = false, string[] selectedRow = null, bool justMarked = false) {
             // 不跨模式拼两帧，也不把单区模拟赛程当作独立数量证据。
             if (following != follow) Interrupt();
             if (frame == null || player == null || String.IsNullOrWhiteSpace(player.Session)
@@ -253,8 +253,6 @@ namespace HexAssistant {
             bool conflict = expected < -1 || visibleOwnedCount < -1 || (expected >= 0 && count != expected);
             bool known = count >= minimumCount && !conflict && (!dual || visibleOwnedCount >= 0);
             bool complete = known && f.Phase != Phase.Chosen && Complete(f, count);
-            // 没有选中动画时，仅保留紧跟稳定空栏候选的连续两次独立读数。
-            if (!recent || !known || count != 1 || owned == null) openingRow = null;
             // 盒子可能整套替换，数量不变也不能沿用旧名单。出现过候选本身不证明选中。
             if (follow && previous != null && previous.Phase == Phase.Cards &&
                 previous.Current.Names.Contains("潘朵拉的盒子") &&
@@ -274,6 +272,9 @@ namespace HexAssistant {
             bool checkOverlap = follow && complete && f.Phase == Phase.Cards;
             if (waiting != RandomGrant.None && !independentIcons) { Interrupt(); return result; }
             bool matched = false;
+            // 短动画结束后的第一帧只能作为待确认记录。下一帧还要独立读到相同图案。
+            bool afterMark = markedOpening && independentIcons && recent;
+            markedOpening = false;
             if (follow && known && owned == null && count == 0) {
                 // 明确的零本身就是完整空名单，仍须连续两帧。
                 owned = new Frame { Phase = Phase.Chosen };
@@ -287,9 +288,8 @@ namespace HexAssistant {
                 bool valid = record != null && Complete(record, count)
                     && ValidResult(record.Names,selectedRow != null)
                     && !(checkOverlap && f.Names.Intersect(record.Names).Any());
-                // 冲突后即使能重新认出独享图案，也不能沿用冲突前的首排推断轮次。
                 matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
-                if (!valid || (!matched && previousOwned != null && previousOwned.Length != 0)) openingRow = null;
+                markedOpening = justMarked && valid && count == 1 && confirmed.Length == 0;
                 previousOwned = valid ? record.Names : null;
                 bool unchanged = follow && valid && count == confirmed.Length && confirmed.SequenceEqual(record.Names);
                 paused = !matched && (paused || !unchanged);
@@ -297,13 +297,10 @@ namespace HexAssistant {
                     // 盒子可能一换一。只有在空栏看过完整首排，又确实读到其中一项时才计入第二项收益。
                     if (waiting != RandomGrant.None || count != 1) firstPickObserved = false;
                     else if (confirmed.Length == 0) {
-                        // 标记先到或宿主忙时会清空连续读数。只有同槽新图标再次读准，
-                        // 才能使用本帧已核对的原排。无标记的独立名单仍需先前看清的首排。
-                        var first = selectedRow ?? openingRow;
-                        firstPickObserved = first != null && first.Contains(record.Names[0]) &&
-                            first.All(n => GrantFor(n) == RandomGrant.None);
+                        // 名单和旧候选同名也可能来自漏拍的随机替换，只有选中标记能证明普通首选。
+                        firstPickObserved = afterMark || (selectedRow != null && selectedRow.Contains(record.Names[0]) &&
+                            selectedRow.All(n => GrantFor(n) == RandomGrant.None));
                     }
-                    if (count > 0) openingRow = null;
                     // 已选数量增加不撤销同局的已见记录：曾有两帧证据的候选在整局都可用于保守排除。
                     if (waiting != RandomGrant.None || (chaosBase >= 0 && count > chaosBase)) ClearChaos();
                     else if (count < chaosBase) chaosBase = count;
@@ -348,7 +345,6 @@ namespace HexAssistant {
                     for (int i = 0; i < tones.Length; i++)
                         if (tones[i] == prior.ButtonTones[i]) f.ButtonTones[i] = tones[i];
                 }
-                if (count == 0 && recent) openingRow = (string[])f.Names.Clone();
                 result.FirstPickObserved = firstPickObserved;
                 f.Seen = seen.ToArray();
                 result.Ready = true;
