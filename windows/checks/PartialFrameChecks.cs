@@ -163,7 +163,7 @@ namespace HexAssistant {
                         host.Current.Refresh == summary,"稳定后预期 ["+summary+"]，实际 ["+
                         (host.Current == null ? "隐藏" : host.Current.Refresh)+"]");
                 };
-                const string target = "左栏升阶找巨像的勇气，余2次";
+                const string target = "左栏升阶找巨像的勇气，刷新余2次";
                 expect(full,target);
                 Require(submit(full) && !submit(left) && !host.Visible,"忙时未撤回");
                 SessionChecks.Drain(host);

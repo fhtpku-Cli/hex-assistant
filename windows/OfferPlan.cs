@@ -121,7 +121,8 @@ namespace HexAssistant {
                 }
                 var candidates = separate ? pools[i] : pool;
                 string tier = GameData.Augments[names[i]].Tier;
-                if (frame.Golden != null && frame.Golden[i]) tier = NextTier(tier);
+                bool upgrade = frame.Golden != null && frame.Golden[i];
+                if (upgrade) tier = NextTier(tier);
                 if (!KnownTier(tier) || candidates == null || candidates.Length == 0) {
                     complete = false;
                     continue;
@@ -133,7 +134,8 @@ namespace HexAssistant {
                 bool covered = slots.Any(j => j != i && scores[j].Value >= scores[i].Value &&
                     scores[j].Floor >= scores[i].Floor);
                 int cost = covered ? 0 : lostFloor + Math.Max(0, 10 - gap);
-                int margin = left(i) == 1 ? 15 : left(i) == 2 ? 10 : 7;
+                // 升阶标记只证明下一刷。剩余刷新数不能证明有多次升阶机会。
+                int margin = upgrade || left(i) == 1 ? 15 : left(i) == 2 ? 10 : 7;
                 bool scored = false, known = true;
                 int required = Math.Max(70,scores[best].Value + margin + cost);
                 string local = null;
@@ -201,9 +203,10 @@ namespace HexAssistant {
                     tips[swap].Highlight = false;
                 }
                 tips[swap].Label = "可刷新";
-                string action = frame.Golden != null && frame.Golden[swap] ? "升阶" : "刷新";
+                bool upgrading = frame.Golden != null && frame.Golden[swap];
+                string action = upgrading ? "升阶" : "刷新";
                 advice.Refresh = (count == 3 ? "左中右"[swap].ToString() : "第" + (swap + 1)) + "栏" + action + "找" + target;
-                string rest = "，余" + left(swap) + "次";
+                string rest = (upgrading && left(swap) > 1 ? "，刷新余" : "，余") + left(swap) + "次";
                 if (advice.Refresh.Length + rest.Length <= 26) advice.Refresh += rest;
             } else if (complete && considered) {
                 advice.Refresh = !separate && frame.Remaining == 1 ? "留住最后一次刷新" : "暂不刷新";

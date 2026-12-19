@@ -365,19 +365,24 @@ namespace HexAssistant {
             var s = new Snapshot { Phase = Phase.Cards, Ready = true, Current = f, Chosen = new[] { n[5] },
                 Player = new Player { Champion = "芮尔", ExpectedPicks = 1 } };
             var pools = new[] { null, new[] { n[4], n[5], n[0], n[3], n[3] }, new[] { prism } };
-            int goldCalls = 0, prismCalls = 0;
+            int goldCalls = 0, prismCalls = 0, goldValue = 87;
             Func<Snapshot,string,Rating> rate = (state, name) => {
                 if (name == n[0]) return Score(75, 55);
                 if (name == silver) return Score(60, 40);
                 if (name == n[2]) return Score(45, 40);
-                if (name == n[3]) { goldCalls++; return Score(87, 52); }
+                if (name == n[3]) { goldCalls++; return Score(goldValue, 52); }
                 if (name == prism) { prismCalls++; return Score(91, 52); }
                 throw new Exception("已选或已见不应参与评分");
             };
             Func<Advice> run = () => OfferPlan.BySlot(s, pools, rate);
             var a = run();
-            Check(a.Tips[1].Label == "可刷新" && a.Refresh.Contains(n[3]) && a.Refresh.Contains("升阶") &&
-                goldCalls == 1 && prismCalls == 1 && a.Tips.Count(t => t.Highlight) == 1, "银升金多一次机会，净收益胜过金升棱彩");
+            Check(a.Tips[2].Label == "可刷新" && a.Refresh.Contains(prism) && a.Refresh.Contains("升阶") &&
+                goldCalls == 1 && prismCalls == 1 && a.Tips.Count(t => t.Highlight) == 1, "多一次普通刷新不能压过更强的升阶目标");
+            f.CanReroll[2] = false;
+            Check(run().Tips.All(t => t.Label != "可刷新"), "升阶提升十二分，不因余两次放宽");
+            goldValue = 90;
+            Check(run().Refresh == "中栏升阶找" + n[3] + "，刷新余2次", "达到升阶门槛后区分刷新余量");
+            f.CanReroll[2] = true;
             f.SlotRemaining[2] = 2;
             a = run();
             Check(a.Tips[2].Label == "可刷新" && a.Refresh.Contains(prism) && a.Refresh.Length <= 26, "次数相同时优先更大收益");
@@ -398,6 +403,7 @@ namespace HexAssistant {
             Check(OfferPlan.BySlot(s, pools, weakPrism).Tips[1].Label == "可刷新", "棱彩普通刷新仍可换同品质目标");
             pools[1] = new[] { n[3] };
             f.Names[1] = n[1];
+            goldValue = 87;
             Func<Snapshot,string,Rating> sameTier = (state, name) => name == n[1] ? Score(60, 40) : rate(state, name);
             run = () => OfferPlan.BySlot(s, pools, sameTier);
             f.Tier = "金色";
@@ -430,7 +436,9 @@ namespace HexAssistant {
             a = OfferPlan.BySlot(s, null, sameTier);
             Check(a.Tips.Length == 3 && a.Refresh == "", "无池保留三条基础提示");
             pools[2] = new[] { prism };
-            Check(run().Tips[2].Label == "可刷新", "共享次数加独立升阶");
+            Check(run().Tips[1].Label == "可刷新", "共享余量只放宽普通目标的门槛");
+            f.CanReroll[1] = false;
+            Check(run().Tips[2].Label == "可刷新", "普通栏锁定后仍可用共享次数升阶");
             f.Remaining = -1;
             Check(run().Refresh == "", "升阶标记不能代替次数");
             Four(n, silver);

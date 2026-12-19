@@ -17,8 +17,8 @@ namespace HexAssistant {
         const string ChangedFull3 = "金色刷新1次|刷新1次|刷新0次";
         const string Full4 = "金色刷新2次|刷新1次|刷新0次|刷新3次";
         const string MidMissing4 = "金色刷新2次|刷新次|刷新0次|刷新3次";
-        const string Target3 = "左栏升阶找巨像的勇气，余2次";
-        const string Target4 = "第1栏升阶找巨像的勇气，余2次";
+        const string Target3 = "左栏升阶找巨像的勇气，刷新余2次";
+        const string Target4 = "第1栏升阶找巨像的勇气，刷新余2次";
 
         static void Require(bool ok, string msg) {
             if (!ok) throw new InvalidOperationException("交替次数窗口：" + msg);

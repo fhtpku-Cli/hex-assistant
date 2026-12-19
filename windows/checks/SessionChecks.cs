@@ -303,6 +303,7 @@ namespace HexAssistant {
             var json = AnalysisChecks.Sample("芮尔");
             var session = "first";
             bool pool = true;
+            string slotTarget = "巨像的勇气";
             int sharedCalls = 0;
             var watch = Stopwatch.StartNew();
             using (var owner = new TestOwner { FormBorderStyle = FormBorderStyle.None, Opacity = 0,
@@ -319,7 +320,7 @@ namespace HexAssistant {
             using (var blank = new Bitmap(720,300)) {
                 Check(!SystemInformation.VirtualScreen.IntersectsWith(owner.Bounds), "宿主必须离屏");
                 owner.Show();
-                using (var host = new SessionHost(owner, s => pool ? new[] { new[] { "巨像的勇气" }, null, null } : null, () => now,
+                using (var host = new SessionHost(owner, s => pool ? new[] { new[] { slotTarget }, null, null } : null, () => now,
                     state => { sharedCalls++; return new[] { "吞噬灵魂" }; })) {
                     Action<Bitmap,Bitmap> submit = (panel, history) => {
                         now += 100;
@@ -340,6 +341,23 @@ namespace HexAssistant {
                     Check(host.Current.Refresh.Contains("巨像的勇气"), "升阶目标");
                     pool = false; step(cards,zero,3);
                     Check(host.Current.Refresh == "", "池撤回");
+                    pool = true;
+                    // 同一个棱彩目标提升 12 分。升阶只认眼前一次，下一刷按新卡的品质和剩余次数重算。
+                    slotTarget = "热舞怪兽";
+                    using (var first = RegionReaderChecks.Draw(960,380,32,false,"选择强化","火上浇油|循环往复|坦克引擎",
+                        "金色刷新3次|刷新0次|刷新0次",""))
+                    using (var next = RegionReaderChecks.Draw(960,380,32,false,"选择强化","科学狂人|循环往复|坦克引擎",
+                        "刷新2次|刷新0次|刷新0次",""))
+                    using (var last = RegionReaderChecks.Draw(960,380,32,false,"选择强化","战争交响乐|循环往复|坦克引擎",
+                        "刷新1次|刷新0次|刷新0次","")) {
+                        step(first,zero,0); step(first,zero,3);
+                        Check(host.Current.Refresh == "暂不刷新", "刷新余量不能充当升阶次数");
+                        step(next,zero,0); step(next,zero,3);
+                        Check(host.Current.Refresh == "左栏刷新找热舞怪兽，余2次", "升阶后普通刷新可追同品质目标");
+                        step(last,zero,0); step(last,zero,3);
+                        Check(host.Current.Refresh == "暂不刷新", "只剩一次普通刷新时重新比较");
+                    }
+                    pool = false;
                     Check(sharedCalls == 0, "独立槽不能借用共享池");
                     step(sharedCards,zero,0); step(sharedCards,zero,3);
                     Check(sharedCalls == 1, "共享次数稳定后才读取合法池");
