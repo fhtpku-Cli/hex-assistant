@@ -44,15 +44,17 @@ namespace HexAssistant {
                         if (j==0) Expect(!state.Ready,root+" stale");
                     }
                     if (scene.Phase==Phase.Chosen) Expect(state.Chosen.SequenceEqual(scene.Labels),root+" chosen");
-                    var advice = Advisor.Evaluate(state);
-                    var layout = state.Ready ? Layout.Place(bounds,state.Phase,state.Current.Anchors,dpi) : new Placement();
+                    var advice = Simulator.Recommend(state);
+                    var layout = state.Ready ? Layout.Place(bounds,state.Phase,state.Current.Anchors,dpi,
+                        !string.IsNullOrWhiteSpace(advice.Refresh)) : new Placement();
                     int n = scene.Phase==Phase.Cards ? 3 : scene.Phase==Phase.Shop ? 1 : 0;
                     Expect(advice.Tips.Length==n && layout.Strips.Length==n,root+" tips="+advice.Tips.Length+" strips="+layout.Strips.Length);
                     if (layout.Strips.Length==n && advice.Tips.Length==n) pass++;
                     if (n>0 && n==advice.Tips.Length && n==layout.Strips.Length) {
                         foreach(var t in layout.Strips) Expect(bounds.Contains(t) && !state.Current.Anchors.Any(a=>a.IntersectsWith(t)),root+" collision");
                         if (n==3) {
-                            Expect(layout.Summary.Width>0 && !string.IsNullOrWhiteSpace(advice.Refresh),root+" refresh summary");
+                            Expect(layout.Summary.IsEmpty == string.IsNullOrWhiteSpace(advice.Refresh),root+" refresh summary");
+                            Expect(advice.Refresh == (i==0 ? "暂不刷新" : ""),root+" pool "+advice.Refresh);
                             Expect(advice.Tips.Select(t=>t.Title).SequenceEqual(scene.Labels),root+" card order");
                         } else {
                             var title = advice.Tips[0].Title;

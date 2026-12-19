@@ -32,8 +32,8 @@ try {
         [IO.File]::Delete($payload)
     }
     $desktop = (Resolve-Path ".cache/windows-bin/HexAssistant-Offline.exe").Path
-    if ([Reflection.AssemblyName]::GetAssemblyName($desktop).Version -lt [version]"0.2.3.0") {
-        throw "Rebuild the desktop application 0.2.3.0 or newer with --self-check before testing installation"
+    if ([Reflection.AssemblyName]::GetAssemblyName($desktop).Version -lt [version]"0.2.4.0") {
+        throw "Rebuild the desktop application 0.2.4.0 or newer with --self-check before testing installation"
     }
     $standard = Join-Path $lab "Desktop.exe"
     & $compiler @options /r:System.Core.dll "/resource:$desktop,payload" "/out:$standard" windows\setup\Setup.cs
@@ -98,7 +98,7 @@ try {
                 @(Get-ChildItem -Force -LiteralPath $root).Count -ne 1) { throw "Running desktop changed" }
             if (!$child.WaitForExit(30000)) { throw "Installed desktop check timed out" }
             if ($child.ExitCode -ne 0) { throw "Installed desktop check failed: $($child.ExitCode)" }
-            Write-Output "Installed desktop passed: $($child.ExitTime.Subtract($child.StartTime).TotalMilliseconds) ms, setup flags rejected with 2 without changes, uninstall refused, timed sampling, interrupted read, recovery, purchase, card swap, second round, close, missing history"
+            Write-Output "Installed desktop passed: $($child.ExitTime.Subtract($child.StartTime).TotalMilliseconds) ms, setup flags rejected with 2 without changes, uninstall refused, desktop OCR playback, timed sampling, interrupted read, recovery, purchase, card swap, second round, close, missing history"
         } finally {
             if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
             $child.Dispose()

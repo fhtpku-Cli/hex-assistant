@@ -23,6 +23,7 @@ namespace HexAssistant {
         Task<Frame> pending;
         Placement placement;
         Advice advice;
+        internal Advice CurrentAdvice { get { return placement == null ? null : advice; } }
         float scale = 1;
         const string MissingOcr = "请安装 Windows 简体中文光学字符识别后重启";
         int generation, pendingGeneration, duration;
@@ -213,8 +214,9 @@ namespace HexAssistant {
             Invalidate();
             duration = SceneIndex == 0 || frame.Phase == Phase.Cards ? 9000 : frame.Phase == Phase.Shop ? 7000 : 3500;
             if (state.Ready) {
-                advice = Advisor.Evaluate(state);
-                Placement p = HexAssistant.Layout.Place(CanvasBounds, state.Phase, state.Current.Anchors, scale);
+                advice = Simulator.Recommend(state);
+                Placement p = HexAssistant.Layout.Place(CanvasBounds, state.Phase, state.Current.Anchors, scale,
+                    !String.IsNullOrWhiteSpace(advice.Refresh));
                 if (p.Strips.Length > 0 && p.Strips.Length == advice.Tips.Length) placement = p;
                 DisplayStrips();
             }

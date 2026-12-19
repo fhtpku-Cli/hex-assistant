@@ -171,6 +171,41 @@ namespace HexAssistant {
             }
         }
 
+        // 使用默认桌面的素材、系统 OCR 与同一回放入口。字幕和场景标签不参与推荐。
+        static int DesktopPlayback() {
+            var reader=new TitleReader();
+            if (!reader.Available) return 50;
+            var evidence=new Evidence();
+            var scenes=Simulator.Scenes();
+            var size=new Size(1440,810);
+            string[] best={"吞噬灵魂","吞噬灵魂|星界躯体","","","坦克引擎","面包和黄油","","千变者贾修","","基克的聚合",""};
+            if (scenes.Length!=best.Length) return 51;
+            for (int i=0; i<scenes.Length; i++) {
+                var scene=scenes[i];
+                for (int pass=0; pass<2; pass++) {
+                    using (var image=Simulator.Draw(scene,size,1)) {
+                        var frame=Detector.Detect(image,reader);
+                        var state=evidence.Step(frame,scene.Player);
+                        if (frame.Phase!=scene.Phase || !frame.Names.SequenceEqual(scene.Labels) ||
+                            frame.Remaining!=scene.Remaining) return 60+i;
+                        if (pass==0) {
+                            if (state.Ready) return 80+i;
+                            continue;
+                        }
+                        var advice=Simulator.Recommend(state);
+                        if (state.Chosen.Length!=scene.Player.ExpectedPicks || advice.Refresh!=(i==0 ? "暂不刷新" : "") ||
+                            String.Join("|",advice.Tips.Where(t=>t.Highlight).Select(t=>t.Title))!=best[i] ||
+                            (advice.Tips.Length==0)!=(best[i].Length==0)) return 80+i;
+                        if (advice.Tips.Length==0) continue;
+                        var layout=Layout.Place(new Rectangle(Point.Empty,size),frame.Phase,frame.Anchors,1,
+                            !String.IsNullOrEmpty(advice.Refresh));
+                        if (!Paint(size,layout,advice)) return 80+i;
+                    }
+                }
+            }
+            return 0;
+        }
+
         const string Names="钢化你心|火上浇油|循环往复";
         internal static int Run() {
             var analysis=new Analysis();
@@ -201,7 +236,8 @@ namespace HexAssistant {
                         if (advice.Tips.Length>0 && !Paint(canvas.Size,layout,advice)) return 40+stage;
                     }
                 }
-                return Timed(zero,one,shop);
+                int result=System.Threading.Tasks.Task.Run(() => DesktopPlayback()).GetAwaiter().GetResult();
+                return result==0 ? Timed(zero,one,shop) : result;
             }
         }
     }

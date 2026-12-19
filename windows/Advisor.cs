@@ -1,3 +1,5 @@
+#if CHECKS
+// 仅为旧版演示对照用例保留，不编入桌面程序。
 using System;
 using System.Linq;
 
@@ -119,3 +121,4 @@ namespace HexAssistant {
         }
     }
 }
+#endif

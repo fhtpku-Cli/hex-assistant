@@ -74,6 +74,7 @@ namespace HexAssistant {
             ChosenPersistsThroughQuiet();
             ChosenMismatchBlocksReady();
             ChosenConflictPauses();
+            ChosenPositionChanges();
             DisconnectClearsAndNoBackfill();
             ReconnectChosenRecovery();
             ShopReadyOnlyWhenStable();
@@ -164,6 +165,26 @@ namespace HexAssistant {
             Player p2 = P("s1", "芮尔", 2);
             e2.Step(Chosen(new string[] { "吞噬灵魂" }), p2);
             Check(e2.Step(Chosen(new string[] { "吞噬灵魂" }), p2).Chosen.Length == 0, "数量不一致的 Chosen 记录不得采信");
+            _samples++;
+        }
+
+        private static void ChosenPositionChanges() {
+            _tag = "独立名单移位";
+            var e = new Evidence();
+            var p = P("s1", "芮尔", 1);
+            var f = Chosen(new[] { "吞噬灵魂" });
+            f.Anchors = new[] { new Rectangle(10, 20, 120, 150) };
+            e.Step(f,p);
+            f.Anchors[0].Offset(2,0);
+            Check(e.Step(f,p).Chosen.Length == 0, "同一个输入对象移动后不能和旧帧拼接");
+            Check(e.Step(f,p).Chosen.Length == 1, "新位置再读一次才能确认");
+            var wrong = Chosen(new[] { "火上浇油" });
+            wrong.Anchors = f.Anchors;
+            for (int i=0; i<4; i++) Check(e.Step(wrong,p).Chosen.Length == 0, "同数异名不覆盖已选");
+            e.Step(Shop(),p);
+            Check(!e.Step(Shop(),p).Ready, "冲突后不沿用旧出装");
+            e.Step(f,p); e.Step(f,p);
+            Check(!e.Step(Shop(),p).Ready && e.Step(Shop(),p).Ready, "完整名单恢复后重新确认商店");
             _samples++;
         }
 

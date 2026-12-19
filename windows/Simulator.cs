@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Reflection;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace HexAssistant {
@@ -15,6 +16,14 @@ namespace HexAssistant {
             "跌至半血以下时持续回血", "参与击杀叠生命，阵亡掉层", "获得余震和冰川增幅", "提升 Q 技能急速" };
         static readonly int[] Hues = { 0x104454, 0x492b2c, 0x362f58, 0x412240, 0x292f60, 0x4d3825, 0x243f55, 0x142f5d };
         const int Gold = 0xe6bf77, Ice = 0x72dbd9, Paper = 0xfff1cf;
+
+        // 只有本程序自绘的八张金卡使用此池。实际会话必须另有可刷证据。
+        internal static Advice Recommend(Snapshot state) {
+            if (!state.Ready) return new Advice();
+            if (state.Phase == Phase.Shop) return ItemPlan.Shop(state);
+            // 保留已见项供引擎判断重现的不确定性，不提前缩小池子。
+            return OfferPlan.Cards(state,Names);
+        }
 
         static Scene Shot(string caption, Phase phase, int picks, int left, int level, params int[] ids) {
             bool upgraded = level > 9;
@@ -30,7 +39,7 @@ namespace HexAssistant {
                 Shot("刷新中间一张", Phase.Cards, 0, 1, 3, 0, 3, 2),
                 Shot("已选吞噬灵魂", Phase.Chosen, 1, -1, 3, 0),
                 Shot("回到冰桥", Phase.Quiet, 1, -1, 5),
-                Shot("第二轮 · 两种思路", Phase.Cards, 1, 2, 9, 4, 6, 5),
+                Shot("第二轮选择", Phase.Cards, 1, 2, 9, 4, 6, 5),
                 Shot("刷新右侧一张", Phase.Cards, 1, 1, 9, 4, 6, 7),
                 Shot("已选面包和黄油", Phase.Chosen, 2, -1, 9, 0, 7),
                 Shot("打开商店", Phase.Shop, 2, -1, 9),
@@ -310,7 +319,8 @@ namespace HexAssistant {
                     names.Add(name);
                 }
             }
-            return new Frame { Phase=phase, Anchors=panels.ToArray(), Names=names.ToArray(), Remaining=remaining, Tier="金色" };
+            return new Frame { Phase=phase, Anchors=panels.ToArray(), Names=names.ToArray(), Remaining=remaining, Tier="金色",
+                CanReroll=phase==Phase.Cards && remaining>=0 ? Enumerable.Repeat(remaining>0,names.Count).ToArray() : null };
         }
     }
 }
