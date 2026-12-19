@@ -17,6 +17,7 @@ namespace HexAssistant {
 
         internal bool AwaitingPick { get { return picks.AwaitingPick; } }
         internal void Interrupt() { tracker.Interrupt(); picks.Clear(); }
+        internal void InterruptColumns(bool[] unchanged) { tracker.InterruptColumns(unchanged); picks.Clear(); }
 
         internal bool PausePanel(Player player, long time, Rectangle icons, Observation frame = null) {
             if (icons.IsEmpty || lastIcons != icons || (frame != null && frame.Compact != lastCompact) ||

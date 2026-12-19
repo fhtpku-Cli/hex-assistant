@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace HexAssistant {
@@ -22,6 +23,15 @@ namespace HexAssistant {
         }
 
         internal CardChanges Resample(Bitmap canvas) { return new CardChanges(canvas,areas,true,relative); }
+
+        // 只在独立帧已触发撤回时用。逐栏的强弱边缘须完全一致，不能用整排撤回的噪点容差。
+        internal bool[] Unchanged(CardChanges next) {
+            var same = new bool[areas.Length];
+            if (areas.Length != next.areas.Length) return same;
+            for (int i=0; i<same.Length; i++)
+                same[i] = areas[i] == next.areas[i] && counts[i].SequenceEqual(next.counts[i]);
+            return same;
+        }
 
         internal bool Differs(CardChanges next) {
             if (areas.Length != next.areas.Length) return true;

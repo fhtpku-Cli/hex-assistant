@@ -19,7 +19,7 @@ namespace HexAssistant {
             internal Rectangle Owned, Proof;
             internal Rectangle[] Regions, Buttons;
 #if !RECOGNITION_ONLY
-            internal CardChanges Changes, Records, Markers;
+            internal CardChanges Changes, Records, Markers, Columns;
 #endif
             internal int Count;
             internal Point Origin;

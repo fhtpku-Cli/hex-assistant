@@ -12,6 +12,9 @@ namespace HexAssistant {
         private long last = -1;
         private string session, champion;
         private Snapshot previous;
+        // 仅用于排除已见目标。中间独立画面不能作为一次确认。
+        private Snapshot interruptedRow;
+        private string[] interruptedOwned;
         // 只记住相邻两帧之间的唯一差异。数值只用于排除真实变化，不传给建议层。
         private int missingSlot = -1, observedDigit;
         private long pairStart;
@@ -33,12 +36,27 @@ namespace HexAssistant {
 
         // 暂时中断只撤销展示资格，不允许同一局的历史下限和已见集合倒退。
         public void Interrupt() {
+            interruptedRow = null;
+            interruptedOwned = null;
             previous = null;
             markedOpening = false;
             missingSlot = -1;
             previousOwned = null;
             previousCount = -1;
             paused = true;
+        }
+
+        // 连续多张独立画面只能逐步删去变化栏。原排和下一排必须各有完整的已选读数。
+        internal void InterruptColumns(bool[] unchanged) {
+            var row = interruptedRow ?? previous;
+            var owned = interruptedOwned ?? previousOwned;
+            Interrupt();
+            if (row == null || owned == null || row.Phase != Phase.Cards || waiting != RandomGrant.None ||
+                !owned.SequenceEqual(confirmed) || row.Current.Names.Contains("潘朵拉的盒子") ||
+                unchanged.Length != row.Current.Names.Length || row.Current.Names.Intersect(owned).Any()) return;
+            for (int i=0; i<unchanged.Length; i++) if (!unchanged[i]) row.Current.Names[i] = null;
+            interruptedRow = row;
+            interruptedOwned = owned;
         }
 
         public void Reset() {
@@ -240,6 +258,13 @@ namespace HexAssistant {
             return true;
         }
 
+        void RememberColumns(Frame prior, Frame current) {
+            for (int i = 0; i < current.Names.Length; i++) {
+                if (prior.Anchors[i] == current.Anchors[i] && prior.Names[i] == current.Names[i] && !seen.Contains(current.Names[i]))
+                    seen.Add(current.Names[i]);
+            }
+        }
+
         private Snapshot Sample(Frame frame, Frame owned, Player player, int visibleOwnedCount, long timestampMs,
                                 bool dual, bool follow = false, bool independentIcons = false, string[] selectedRow = null, bool justMarked = false) {
             // 不跨模式拼两帧，也不把单区模拟赛程当作独立数量证据。
@@ -267,6 +292,10 @@ namespace HexAssistant {
             session = player.Session;
             champion = player.Champion;
 
+            var interrupted = interruptedRow;
+            var oldOwned = interruptedOwned;
+            interruptedRow = null;
+            interruptedOwned = null;
             var result = Copy(frame, player);
             var f = result.Current;
             int expected = player.ExpectedPicks;
@@ -309,6 +338,11 @@ namespace HexAssistant {
                 bool valid = record != null && Complete(record, count)
                     && ValidResult(record.Names,selectedRow != null)
                     && !(checkOverlap && f.Names.Intersect(record.Names).Any());
+                if (valid && recent && checkOverlap && interrupted != null && count == confirmed.Length &&
+                    oldOwned.SequenceEqual(record.Names) &&
+                    SameBuild(interrupted.Player,player) && interrupted.Current.Names.Length == f.Names.Length &&
+                    interrupted.Current.HasAvailableSlot == f.HasAvailableSlot)
+                    RememberColumns(interrupted.Current,f);
                 matched = valid && previousOwned != null && previousOwned.SequenceEqual(record.Names);
                 markedOpening = justMarked && valid && count == 1 && confirmed.Length == 0;
                 previousOwned = valid ? record.Names : null;
@@ -362,10 +396,7 @@ namespace HexAssistant {
             // 连刷时相邻槽可能先变化。只记下连续同位读到的名字，不据此认定已选或放行贴条。
             if (f.Phase == Phase.Cards && prior.Phase == Phase.Cards && prior.Names.Length == f.Names.Length &&
                 !prior.Names.Intersect(confirmed).Any() && !f.Names.Intersect(confirmed).Any()) {
-                for (int i = 0; i < f.Names.Length; i++) {
-                    if (prior.Anchors[i] == f.Anchors[i] && prior.Names[i] == f.Names[i] && !seen.Contains(f.Names[i]))
-                        seen.Add(f.Names[i]);
-                }
+                RememberColumns(prior,f);
             }
             if (!stable) return result;
             if (f.Phase == Phase.Cards && !f.Names.Intersect(confirmed).Any()) {
