@@ -26,6 +26,7 @@ namespace HexAssistant {
         public int[] AbilityRanks; // 按 Q、W、E、R 排列。全缺为 null，单槽未知为 -1，0 才是未学习。
         public bool HasSnowball; // 只接受本人当前召唤师技能明确显示的标记。
         public bool HasFlash;
+        internal bool SpellsKnown; // 两个不同的已知技能，标识和中文名均相符时才据此排除。
         // 只保存能影响判断的区间，不从属性变化推断已选或反算层数。
         public bool HighHealth, HighPower, HighHaste, HighMana;
         public ResourceKind Resource;

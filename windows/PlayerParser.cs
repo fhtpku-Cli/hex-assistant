@@ -21,6 +21,25 @@ namespace HexAssistant {
             return value >= threshold && value <= Int32.MaxValue;
         }
 
+        // 只认本机历史中可逐一核对的当前技能。重生、空槽和未知替换不能证明未携带。
+        enum Spell { Unknown, Flash, Snowball, Ghost, Rocket }
+        static Spell ReadSpell(object slot, out bool confirmed) {
+            confirmed = false;
+            Spell spell;
+            string expected;
+            switch (Get(slot, "rawDisplayName") as string) {
+                case "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName": spell = Spell.Flash; expected = "闪现"; break;
+                case "GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName": spell = Spell.Snowball; expected = "标记"; break;
+                case "GeneratedTip_SummonerSpell_SummonerHaste_DisplayName": spell = Spell.Ghost; expected = "幽灵疾步"; break;
+                case "GeneratedTip_Spell_Augment_GetJinxed_DisplayName": spell = Spell.Rocket; expected = "罪恶快感！"; break;
+                default: return Spell.Unknown;
+            }
+            // 仅标识仍可支持原有的正向判断，出现互相矛盾的名称则作废。
+            if (!((Map)slot).ContainsKey("displayName")) return spell;
+            confirmed = Object.Equals(Get(slot,"displayName"), expected);
+            return confirmed ? spell : Spell.Unknown;
+        }
+
         public static Player Parse(string json, string session, bool strictInventory = false) {
             double seconds;
             bool loading;
@@ -120,8 +139,9 @@ namespace HexAssistant {
                 if (ranks[i] < 0 || ranks[i] > 6) ranks[i] = -1;
             if (ranks.All(n => n < 0)) ranks = null;
             var spells = Get(self, "summonerSpells") as Map;
-            var names = new[] { "summonerSpellOne", "summonerSpellTwo" }.Select(slot =>
-                Get(Get(spells, slot), "rawDisplayName") as string).ToArray();
+            bool firstKnown, secondKnown;
+            var first = ReadSpell(Get(spells,"summonerSpellOne"), out firstKnown);
+            var second = ReadSpell(Get(spells,"summonerSpellTwo"), out secondKnown);
             var stats = Get(active, "championStats");
             var kind = Get(stats, "resourceType") as string;
             var resource = String.IsNullOrWhiteSpace(kind) ? ResourceKind.Unknown :
@@ -135,8 +155,9 @@ namespace HexAssistant {
             start = GameStart(events, seconds, level.Value, out wave);
             loading = seconds >= 0 && seconds < 1 && level.Value == 1 && events != null && events.Length == 0;
             return new Player { Session = session, Champion = champion, Level = level.Value,
-                                HasSnowball = names.Contains("GeneratedTip_SummonerSpell_SummonerSnowball_DisplayName"),
-                                HasFlash = names.Contains("GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"),
+                                HasSnowball = first == Spell.Snowball || second == Spell.Snowball,
+                                HasFlash = first == Spell.Flash || second == Spell.Flash,
+                                SpellsKnown = firstKnown && secondKnown && first != second,
                                 Resource = resource,
                                 HighMana = resource == ResourceKind.Mana && AtLeast(stats, "resourceMax", 1200),
                                 HighHealth = AtLeast(stats, "maxHealth", 5000),

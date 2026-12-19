@@ -34,8 +34,10 @@ namespace HexAssistant {
             }
             // 技能槽可能已被替换；历史拿过雪球强化不等于当前仍带雪球。
             // 这些强化只改写技能本身，前提是本人当前确实带着对应的召唤师技能。
-            if ((name == "弹球" || name == "冰雪爆裂") && !s.Player.HasSnowball) return null;
-            if ((name == "闪光弹" || name == "闪现向前") && !s.Player.HasFlash) return null;
+            if ((name == "弹球" || name == "冰雪爆裂") && !s.Player.HasSnowball)
+                return s.Player.SpellsKnown ? Rating.NoTrigger("当前没有雪球，无法触发") : null;
+            if ((name == "闪光弹" || name == "闪现向前") && !s.Player.HasFlash)
+                return s.Player.SpellsKnown ? Rating.NoTrigger("当前没有闪现，无法触发") : null;
             // kiwi_bigbrain_summary 明确法强提供护盾。不会从法强推断已选或护盾是否转好。
             if (name == "超强大脑" && s.Player.HighPower && !picks.Contains("魔法转物理"))
                 return Score(86, 79, "已有高法强，护盾吸收更多伤害");
