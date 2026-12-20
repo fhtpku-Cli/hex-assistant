@@ -48,6 +48,8 @@ namespace HexAssistant {
                 using (var g=Graphics.FromImage(conflict))
                 using (var text=RegionReaderChecks.Draw(640,134,24,false,"已选强化1",first[2]))
                     g.DrawImageUnscaled(text,1050,920);
+                ClosingConflicts(grid, opening, picked);
+                ClosingMark(owner, grid, opening, later);
                 var proof=new Analysis(grid).Scan(before,"冲突",conflict);
                 Check(proof!=null && proof.History!=null && proof.History.Names.SequenceEqual(new[]{first[2]}),"同图异名反例");
                 string[] pass={"正常","买装","独立关店","独立关卡","独立动画","忙时关店","买装关店","忙时买装","忙时买装重开"};
@@ -119,6 +121,86 @@ namespace HexAssistant {
                 }
                 Console.WriteLine("共用图案：连续恢复 {0}，中断及冲突拒绝 {1}",pass.Length,fail.Length);
             }
+        }
+
+        static void ClosingConflicts(OwnedGrid grid, Bitmap opening, Bitmap marked) {
+            var app = new Analysis(grid);
+            var open = app.Scan(before, "复核", opening);
+            var picked = app.Scan(before, "复核", marked);
+            foreach (string test in new[] { "边界", "同刻", "超时", "待选", "位移", "异名", "数量", "换布局", "中断", "未撤回" }) {
+                app.Reset();
+                app.Confirm(open, 100, 1); app.Confirm(open, 200, 1);
+                app.Confirm(picked, 300, 1); app.Confirm(picked, 400, 1);
+                var late = app.Scan(before, "复核", marked);
+                if (test == "待选") late.Panel.HasAvailableSlot = true;
+                if (test == "位移") late.Panel.Anchors[0].Offset(1, 0);
+                if (test == "异名") late.History = new Frame { Phase = Phase.Chosen, Names = new[] { first[2] } };
+                if (test == "数量") late.Count++;
+                if (test == "换布局") late.Compact = !late.Compact;
+                long stamp = test == "同刻" ? 400 : test == "超时" ? 1151 : 1150;
+                Check(app.PausePanel(picked.Player, 1150, picked.Owned, closingScan: true), test + " 未进入复核");
+                if (test == "中断") app.Interrupt();
+                bool accepted = app.PausePanel(late.Player, stamp, late.Owned, late, closingScan: test != "未撤回");
+                Check(accepted == (test == "边界"), test + " 复核结果");
+                if (accepted) Check(!app.PausePanel(late.Player, stamp, late.Owned, late, closingScan: true), "重复消费");
+            }
+        }
+
+        // 两次完整标记已经确认。额外的识别在收起选牌后返回，只能否决原记录。
+        static void ClosingMark(TestOwner owner, OwnedGrid grid, Bitmap opening, Bitmap later) {
+            int kept = 0, refused = 0;
+            foreach (int slot in new[] { 0, 2 }) {
+                var altered = new[] { first[0], "灵巧", first[2] };
+                using (var mark = Scene(first, slot, false, first[slot]))
+                using (var other = Scene(first, 2-slot, false, first[2-slot]))
+                using (var changed = Scene(altered, slot, false, first[slot]))
+                using (var wrong = Scene(first, slot, false, second[0]))
+                using (var shop = Scene(null, -1, true, first[slot]))
+                foreach (string mode in new[] { "重复一次", "重复两次", "忙时切店", "买装", "仅一帧", "换槽", "换排", "换图", "已过期" }) {
+                    long now = 0;
+                    string json = before;
+                    string label = slot + " 关卡 " + mode;
+                    bool keep = mode.StartsWith("重复") || mode == "忙时切店" || mode == "买装";
+                    using (var host = new SessionHost(owner, null, () => now, null, grid))
+                    using (var input = new SessionInput(host)) {
+                        Snapshot seen = null;
+                        host.CardsConfirmed += s => { seen = s; };
+                        Action<Bitmap> start = scene => Check(input.Response(json, now += 100) &&
+                            input.Frame(scene, 1, now), label + " 未接收");
+                        Action<Bitmap, bool> step = (scene, show) => {
+                            start(scene);
+                            SessionChecks.Drain(host);
+                            Check(host.Visible == show, label + " 显示状态 " + now);
+                        };
+                        step(opening, false); step(opening, true);
+                        seen = null;
+                        step(mark, false);
+                        if (mode != "仅一帧") step(mark, false);
+                        if (mode == "重复两次") step(mark, false);
+                        int completed = host.CompletedFrames;
+                        start(mode == "换槽" ? other : mode == "换排" ? changed : mode == "换图" ? wrong : mark);
+                        if (mode == "买装") json = after;
+                        if (mode == "买装" || mode == "忙时切店")
+                            Check(input.Response(json, now += 10), label + " 商店响应");
+                        Check(!input.Frame(shop, 1, now += 10) && !host.Visible, label + " 提前展示");
+                        SessionChecks.Drain(host);
+                        Check(completed == host.CompletedFrames && seen == null && !host.Visible, label + " 迟到帧被提交");
+                        // 最后一次已确认标记距新图 751 毫秒，迟到帧距新图仅 651 毫秒。
+                        if (mode == "已过期") now += 541;
+                        step(shop, false); step(shop, keep);
+                        if (keep) Check(host.Current.Tips.Single().Title == (mode == "买装" ? "千变者贾修" : "心之钢"), label + " 装备");
+                        step(later, false); step(later, keep);
+                        if (keep) {
+                            Check(seen != null && seen.FirstPickObserved && seen.Chosen.SequenceEqual(new[] { first[slot] }), label + " 选中名");
+                            kept++;
+                        } else {
+                            Check(seen == null, label + " 误认");
+                            refused++;
+                        }
+                    }
+                }
+            }
+            Console.WriteLine("关卡时重复标记：保留 {0}，单帧、冲突和过期拒绝 {1}", kept, refused);
         }
 
         internal static void LateIcon() {

@@ -107,7 +107,7 @@ namespace HexAssistant {
 
         // 仅在原图标区域仍可核对时保留消歧结果。独立画面不能增加确认次数。
         void WithdrawPanel(Player player, long time) {
-            if (iconPanel.IsEmpty || records == null || !analyzer.PausePanel(player,time,iconPanel)) {
+            if (iconPanel.IsEmpty || records == null || !analyzer.PausePanel(player,time,iconPanel,closingScan:pending!=null)) {
                 Interrupt();
                 return;
             }
@@ -413,8 +413,8 @@ namespace HexAssistant {
                 // 迟到的结果不能增加确认次数。若在途画面已与保留的名单冲突，仍要否决延续。
                 if (!iconPanel.IsEmpty && regions == null) {
                     var old = done.Status == TaskStatus.RanToCompletion ? done.Result : null;
-                    if (old == null || old.Owned != iconPanel || old.Compact != compact ||
-                        !analyzer.PausePanel(old.Player,submitted,iconPanel,old)) Interrupt();
+                    if (old == null || old.Client != overlay.ClientSize || old.Owned != iconPanel || old.Compact != compact ||
+                        !analyzer.PausePanel(old.Player,submitted,iconPanel,old,closingScan:true)) Interrupt();
                 }
                 return;
             }

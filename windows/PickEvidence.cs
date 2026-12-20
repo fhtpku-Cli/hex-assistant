@@ -34,14 +34,35 @@ namespace HexAssistant {
             PendingGrant = RandomGrant.None;
         }
 
-        // 面板收起或背包变化不代表已选重置。只留下已确认的名字用于下次逐格复核，
-        // 不延长时限，也不携带候选、单帧标记或追加中的名单。
-        internal bool Pause(Player player, long time, Rectangle icons, Analysis.Observation frame) {
+        // 只有在原排和选中结果都已确认时，迟到的同槽重复帧才不构成冲突。
+        // 它不能证明新的选择，也不能把已确认记录的时间向后推。
+        bool RepeatedMark(Analysis.Observation frame) {
+            return pending >= 0 && frame.Pick == pending && row != null && pending < row.Length &&
+                frame.Panel.Phase == Phase.Cards && !frame.Panel.HasAvailableSlot &&
+                row.SequenceEqual(frame.Panel.Names) && anchors.SequenceEqual(frame.Panel.Anchors) &&
+                prior != null && !prior.Contains(row[pending]) && confirmed.Length == prior.Length + 1 &&
+                prior.SequenceEqual(confirmed.Take(prior.Length)) && confirmed[prior.Length] == row[pending] &&
+                RoundTracker.GrantFor(row[pending]) == RandomGrant.None;
+        }
+
+        internal bool Pause(Player player, long time, Rectangle icons, Analysis.Observation frame, bool closingScan) {
             if (confirmed == null || extension != null || boxVisible || expected >= 0 ||
                 PendingGrant != RandomGrant.None || session != player.Session || champion != player.Champion ||
                 icons != area || last < 0 || time < last || time - last > 750) return false;
-            if (frame != null && (frame.IconKeys == null || frame.Pick >= 0 || !Matches(confirmed,frame) ||
-                frame.Panel.Names.Contains("潘朵拉的盒子") || frame.Panel.Names.Intersect(confirmed).Any())) return false;
+            // 仍有一张画面在识别。宿主不会接收下一张，等它返回再核对并清掉原排。
+            if (closingScan && frame == null && pending >= 0) {
+                readyAt = -1;
+                readySlot = MarkedOpening = false;
+                leadingMarks = 0;
+                return true;
+            }
+            if (frame != null) {
+                if (frame.IconKeys == null || !Matches(confirmed,frame) ||
+                    frame.Panel.Names.Contains("潘朵拉的盒子")) return false;
+                if (frame.Pick >= 0) {
+                    if (!closingScan || time <= last || !RepeatedMark(frame)) return false;
+                } else if (frame.Panel.Names.Intersect(confirmed).Any()) return false;
+            }
             var names = confirmed;
             long stamp = last;
             Clear();

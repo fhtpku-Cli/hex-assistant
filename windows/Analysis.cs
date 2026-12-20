@@ -24,9 +24,9 @@ namespace HexAssistant {
         internal void Interrupt() { tracker.Interrupt(); picks.Clear(); }
         internal void InterruptColumns(bool[] unchanged) { tracker.InterruptColumns(unchanged); picks.Clear(); }
 
-        internal bool PausePanel(Player player, long time, Rectangle icons, Observation frame = null) {
+        internal bool PausePanel(Player player, long time, Rectangle icons, Observation frame = null, bool closingScan = false) {
             if (icons.IsEmpty || lastIcons != icons || (frame != null && frame.Compact != lastCompact) ||
-                !picks.Pause(player,time,icons,frame)) return false;
+                !picks.Pause(player,time,icons,frame,closingScan)) return false;
             tracker.Interrupt();
             return true;
         }
