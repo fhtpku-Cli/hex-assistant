@@ -60,6 +60,63 @@ namespace HexAssistant {
             return result;
         }
 
+        // 缩小时目标尺寸向下取整，反推时同一宽高可能对应两种原尺寸。
+        static IEnumerable<Size> OriginalSizes(Size size) {
+            foreach (int q in new[]{6,4,5,3,8,2}) {
+                int p=q-1;
+                int left=(size.Width*q+p-1)/p, top=(size.Height*q+p-1)/p;
+                for (int w=left;w*p/q==size.Width;w++)
+                for (int h=top;h*p/q==size.Height;h++)
+                    yield return new Size(w,h);
+            }
+        }
+
+        static IEnumerable<string> ExpectedCounter(Frame frame,int slot) {
+            if (slot<0) {
+                foreach (string prefix in new[]{"剩余刷新","刷新次数"})
+                foreach (string mark in new[]{"",":","："}) {
+                    string label=prefix+mark+frame.Remaining;
+                    yield return label;
+                    yield return label+"次";
+                }
+            } else if (frame.SlotRemaining!=null) {
+                yield return (frame.Golden[slot]?"金色":"")+"刷新"+frame.SlotRemaining[slot]+"次";
+            } else if (frame.CanReroll[slot]) yield return "可刷新";
+            else { yield return "已刷新"; yield return "不可刷新"; }
+        }
+
+        // 只在标题完整匹配某个缩放模板时否决次数。其他排版仍由原识别流程判断。
+        static bool ScaledCounters(Bitmap image,Color paper,Rectangle[] boxes,Frame frame) {
+            if (image.Width>40*MaxTitleFont || image.Height>12*MaxTitleFont) return true;
+            int n=frame.Names.Length, rows=boxes[0].Top+boxes[0].Bottom>image.Height*.29 ? 3 : 4;
+            var brush=paper.GetBrightness()<.5 ? Brushes.White : Brushes.Black;
+            using (var format=new StringFormat { Alignment=StringAlignment.Center })
+            foreach (var size in OriginalSizes(image.Size)) {
+                int w=size.Width, h=size.Height;
+                if (w>40*MaxTitleFont || h>12*MaxTitleFont) continue;
+                int height=(int)Math.Round(boxes[0].Height*(double)h/image.Height);
+                using (var sheet=new Bitmap(w,h))
+                using (var writer=Graphics.FromImage(sheet)) {
+                    writer.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+                    for (int px=Math.Max(10,height-3);px<=Math.Min(MaxTitleFont,height+4);px++)
+                    using (var font=new Font("Microsoft YaHei",px,GraphicsUnit.Pixel)) {
+                        if (ReadScaledWord(image,boxes[0],sheet,writer,font,format,paper,brush,
+                            w*.5f,h*.5f/rows,ChoiceTitles)==null) continue;
+                        int buttons=frame.CanReroll==null ? 0 : n;
+                        if (boxes.Length!=1+n+buttons+(frame.Remaining>=0?1:0)) return false;
+                        for (int i=0;i<buttons;i++) {
+                            if (frame.SlotRemaining!=null && frame.SlotRemaining[i]<0) continue;
+                            if (ReadScaledWord(image,boxes[n+1+i],sheet,writer,font,format,paper,brush,
+                                w*(i+.5f)/n,h*2.5f/rows,ExpectedCounter(frame,i))==null) return false;
+                        }
+                        return frame.Remaining<0 || ReadScaledWord(image,boxes.Last(),sheet,writer,font,format,paper,brush,
+                            w*.5f,h*(rows-.5f)/rows,ExpectedCounter(frame,-1))!=null;
+                    }
+                }
+            }
+            return true;
+        }
+
         static List<Label> ScaledLabels(Bitmap image) {
             if (image.Width>900 || image.Height>360) return null;
             var boxes=Phrases(Ink(image)).Take(11).ToArray();
@@ -74,22 +131,20 @@ namespace HexAssistant {
             var brush=paper.GetBrightness()<.5 ? Brushes.White : Brushes.Black;
             // 常见等比缩小。先用标题确认原尺寸和字号，再在同一坐标系验证全部名称和按钮。
             using (var format=new StringFormat { Alignment=StringAlignment.Center })
-            foreach (int q in new[]{6,4,5,3,8,2}) {
-                int p=q-1;
-                int w=(image.Width*q+p-1)/p, h=(image.Height*q+p-1)/p;
-                if (w*p/q!=image.Width || h*p/q!=image.Height) continue;
+            foreach (var size in OriginalSizes(image.Size)) {
+                int w=size.Width, h=size.Height;
                 int height=(int)Math.Round(boxes[0].Height*(double)h/image.Height);
                 using (var sheet=new Bitmap(w,h))
                 using (var writer=Graphics.FromImage(sheet)) {
                     writer.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-                    for (int px=Math.Max(10,height-2);px<=Math.Min(26,height+4);px++)
+                    for (int px=Math.Max(10,height-3);px<=Math.Min(MaxTitleFont,height+4);px++)
                     using (var font=new Font("Microsoft YaHei",px,GraphicsUnit.Pixel)) {
                         var labels=new List<Label>();
                         for (int i=0;i<boxes.Length;i++) {
                             int row=bands[i];
                             float x=row==0 || row==3 ? w*.5f : w*((i-1)%columns+.5f)/columns;
                             float y=h*(row+.5f)/rows;
-                            IEnumerable<string> words=row==0 ? new[]{"选择强化","选择海克斯"} :
+                            IEnumerable<string> words=row==0 ? ChoiceTitles :
                                 row==1 ? (IEnumerable<string>)GameData.Augments.Keys : ButtonWords.Value;
                             string word=ReadScaledWord(image,boxes[i],sheet,writer,font,format,paper,brush,x,y,words);
                             if (word==null) break;

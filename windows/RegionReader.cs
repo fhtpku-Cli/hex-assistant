@@ -184,7 +184,7 @@ namespace HexAssistant {
             bool centered = width<=40*MaxTitleFont && height<=12*MaxTitleFont;
             if ((compact || centered) && (raw.Phase == Phase.Quiet || NeedsControls(raw))) {
                 var labels = compact ? RecoverLabels(image) : null;
-                if (labels==null && centered) labels=CenteredLabels(image);
+                if (labels==null && centered) labels=CenteredLabels(image,true);
                 if (labels==null && compact) labels=ScaledLabels(image);
                 if (labels != null) {
                     int count;
@@ -207,7 +207,7 @@ namespace HexAssistant {
             visibleOwnedCount = -1;
             var names = labels.Where(l => GameData.Augments.ContainsKey(l.Text)).ToArray();
             var owned = labels.Where(l => l.Text.StartsWith("已选") || l.Text.StartsWith("已获得")).ToArray();
-            var choice = labels.Where(l => Regex.IsMatch(l.Text, "^选择(一个)?(海克斯|强化)(符文)?$")).ToArray();
+            var choice = labels.Where(l => ChoiceTitles.Contains(l.Text)).ToArray();
             var shops = labels.Where(l => l.Text == "装备商店" || l.Text == "所有物品").ToArray();
             // 冲突时不在多个面板中任选一个。已选列表必须独占这块区域。
             if (owned.Length != 0) {

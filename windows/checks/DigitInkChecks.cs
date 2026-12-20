@@ -17,7 +17,7 @@ namespace HexAssistant {
         }
 
         // 用同一位置的另一数字找到字框，分左、中、右和上、中、下六种遮挡。
-        static void Cover(Bitmap b,Bitmap other,int px,bool dark,bool shared,int cut) {
+        internal static void Cover(Bitmap b,Bitmap other,int px,bool dark,bool shared,int cut) {
             int cx=shared ? b.Width/2 : px*5,cy=shared ? px*10 : px*7;
             int left=b.Width,top=b.Height,right=0,bottom=0;
             for (int x=cx-px;x<cx+2*px;x++) for (int y=cy-px;y<cy+2*px;y++) {
@@ -108,6 +108,7 @@ namespace HexAssistant {
         }
 
         internal static int Run() {
+            CounterTitleChecks.Run();
             CheckGray();
             GrayPanels();
             int clear=0, hidden=0, quiet=0, verified=0, count;
@@ -142,15 +143,21 @@ namespace HexAssistant {
 
         internal static void Window(TestOwner owner) {
             GrayWindow(owner);
+            foreach (int q in new[]{1,6,4}) CheckWindow(owner,q);
+        }
+
+        static void CheckWindow(TestOwner owner,int q) {
             long now=0;
             var json=SessionChecks.TimedSample(400,9);
             using (var panel=Draw(24,false,true,3))
             using (var other=Draw(24,false,true,8))
             using (var owned=OfflinePanel.Draw(640,120,32,false,"已选强化0"))
-            using (var full=SessionChecks.Compose(owner.ClientSize,panel,owned))
+            using (var scaled=q==1 ? null : new Bitmap(panel,panel.Width*(q-1)/q,panel.Height*(q-1)/q))
+            using (var full=SessionChecks.Compose(owner.ClientSize,scaled ?? panel,owned))
             using (var host=new SessionHost(owner,null,()=>now,s=>new[]{"不动如山"})) {
                 Cover(panel,other,24,false,true,4);
-                using (var cut=SessionChecks.Compose(owner.ClientSize,panel,owned))
+                using (var small=q==1 ? null : new Bitmap(panel,scaled.Size))
+                using (var cut=SessionChecks.Compose(owner.ClientSize,small ?? panel,owned))
                 foreach (var scene in new[]{full,cut,full}) for (int frame=0;frame<2;frame++) {
                     now+=100;
                     Check(host.SubmitTimed(json,scene,1,now,now),"未接收");
@@ -158,7 +165,7 @@ namespace HexAssistant {
                     SessionChecks.Drain(host);
                     if (frame==0) Check(!host.Visible,"单帧提前显示");
                     else {
-                        Check(host.Visible && host.Current.Tips.Length==3,"卡名比较丢失");
+                        Check(host.Visible && host.Current.Tips.Length==3,"卡名比较丢失 q="+q);
                         Check(scene==cut ? host.Current.Refresh=="" && host.Current.Tips.All(t=>t.Label!="可刷新") :
                             host.Current.Refresh.Contains("不动如山") && host.Current.Refresh.Contains("3次"),"恢复错误 "+host.Current.Refresh);
                     }

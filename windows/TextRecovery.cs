@@ -9,12 +9,12 @@ using System.Runtime.InteropServices;
 namespace HexAssistant {
     public sealed partial class RegionReader {
         // 只为纯底、小字号的离线面板补读。按空白带切行、分词，整词笔画必须逐像素一致。
-        static bool[,] Ink(Bitmap image) {
+        static bool[,] Ink(Bitmap image, int? background=null) {
             var ink = new bool[image.Width, image.Height];
             var data = image.LockBits(new Rectangle(Point.Empty, image.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try {
                 var row = new int[data.Width];
-                int paper = Marshal.ReadInt32(data.Scan0);
+                int paper = background ?? Marshal.ReadInt32(data.Scan0);
                 for (int y = 0; y < data.Height; y++) {
                     Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
                     for (int x = 0; x < row.Length; x++) ink[x,y] = row[x] != paper;
@@ -62,10 +62,16 @@ namespace HexAssistant {
             return new string(bits);
         }
 
+        static readonly string[] ChoiceTitles={
+            "选择强化", "选择海克斯", "选择一个强化", "选择一个海克斯",
+            "选择强化符文", "选择海克斯符文", "选择一个强化符文", "选择一个海克斯符文"
+        };
+
         static IEnumerable<string> Vocabulary() {
+            foreach (string title in ChoiceTitles) yield return title;
             foreach (string name in GameData.Augments.Keys) yield return name;
             foreach (string label in ShopLabels) yield return label;
-            foreach (string text in new[] { "选择强化", "选择海克斯", "装备商店",
+            foreach (string text in new[] { "装备商店",
                 "可刷新", "不可刷新", "已刷新", "刷新次", "金色刷新次" }) yield return text;
             for (int i = 0; i <= 9; i++) {
                 foreach (string prefix in new[] { "已选强化", "已选海克斯", "已获得强化", "已获得海克斯" }) yield return prefix + i;
@@ -138,11 +144,33 @@ namespace HexAssistant {
             return true;
         }
 
+        // 仅复核读数时使用。左上角受干扰须其余三个角一致才更换底色。
+        static Color CounterPaper(Bitmap image) {
+            int x=image.Width-1, y=image.Height-1;
+            var other=image.GetPixel(x,y);
+            return other==image.GetPixel(0,y) && other==image.GetPixel(x,0) ? other : image.GetPixel(0,0);
+        }
+
+        // 仅去掉一个处在留白的独立噪点。词内像素和其它碎片全部保留。
+        static Rectangle[] CounterWords(Rectangle[] boxes) {
+            var single=boxes.Where(r=>r.Width==1 && r.Height==1).ToArray();
+            return single.Length==1 ? boxes.Except(single).ToArray() : boxes;
+        }
+
+        static Frame NoCounter(Frame frame) {
+            frame.Remaining=-1;
+            frame.CanReroll=null;
+            frame.SlotRemaining=null;
+            frame.Golden=null;
+            return frame;
+        }
+
         // 原图标题能确定为居中整词时，用同一字号复核次数，防止重复两帧都把残缺数字读成另一个数。
         static Frame CheckDigits(Bitmap image, Frame frame) {
             if (frame.Phase!=Phase.Cards || (frame.Remaining<0 && frame.SlotRemaining==null)) return frame;
-            var ink=Ink(image);
-            var boxes=Phrases(ink,true).Take(12).ToArray();
+            var paper=CounterPaper(image);
+            var ink=Ink(image,paper.ToArgb());
+            var boxes=CounterWords(Phrases(ink,true).Take(13).ToArray());
             if (boxes.Length==0) return frame;
             var title=boxes[0];
             if (title.Height<MinFont-2 || title.Height>MaxTitleFont+2) return frame;
@@ -151,7 +179,7 @@ namespace HexAssistant {
             for (int px=Math.Max(MinFont,title.Height-2);px<=Math.Min(MaxTitleFont,title.Height+2);px++) {
                 var font=CenteredFonts[px-MinFont].Value;
                 string word;
-                if (!font.TryGetValue(key,out word) || (word!="选择强化" && word!="选择海克斯")) continue;
+                if (!font.TryGetValue(key,out word) || !ChoiceTitles.Contains(word)) continue;
                 // 只复核已有读数，不从断开的碎片恢复数字，也不猜缺字栏。
                 if (frame.SlotRemaining==null) {
                     if (MatchShared(ink,boxes,font,frame)) return frame;
@@ -168,19 +196,28 @@ namespace HexAssistant {
                     }
                     if (ok) return frame;
                 }
-                frame.Remaining=-1;
-                frame.CanReroll=null;
-                frame.SlotRemaining=null;
-                frame.Golden=null;
-                break;
+                return NoCounter(frame);
             }
-            return frame;
+            return ScaledCounters(image,paper,boxes,frame) ? frame : NoCounter(frame);
         }
 
         // 全角标点可能把词分段。放宽分词间隙后仍要用同一字号核对整张图的所有字形。
-        static List<Label> CenteredLabels(Bitmap image) {
+        static List<Label> CenteredLabels(Bitmap image,bool retryCounter=false) {
             var ink=Ink(image);
-            var boxes=Phrases(ink,true).Take(11).ToArray();
+            var boxes=Phrases(ink,true).Take(13).ToArray();
+            var labels=MatchCentered(ink,boxes);
+            if (labels!=null || !retryCounter) return labels;
+            // 只补读整词相符的选择面板，不放宽已选列表的判定。
+            var paper=CounterPaper(image);
+            if (paper!=image.GetPixel(0,0)) {
+                ink=Ink(image,paper.ToArgb());
+                boxes=Phrases(ink,true).Take(13).ToArray();
+            } else if (!boxes.Any(r=>r.Width==1 && r.Height==1)) return null;
+            labels=MatchCentered(ink,CounterWords(boxes));
+            return labels!=null && ChoiceTitles.Contains(labels[0].Text) ? labels : null;
+        }
+
+        static List<Label> MatchCentered(bool[,] ink,Rectangle[] boxes) {
             if (boxes.Length<2 || boxes.Length>10) return null;
             int height=boxes.Max(b=>b.Height);
             if (height<MinFont-2 || height>MaxTitleFont+2) return null;
