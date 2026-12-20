@@ -237,6 +237,7 @@ namespace HexAssistant {
             CompactGridChecks.Run();
             HudWindowChecks.Run();
             RefreshBusyChecks.Run();
+            SlowPoolChecks.Run();
             DetailGapChecks.Run();
             AlternatingWindowChecks.Run();
             HistoryBusyChecks.Run();

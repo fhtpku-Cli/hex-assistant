@@ -119,11 +119,11 @@ namespace HexAssistant {
                 }
                 // 首次定位后加快确认。若首图期间又来过画面，仍需两次全新响应。
                 // 没有可用建议时也只提前两次，显示后恢复常规周期。
-                bool confirm = host.Confirming && !host.Busy && confirmations < 2 && now-started >= ConfirmPeriod;
+                bool confirm = host.Confirming && !host.Scanning && confirmations < 2 && now-started >= ConfirmPeriod;
                 // 选中标记可能很短。看到标记后至多提前两次，独立帧仍不能充当选中依据。
                 bool waiting = host.AwaitingPick;
                 if (!waiting) pickReads = 0;
-                bool pick = waiting && !host.Busy && pickReads < 2 && now-started >= ConfirmPeriod;
+                bool pick = waiting && !host.Scanning && pickReads < 2 && now-started >= ConfirmPeriod;
                 if (request == null && (confirm || pick || now >= nextRead)) {
                     if (!Begin(now)) return;
                     if (confirm) confirmations++;

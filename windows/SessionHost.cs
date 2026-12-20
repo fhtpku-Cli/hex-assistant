@@ -17,6 +17,16 @@ namespace HexAssistant {
         readonly Func<Snapshot,string[][]> slots;
         readonly Func<Snapshot,string[]> shared;
         Task<Analysis.Observation> pending;
+        // 每个窗口只允许一份查询在执行。放弃显示时，旧任务只用于避免重叠。
+        const int PoolWaitMs = 80;
+        sealed class PoolReply {
+            internal string[] Shared;
+            internal string[][] Slots;
+        }
+        Task<PoolReply> lookup;
+        readonly Stopwatch waiting = new Stopwatch();
+        Analysis.Observation held;
+        Snapshot confirmed;
         long sampled, displayed, lastTime = -1, lastResponse = -1, submitted;
         Player submittedPlayer;
         Rectangle[] regions, buttons;
@@ -54,7 +64,9 @@ namespace HexAssistant {
             timer.Start();
         }
 
-        internal bool Busy { get { return pending != null || committing; } }
+        // 等待查询的画面已确认，可以立即处理新画面。Busy 还用于等待一次显示决定。
+        internal bool Scanning { get { return pending != null || committing; } }
+        internal bool Busy { get { return Scanning || held != null; } }
         internal int CompletedFrames { get; private set; }
         internal bool Stopped { get { return disposed; } }
         internal bool CanSample { get { return !disposed && overlay.CanShow(); } }
@@ -93,6 +105,7 @@ namespace HexAssistant {
                 Interrupt();
                 return;
             }
+            ForgetPool();
             discarded = true;
             shown = false;
             regions = buttons = null;
@@ -102,6 +115,7 @@ namespace HexAssistant {
         }
 
         void Discard(int slot = -1, bool[] unchanged = null) {
+            ForgetPool();
             discarded = true;
             if (unchanged != null) analyzer.InterruptColumns(unchanged);
             else if (slot >= 0) analyzer.SkipSelection(slot);
@@ -146,7 +160,7 @@ namespace HexAssistant {
                 Interrupt(); return false;
             }
             // 先检查输入顺序，再允许切局。迟到的旧局不能清空当前已选下限。
-            if (imageMs < lastTime || responseMs < lastResponse || (imageMs == lastTime && !Busy)) {
+            if (imageMs < lastTime || responseMs < lastResponse || (imageMs == lastTime && !Scanning)) {
                 if (timed) sequence.CancelPending();
                 Interrupt(); return false;
             }
@@ -236,7 +250,7 @@ namespace HexAssistant {
             bool changedRecord = history != null && records.Differs(history);
             bool sameBuild = SameSubmittedBuild(parsed);
             if (missing || changed || changedRecord || selected || !sameBuild) {
-                if (Busy || onlyCheck) {
+                if (Scanning || onlyCheck) {
                     if (lostIcons || ((missing || !sameBuild) && (changedRecord || selected || changed))) Interrupt();
                     else if (missing || !sameBuild) WithdrawPanel(parsed,imageMs);
                     else {
@@ -245,7 +259,7 @@ namespace HexAssistant {
                             ? grid.Selection(canvas,regions,row) : -1;
                         // 忙时尚有一帧未核对，不能跨越。只有空闲时的独立换牌能逐栏保留排除依据。
                         bool[] same = null;
-                        if (!Busy && changed && !selected && !changedRecord && columns != null && records != null)
+                        if (!Scanning && changed && !selected && !changedRecord && columns != null && records != null)
                             same = columns.Unchanged(columns == cards ? next : columns.Resample(canvas));
                         Discard(slot,same);
                     }
@@ -269,13 +283,14 @@ namespace HexAssistant {
             string key = parsed.Session;
             if (key != session) {
                 Interrupt();
-                if (Busy) return false;
+                if (Scanning) return false;
                 analyzer.Reset();
                 session = key;
             }
             if (scale != dpi || (submittedPlayer != null && now - sampled > LifetimeMs)) Interrupt();
             ObserveChanges(parsed,canvas,imageMs,false);
-            if (Busy) return false;
+            if (Scanning) return false;
+            ForgetPool();
             unlocatedGap = false;
             requiredPhase = Phase.Quiet;
             submittedPlayer = parsed;
@@ -316,6 +331,64 @@ namespace HexAssistant {
             return true;
         }
 
+        // 后台只拿到独立的文本和数值副本，不持有画面或窗体。
+        static Task<PoolReply> Lookup(Snapshot copy,Func<Snapshot,string[][]> bySlot,Func<Snapshot,string[]> common) {
+            return Task.Run(() => {
+                try {
+                    var reply=new PoolReply();
+                    // 查询方可能复用列表，提交到窗口前复制本次结果。
+                    if (Analysis.NeedsSlots(copy)) {
+                        var data=Analysis.Query(copy,bySlot);
+                        if (data!=null && data.Length==copy.Current.Names.Length)
+                            reply.Slots=Array.ConvertAll(data,row=>row==null ? null : (string[])row.Clone());
+                    } else {
+                        var data=Analysis.Query(copy,common);
+                        if (data!=null) reply.Shared=(string[])data.Clone();
+                    }
+                    return reply;
+                } catch (Exception) { return null; }
+            });
+        }
+
+        void ForgetPool() {
+            held=null;
+            confirmed=null;
+            if (lookup!=null && lookup.IsCompleted) lookup=null;
+        }
+
+        void Finish(Analysis.Observation input,Snapshot state,PoolReply reply) {
+            Placement placement;
+            var advice=Analysis.Compare(input,state,scale,out placement,
+                reply==null ? null : reply.Shared,reply==null ? null : reply.Slots);
+            CompletedFrames++;
+            if (advice.Tips.Length==0) { Clear(); return; }
+            long now=clock();
+            if (discarded || now<sampled || now-sampled>LifetimeMs || !overlay.CanShow() ||
+                overlay.ClientSize!=input.Client) { Interrupt(); return; }
+            overlay.Present(placement,advice,scale);
+            if (!overlay.Visible) { Interrupt(); return; }
+            shown=true;
+            Current=advice;
+            displayed=sampled;
+        }
+
+        void PollPool(long now) {
+            if (!overlay.CanShow() || held.Client!=overlay.ClientSize || now<sampled || now-sampled>LifetimeMs) {
+                Interrupt(); return;
+            }
+            bool expired=waiting.ElapsedMilliseconds>=PoolWaitMs || now-sampled>=LifetimeMs;
+            if (!expired && !lookup.IsCompleted) return;
+            var input=held;
+            var state=confirmed;
+            var reply=expired || lookup.Status!=TaskStatus.RanToCompletion ? null : lookup.Result;
+            ForgetPool();
+            try {
+                committing=true;
+                Finish(input,state,reply);
+            } catch (Exception) { Interrupt(); }
+            finally { committing=false; }
+        }
+
         internal void Poll() {
             if (disposed) return;
             long now = clock();
@@ -325,6 +398,7 @@ namespace HexAssistant {
                 if (Busy && now - sampled <= LifetimeMs) Clear();
                 else Interrupt();
             }
+            if (held!=null) { PollPool(now); return; }
             if (pending == null || !pending.IsCompleted) return;
             var done = pending;
             pending = null;
@@ -344,7 +418,6 @@ namespace HexAssistant {
                 if (input == null || input.Client != overlay.ClientSize ||
                     (requiredPhase != Phase.Quiet && input.Panel.Phase != requiredPhase)) { Interrupt(); return; }
                 locatedPhase = input.Panel.Phase;
-                Placement placement;
                 bool locateOnly = unlocatedGap && (input.Regions != null || records == null);
                 regions = input.Regions;
                 buttons = input.Buttons;
@@ -362,15 +435,17 @@ namespace HexAssistant {
                     Clear();
                     return;
                 }
-                var advice = analyzer.Commit(input, submitted, scale, out placement, null, slots, shared);
-                CompletedFrames++;
-                if (advice.Tips.Length == 0) { Clear(); return; }
-                if (discarded || clock() - sampled > LifetimeMs) { Interrupt(); return; }
-                overlay.Present(placement, advice, scale);
-                if (!overlay.Visible) { Interrupt(); return; }
-                shown = true;
-                Current = advice;
-                displayed = sampled;
+                var state=analyzer.Confirm(input,submitted,scale);
+                if (state!=null && state.Phase==Phase.Cards &&
+                    (Analysis.NeedsSlots(state) ? slots!=null : shared!=null) &&
+                    (lookup==null || lookup.IsCompleted) && now-sampled<LifetimeMs-PoolWaitMs) {
+                    waiting.Restart();
+                    lookup=Lookup(RoundTracker.PoolRequest(state),slots,shared);
+                    held=input;
+                    confirmed=state;
+                    return;
+                }
+                Finish(input,state,null);
             } catch (Exception) { Interrupt(); }
             finally { committing = false; }
         }

@@ -46,7 +46,7 @@ namespace HexAssistant {
         }
 
         // 可刷范围是可选证据。来源暂不可用时保留本排比较，不重用上一份结果。
-        static T Query<T>(Snapshot state, Func<Snapshot,T> lookup) where T : class {
+        internal static T Query<T>(Snapshot state, Func<Snapshot,T> lookup) where T : class {
             if (lookup == null) return null;
             var request = RoundTracker.PoolRequest(state);
             T result;
@@ -62,8 +62,15 @@ namespace HexAssistant {
         internal Advice Commit(Observation input, long sampledMs, float scale, out Placement placement,
             string[] verifiedPool = null, Func<Snapshot,string[][]> slotPools = null,
             Func<Snapshot,string[]> sharedPool = null) {
-            placement = new Placement();
-            if (input == null || !(scale > 0 && scale <= 8)) { Interrupt(); return new Advice(); }
+            var state=Confirm(input,sampledMs,scale);
+            if (NeedsSlots(state)) return Compare(input,state,scale,out placement,null,Query(state,slotPools));
+            if (state!=null && state.Phase==Phase.Cards && sharedPool!=null) verifiedPool=Query(state,sharedPool);
+            return Compare(input,state,scale,out placement,verifiedPool,null);
+        }
+
+        // 一帧只提交一次历史证据。查询完成或超时都只消费这个结果。
+        internal Snapshot Confirm(Observation input,long sampledMs,float scale) {
+            if (input == null || !(scale > 0 && scale <= 8)) { Interrupt(); return null; }
             var f = input.Panel;
             bool whole = !input.Owned.IsEmpty;
             Size client = input.Client;
@@ -81,16 +88,16 @@ namespace HexAssistant {
                 if (whole && input.IconKeys != null)
                     tracker.Follow(new Frame(),new Frame(),input.Player,input.Count,sampledMs);
                 else tracker.Interrupt();
-                return new Advice();
+                return null;
             }
             if (input.Pick >= 0 && RoundTracker.GrantFor(f.Names[input.Pick]) != RandomGrant.None) {
                 tracker.HoldGrant(input.Player,sampledMs,picks.PendingGrant);
-                return new Advice();
+                return null;
             }
             if (input.Pick >= 0 && history == null) {
                 // 仅动画没有新的已选图标。取消推荐资格，不累计已选确认。
                 tracker.Interrupt();
-                return new Advice();
+                return null;
             }
             Snapshot state;
             if (input.Pick >= 0) state = tracker.FollowPick(history,input.Player,input.Count,sampledMs,f.Names);
@@ -99,13 +106,24 @@ namespace HexAssistant {
                 state = tracker.FollowIcons(f,history,input.Player,input.Count,sampledMs,picks.MarkedOpening);
             else state = tracker.Follow(f,history,input.Player,input.Count,sampledMs);
             picks.Remember(input,state,history);
-            if (!state.Ready) return new Advice();
-            // 各槽目标取决于当下画面，只有读数稳定后才询问本轮的独立候选源，不缓存上一轮结果。
+            return state.Ready ? state : null;
+        }
+
+        internal static bool NeedsSlots(Snapshot state) {
+            return state!=null && state.Phase==Phase.Cards && (state.Current.SlotRemaining!=null || state.Current.Golden!=null);
+        }
+
+        internal static Advice Compare(Observation input,Snapshot state,float scale,out Placement placement,
+            string[] verifiedPool,string[][] slotPools) {
+            placement=new Placement();
+            if (state==null) return new Advice();
+            var f=input.Panel;
+            bool whole=!input.Owned.IsEmpty;
+            var client=input.Client;
             Advice advice;
-            if (state.Phase == Phase.Shop) advice = ItemPlan.Shop(state);
-            else if (f.SlotRemaining != null || f.Golden != null)
-                advice = OfferPlan.BySlot(state, Query(state,slotPools));
-            else advice = OfferPlan.Cards(state, sharedPool == null ? verifiedPool : Query(state,sharedPool));
+            if (state.Phase==Phase.Shop) advice=ItemPlan.Shop(state);
+            else if (NeedsSlots(state)) advice=OfferPlan.BySlot(state,slotPools);
+            else advice=OfferPlan.Cards(state,verifiedPool);
             if (advice.Tips.Length == 0 || advice.Tips.Length != f.Anchors.Length) return new Advice();
             var toggle = input.Buttons==null ? Rectangle.Empty : PanelLocator.ToggleBounds(client);
             if (!toggle.IsEmpty) toggle.Inflate(2,2);
