@@ -33,6 +33,8 @@ namespace HexAssistant {
 
         static void Replay(OwnedGrid grid, int icon, int n, Case test) {
             var app = new Analysis(grid);
+            string[] recorded=null;
+            app.CardsConfirmed += state=>{recorded=state.Chosen;};
             string json = AnalysisChecks.Sample("芮尔"), session = "pick";
             string[] names = n == 3 ? new[]{"吵闹鬼","急救用具","防护面纱"}
                                     : new[]{"吵闹鬼","急救用具","海洋龙魂","防护面纱"};
@@ -42,11 +44,8 @@ namespace HexAssistant {
             Action<Bitmap,int,string> step = (canvas,expected,chosen) => {
                 var input = app.Scan(json,session,canvas);
                 Placement placement;
-                string[] recorded = null;
-                var advice = app.Commit(input,time+=100,1,out placement,sharedPool: state => {
-                    recorded = state.Chosen;
-                    return null;
-                });
+                recorded=null;
+                var advice = app.Commit(input,time+=100,1,out placement);
                 string tag = "选中确认 " + n + "栏 " + test + " t=" + time;
                 if (advice.Tips.Length != expected || placement.Strips.Length != expected ||
                     !String.IsNullOrEmpty(advice.Refresh) || (expected == 0 && !placement.Summary.IsEmpty))
@@ -89,6 +88,8 @@ namespace HexAssistant {
         // 先选同图卡，再选独享图案的卡。禁止用换序、缺图或数量单独维持已选名字。
         static void TwoRounds(OwnedGrid grid, int shared, int unique, string fault) {
             var app = new Analysis(grid);
+            string[] observed=null;
+            app.CardsConfirmed += s=>{observed=s.Chosen;};
             long time=0;
             var first = new[]{"吵闹鬼","急救用具","防护面纱"};
             var second = new[]{"吞噬灵魂","循环往复","坦克引擎"};
@@ -107,9 +108,9 @@ namespace HexAssistant {
                         var input=app.Scan(json,"连续选牌",canvas);
                         if (icons==null && (input==null || input.Count!=2 || input.History!=null))
                             throw new Exception("未识别独立数量");
-                        string[] observed=null;
+                        observed=null;
                         Placement layout;
-                        var advice=app.Commit(input,time+=100,1,out layout,sharedPool:s=>{observed=s.Chosen;return null;});
+                        var advice=app.Commit(input,time+=100,1,out layout);
                         if (advice.Tips.Length!=expect*k || layout.Strips.Length!=expect*k)
                             throw new Exception(fault+" 续选帧 "+time+" 实际条数 "+advice.Tips.Length);
                         if (expect*k>0 && row==last && (observed==null || !observed.SequenceEqual(new[]{first[0],second[0]})))
@@ -130,6 +131,8 @@ namespace HexAssistant {
         // 从自绘卡片、选中态和完整图标格开始，核对下一轮真正交给推荐层的名单。
         static void Conversion(OwnedGrid grid, Func<string,int> icon, int width) {
             var app = new Analysis(grid);
+            Snapshot actual=null;
+            app.CardsConfirmed += s=>{actual=s;};
             var json = AnalysisChecks.Sample("芮尔");
             var row = new[]{"全能龙魂","潘朵拉的盒子","巨像的勇气","大地苏醒"}.Take(width).ToArray();
             var next = new[]{"火上浇油","循环往复","坦克引擎"};
@@ -145,8 +148,8 @@ namespace HexAssistant {
                         if (obs==null || obs.Pick!=slot || obs.Count!=held.Length ||
                             (cards!=null && !obs.Panel.Names.SequenceEqual(cards))) throw new Exception(tag+" 自绘输入不完整");
                         Placement layout;
-                        Snapshot actual=null;
-                        var advice=app.Commit(obs,time+=100,1,out layout,sharedPool:s=>{actual=s;return null;});
+                        actual=null;
+                        var advice=app.Commit(obs,time+=100,1,out layout);
                         if (advice.Tips.Length!=k*expected || layout.Strips.Length!=k*expected ||
                             (expected==0 && actual!=null)) throw new Exception(tag+" t="+time+" 实际建议="+advice.Tips.Length);
                         if (k==1 && expected==3 && cards==next && (actual==null || !actual.Chosen.SequenceEqual(held) ||
@@ -246,6 +249,8 @@ namespace HexAssistant {
             foreach (var test in new[]{"正常","直接下轮","同图有标记","同图无标记","整套替换","随机奖励","换序",
                 "超时","断流","不同局","非候选","只多一帧","新增两项","切换图案","第二帧过期"}) {
                 var app = new Analysis(grid);
+                string[] observed=null;
+                app.CardsConfirmed += s=>{observed=s.Chosen;};
                 long time=0;
                 string session="连续两轮";
                 var second = new[]{"吞噬灵魂","循环往复","防护面纱"};
@@ -259,9 +264,9 @@ namespace HexAssistant {
                             var input=app.Scan(json,session,image);
                             if (input==null || input.Count!=ids.Length || input.Pick!=slot)
                                 throw new Exception(test+" 证据读取失败 "+time);
-                            string[] observed=null;
+                            observed=null;
                             Placement layout;
-                            var advice=app.Commit(input,time+=100,1,out layout,sharedPool:s=>{observed=s.Chosen;return null;});
+                            var advice=app.Commit(input,time+=100,1,out layout);
                             if (advice.Tips.Length!=i*expect || layout.Strips.Length!=i*expect)
                                 throw new Exception(test+" 第二轮漏动画 "+time+" 实际="+advice.Tips.Length);
                             if (row==next && expect*i>0 && (observed==null || !observed.SequenceEqual(new[]{first[0],
@@ -306,11 +311,12 @@ namespace HexAssistant {
                 var app=new Analysis(grid);
                 long time=0;
                 string[] chosen=null;
+                app.CardsConfirmed += s=>{chosen=s.Chosen;};
                 Action<Bitmap> pair=canvas=>{
                     for(int i=0;i<2;i++) {
                         var obs=app.Scan(json,"图标消歧",canvas);
                         Placement layout;
-                        app.Commit(obs,time+=100,1,out layout,sharedPool:s=>{chosen=s.Chosen;return null;});
+                        app.Commit(obs,time+=100,1,out layout);
                     }
                 };
                 string peer=group.First(a=>a.Name!=card.Name).Name;

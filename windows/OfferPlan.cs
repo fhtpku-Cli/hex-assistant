@@ -33,6 +33,46 @@ namespace HexAssistant {
             return tier == "银色" ? "金色" : tier == "金色" ? "棱彩" : null;
         }
 
+        static bool ValidCounters(Frame frame, int count, out bool partial) {
+            bool valid = frame.Remaining >= -1 && frame.CanReroll != null && frame.CanReroll.Length == count
+                && (frame.Golden == null || frame.Golden.Length == count)
+                && (frame.SlotRemaining == null || frame.SlotRemaining.Length == count);
+            partial = false;
+            if (valid && frame.SlotRemaining != null) {
+                for (int i = 0; i < count; i++) {
+                    if (frame.SlotRemaining[i] >= 0) continue;
+                    if (partial || frame.SlotRemaining[i] != -1 || frame.CanReroll[i] || frame.Golden == null) {
+                        valid = false;
+                        break;
+                    }
+                    partial = true;
+                }
+            }
+            // 两种计数同时出现时，无法判断是否共用额度。
+            if (frame.SlotRemaining != null && frame.Remaining >= 0) valid = false;
+            return valid;
+        }
+
+        static bool SameTier(Frame frame) {
+            return KnownTier(frame.Tier) && frame.Names.All(n => GameData.Augments[n].Tier == frame.Tier);
+        }
+
+        // 只在已确认的牌面上调用。只见按钮、没有可用次数或共享品质不明时，
+        // 查询结果不可能改变建议，不应占住下一排的查询机会。
+        internal static bool CanQuery(Snapshot state) {
+            if (state == null || !state.Ready || state.Phase != Phase.Cards) return false;
+            var frame = state.Current;
+            int count = frame.Names.Length;
+            bool partial;
+            if (!ValidCounters(frame, count, out partial)) return false;
+            if (frame.SlotRemaining == null && frame.Golden == null && !SameTier(frame)) return false;
+            for (int i = 0; i < count; i++) {
+                int remaining = frame.SlotRemaining == null ? frame.Remaining : frame.SlotRemaining[i];
+                if (frame.CanReroll[i] && remaining > 0) return true;
+            }
+            return false;
+        }
+
         static Advice Plan(Snapshot s, string[] pool, string[][] pools, Func<Snapshot, string, Rating> rate) {
             if (s == null || !s.Ready || s.Phase != Phase.Cards || s.Current == null ||
                 s.Current.Phase != Phase.Cards || s.Player == null || s.Player.Items == null ||
@@ -53,22 +93,8 @@ namespace HexAssistant {
 
             bool separate = frame.SlotRemaining != null || frame.Golden != null;
             int count = names.Length;
-            bool valid = frame.Remaining >= -1 && frame.CanReroll != null && frame.CanReroll.Length == count
-                && (frame.Golden == null || frame.Golden.Length == count)
-                && (frame.SlotRemaining == null || frame.SlotRemaining.Length == count);
-            bool partial = false;
-            if (valid && frame.SlotRemaining != null) {
-                for (int i = 0; i < count; i++) {
-                    if (frame.SlotRemaining[i] >= 0) continue;
-                    if (partial || frame.SlotRemaining[i] != -1 || frame.CanReroll[i] || frame.Golden == null) {
-                        valid = false;
-                        break;
-                    }
-                    partial = true;
-                }
-            }
-            // 两种计数同时出现时，无法判断是否共用额度。
-            if (frame.SlotRemaining != null && frame.Remaining >= 0) valid = false;
+            bool partial;
+            bool valid = ValidCounters(frame,count,out partial);
             Func<int,int> left = i => frame.SlotRemaining == null ? frame.Remaining : frame.SlotRemaining[i];
             var slots = Enumerable.Range(0, names.Length);
             // 等价项优先保留锁定槽位，避免仅因界面顺序不同而浪费唯一可换的槽。
@@ -95,7 +121,7 @@ namespace HexAssistant {
             if (!valid) return advice;
             // 逐槽证据只匹配逐槽池。旧接口仅接受已核实的同品质共享池。
             if (separate ? pools == null || pools.Length != count
-                : pool == null || !KnownTier(frame.Tier) || names.Any(n => GameData.Augments[n].Tier != frame.Tier))
+                : pool == null || !SameTier(frame))
                 return advice;
             HeroInfo hero;
             if (frame.Seen == null || !GameData.Heroes.TryGetValue(s.Player.Champion, out hero)) return advice;

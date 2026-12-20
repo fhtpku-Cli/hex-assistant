@@ -45,12 +45,14 @@ namespace HexAssistant {
 
         static void Confirm(OwnedGrid grid, Bitmap canvas, string[] titles, int picked, string tag) {
             var app = new Analysis(grid);
+            string[] owned=null;
+            app.CardsConfirmed += s=>{owned=s.Chosen;};
             long time = 0;
             for (int i = 0; i < 2; i++) {
                 var seen = app.Scan(AnalysisChecks.Sample("芮尔"), "待选槽", canvas);
                 Placement placement;
-                string[] owned=null;
-                var advice = app.Commit(seen, time += 100, 1, out placement, sharedPool: s=>{owned=s.Chosen; return null;});
+                owned=null;
+                var advice = app.Commit(seen, time += 100, 1, out placement);
                 if (i==1) Check(owned!=null && owned.SequenceEqual(Chosen.Take(picked)),tag+" 已选名单");
                 int expected = i == 0 ? 0 : titles.Length;
                 Check(advice.Tips.Length == expected && placement.Strips.Length == expected,

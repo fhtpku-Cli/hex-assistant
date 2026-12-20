@@ -78,6 +78,12 @@ namespace HexAssistant {
         internal bool Visible { get { return overlay.Visible; } }
         internal Advice Current { get; private set; }
 
+#if CHECKS
+        internal event Action<Snapshot> CardsConfirmed {
+            add { analyzer.CardsConfirmed+=value; }
+            remove { analyzer.CardsConfirmed-=value; }
+        }
+#endif
         internal event Action Interrupted;
         void Lost(object sender, EventArgs args) { Interrupt(); }
         void Closed(object sender, EventArgs args) { Dispose(); }
@@ -436,7 +442,7 @@ namespace HexAssistant {
                     return;
                 }
                 var state=analyzer.Confirm(input,submitted,scale);
-                if (state!=null && state.Phase==Phase.Cards &&
+                if (OfferPlan.CanQuery(state) &&
                     (Analysis.NeedsSlots(state) ? slots!=null : shared!=null) &&
                     (lookup==null || lookup.IsCompleted) && now-sampled<LifetimeMs-PoolWaitMs) {
                     waiting.Restart();

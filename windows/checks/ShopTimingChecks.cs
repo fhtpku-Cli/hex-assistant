@@ -20,7 +20,7 @@ namespace HexAssistant {
             long click=-1, buy=-1, close=-1, hide=-1, opened=-1, updated=-1, gone=-1, withdrawn=-1;
             int active=0, overlap=0, samples=0, marked=0;
             Snapshot seen=null;
-            using (var host=new SessionHost(owner,null,null,s=>{seen=s;return null;},grid))
+            using (var host=new SessionHost(owner,null,null,null,grid))
             using (var sampler=new SessionSampler(host,token=>{
                 if (Interlocked.Increment(ref active)!=1) Interlocked.Increment(ref overlap);
                 try {
@@ -36,6 +36,7 @@ namespace HexAssistant {
                 if (image==mark) marked++;
                 return (Bitmap)image.Clone();
             },()=>1f)) {
+                host.CardsConfirmed += s=>{seen=s;};
                 sampler.Start();
                 while (host.Now<6500) {
                     Application.DoEvents();

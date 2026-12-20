@@ -20,6 +20,7 @@ namespace HexAssistant {
             Placement layout = null;
             bool hasPool = true;
             Snapshot seen = null;
+            engine.CardsConfirmed += s=>{seen=s;};
             Func<Bitmap,Bitmap,Advice> read = (cards,owned) => engine.Read(json,"test",time+=100,
                 new Size(1920,1080),1,cards,new Point(250,100),owned,null,out layout,
                 s=>{seen=s; return hasPool ? new string[][] {null,null,new[]{target}} : null;});
@@ -58,7 +59,7 @@ namespace HexAssistant {
                         var input=engine.Scan(json,"test",cards);
                         Check(input!=null && input.Panel!=null && input.Panel.Names.SequenceEqual(names),
                             hero+" 自绘候选名单未确认");
-                        var advice=engine.Commit(input,time+=100,1,out layout,sharedPool:s=>{seen=s;return null;});
+                        var advice=engine.Commit(input,time+=100,1,out layout);
                         Check(advice.Tips.Length==expected,hero+" 自绘首排时序错误 "+time);
                         return advice;
                     };
@@ -115,6 +116,8 @@ namespace HexAssistant {
                 new[]{"吵闹鬼","急救用具","海洋龙魂","防护面纱"};
             var next = new[]{target,"循环往复","坦克引擎"};
             var app = new Analysis(grid);
+            Snapshot seen = null;
+            app.CardsConfirmed += s=>{seen=s;};
             string json = AnalysisChecks.Sample(hero);
             Func<string[],int,int,Analysis.Observation> scan = (names,held,slot) => {
                 using (var canvas = PickChecks.Draw(names,held,slot,PickChecks.Case.First,false)) {
@@ -133,10 +136,10 @@ namespace HexAssistant {
                 app.Reset();
                 string tag = hero+" "+width+"栏 "+mode;
                 long time = 0;
-                Snapshot seen = null;
+                seen = null;
                 Func<Analysis.Observation,Advice> read = input => {
                     Placement layout;
-                    return app.Commit(input,time+=100,1,out layout,sharedPool:s=>{seen=s;return null;});
+                    return app.Commit(input,time+=100,1,out layout);
                 };
                 var start = regular; var early = marked; var chosen = picked;
                 if (mode == "随机入口") {

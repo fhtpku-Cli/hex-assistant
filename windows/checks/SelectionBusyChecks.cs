@@ -42,7 +42,8 @@ namespace HexAssistant {
                     long now = 0;
                     string[] chosen = null;
                     bool first = false;
-                    using (var host = new SessionHost(owner,null,() => now,s => { chosen = s.Chosen; first |= s.FirstPickObserved; return null; },grid)) {
+                    using (var host = new SessionHost(owner,null,() => now,null,grid)) {
+                        host.CardsConfirmed += s => { chosen = s.Chosen; first |= s.FirstPickObserved; };
                         Func<Bitmap,bool> submit = scene => {
                             now += 100;
                             return host.SubmitTimed(json,scene,1f,now,now);
@@ -87,7 +88,8 @@ namespace HexAssistant {
                     string label=(busy ? "忙时" : "空闲") + "标记领先 " + test;
                     string[] chosen=null;
                     bool firstSeen=false;
-                    using (var host=new SessionHost(owner,null,()=>time,s=>{chosen=s.Chosen;firstSeen|=s.FirstPickObserved;return null;},grid)) {
+                    using (var host=new SessionHost(owner,null,()=>time,null,grid)) {
+                        host.CardsConfirmed += s=>{chosen=s.Chosen;firstSeen|=s.FirstPickObserved;};
                         Func<Bitmap,bool> submit=scene=>{
                             time+=80;
                             return host.SubmitTimed(json,scene,1f,time,time);
@@ -123,8 +125,9 @@ namespace HexAssistant {
                     long now=0;
                     bool first=false;
                     string[] chosen=null;
-                    using (var host=new SessionHost(owner,null,()=>now,s=>{chosen=s.Chosen;first|=s.FirstPickObserved;return null;},grid))
+                    using (var host=new SessionHost(owner,null,()=>now,null,grid))
                     using (var input=new SessionInput(host)) {
+                        host.CardsConfirmed += s=>{chosen=s.Chosen;first|=s.FirstPickObserved;};
                         string response=json;
                         Action<Bitmap,int> pair=(scene,count)=>{
                             input.Response(response,now+=100);

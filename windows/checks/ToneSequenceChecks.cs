@@ -65,6 +65,8 @@ namespace HexAssistant {
                 int width=height*16/9;
                 double scale=height/1080.0;
                 var app = new Analysis();
+                Snapshot observed=null;
+                app.CardsConfirmed += s=>{observed=s;};
                 var tones=Enumerable.Range(0,n).Select(i=>i%2==0 ? RerollTone.Warm : RerollTone.Cool).ToArray();
                 using (var image=SeparateChecks.Draw(width,height,n,scale,"")) {
                     for (int i=0;i<n;i++) Paint(image,n,i,tones[i],scale);
@@ -100,9 +102,9 @@ namespace HexAssistant {
                         input=app.Scan(json,"色差",image);
                         Check(input!=null && input.Panel.Phase==Phase.Cards,"同框丢卡 "+k);
                         now+=k==7 ? 751 : 110;
-                        Snapshot observed=null;
+                        observed=null;
                         Placement layout;
-                        var result=app.Commit(input,now,1,out layout,sharedPool:s=>{observed=s; return null;});
+                        var result=app.Commit(input,now,1,out layout);
                         frames++;
                         if (k==0) { Check(observed==null && result.Tips.Length==0,"单帧"); continue; }
                         Check(observed!=null && result.Tips.Length==n && String.IsNullOrEmpty(result.Refresh),"悬停误撤或生成刷新提示 "+k);

@@ -47,6 +47,8 @@ namespace HexAssistant {
             string json = AnalysisChecks.Sample("芮尔");
             long time=0;
             int frames=0, shown=0, swaps=0;
+            Snapshot observed=null;
+            engine.CardsConfirmed+=s=>observed=s;
             using (var empty = RegionReaderChecks.Draw(640,120,32,false,"已选强化0"))
             foreach (int cols in new[]{3,4}) foreach (int px in new[]{16,24,32,40})
             foreach (bool dark in new[]{false,true}) for (int slot=0;slot<cols;slot++) {
@@ -62,17 +64,19 @@ namespace HexAssistant {
                     for (int k=0;k<4;k++) {
                         frames++;
                         Placement placement;
-                        Snapshot observed=null;
+                        observed=null;
+                        int queries=0;
                         var advice=engine.Read(json,"隔帧",time+=100,new Size(1920,1080),1,k%2==0?a:b,
                             new Point(130,100),empty,null,out placement,s=>{
-                                observed=s;
+                                queries++;
                                 var pool=new string[cols][];
                                 pool[0]=new[]{"巨像的勇气"};
                                 return pool;
                             });
                         int expect=k<2 ? 0 : cols;
                         Require(advice.Tips.Length==expect && placement.Strips.Length==expect,label+" 帧="+k);
-                        if (k<2) { Require(observed==null,label+" 过早询问刷新池"); continue; }
+                        if (k<2) { Require(observed==null && queries==0,label+" 过早询问刷新池"); continue; }
+                        Require(queries==(slot==0 ? 0 : 1),label+" 查询与实际可刷栏不符");
                         shown++;
                         Require(observed!=null && observed.Current.SlotRemaining[slot]==-1 &&
                             !observed.Current.CanReroll[slot],label+" 误用缺字栏");
@@ -161,7 +165,8 @@ namespace HexAssistant {
                     Require(!host.Visible && reads == calls,"首帧复用旧建议");
                     Require(submit(scene),"第二帧未接收");
                     SessionChecks.Drain(host);
-                    Require(host.Visible && reads == calls+1 && host.Current.Tips.Length == 3 &&
+                    int expectedReads = scene == full || scene == middle ? 1 : 0;
+                    Require(host.Visible && reads == calls+expectedReads && host.Current.Tips.Length == 3 &&
                         host.Current.Refresh == summary,"稳定后预期 ["+summary+"]，实际 ["+
                         (host.Current == null ? "隐藏" : host.Current.Refresh)+"]");
                 };

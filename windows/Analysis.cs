@@ -5,6 +5,10 @@ using System.Linq;
 namespace HexAssistant {
     // 在识别之后合并跨帧证据并计算建议。只读识别程序不编译此部分。
     public sealed partial class Analysis {
+#if CHECKS
+        // 测试只观察副本，不能为读取已选历史而发起刷新查询。
+        internal event Action<Snapshot> CardsConfirmed;
+#endif
         readonly RoundTracker tracker = new RoundTracker();
         readonly PickEvidence picks = new PickEvidence();
         Size lastSize;
@@ -63,8 +67,9 @@ namespace HexAssistant {
             string[] verifiedPool = null, Func<Snapshot,string[][]> slotPools = null,
             Func<Snapshot,string[]> sharedPool = null) {
             var state=Confirm(input,sampledMs,scale);
+            if (!OfferPlan.CanQuery(state)) return Compare(input,state,scale,out placement,null,null);
             if (NeedsSlots(state)) return Compare(input,state,scale,out placement,null,Query(state,slotPools));
-            if (state!=null && state.Phase==Phase.Cards && sharedPool!=null) verifiedPool=Query(state,sharedPool);
+            if (sharedPool!=null) verifiedPool=Query(state,sharedPool);
             return Compare(input,state,scale,out placement,verifiedPool,null);
         }
 
@@ -106,6 +111,10 @@ namespace HexAssistant {
                 state = tracker.FollowIcons(f,history,input.Player,input.Count,sampledMs,picks.MarkedOpening);
             else state = tracker.Follow(f,history,input.Player,input.Count,sampledMs);
             picks.Remember(input,state,history);
+#if CHECKS
+            if (state.Ready && state.Phase==Phase.Cards && CardsConfirmed!=null)
+                CardsConfirmed(RoundTracker.PoolRequest(state));
+#endif
             return state.Ready ? state : null;
         }
 

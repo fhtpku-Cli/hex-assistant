@@ -19,11 +19,11 @@ namespace HexAssistant {
             string json = AnalysisChecks.Sample("Lux");
             long t = 0;
             Snapshot seen = null;
+            app.CardsConfirmed += s=>{seen=s;};
             Func<Bitmap,Advice> pair = scene => {
                 seen = null;
                 Placement place;
-                Func<Advice> read = () => app.Commit(app.Scan(json,"连续",scene),t+=100,1,out place,
-                    sharedPool:s=>{seen=s; return null;});
+                Func<Advice> read = () => app.Commit(app.Scan(json,"连续",scene),t+=100,1,out place);
                 Check(read().Tips.Length==0 && seen==null,"首帧不可展示 " + t);
                 return read();
             };

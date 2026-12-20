@@ -45,10 +45,12 @@ namespace HexAssistant {
                     foreach (var test in new[]{"连续","换栏","少一帧","超时"}) {
                         var app=new Analysis(grid);
                         long time=0;
+                        Snapshot state=null;
+                        app.CardsConfirmed += s=>{state=s;};
                         Action<Bitmap,int> step=(scene,expected)=>{
-                            Placement layout; Snapshot state=null;
+                            Placement layout; state=null;
                             var input=app.Scan(json,"transition",scene);
-                            var advice=app.Commit(input,time+=100,1,out layout,sharedPool:s=>{state=s;return null;});
+                            var advice=app.Commit(input,time+=100,1,out layout);
                             Expect(advice.Tips.Length==expected && layout.Strips.Length==expected,test+" 过渡帧 "+time);
                             if (scene==second && expected>0)
                                 Expect(state!=null && state.FirstPickObserved && state.Chosen.SequenceEqual(new[]{row[0]}),"共用图案跨轮误认或漏记首选");

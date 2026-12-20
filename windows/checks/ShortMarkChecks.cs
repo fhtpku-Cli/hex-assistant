@@ -20,6 +20,8 @@ namespace HexAssistant {
             const string wrongName = "火上浇油";
             Check(!row.Contains(wrongName) && !next.Contains(wrongName), hero + " 错图不能出现在候选名单");
             var app = new Analysis(grid);
+            Snapshot seen = null;
+            app.CardsConfirmed += s => { seen=s; };
             string json = AnalysisChecks.Sample(hero);
             Func<string[],int,int,Analysis.Observation> scan = (names,held,slot) => {
                 using (var canvas = PickChecks.Draw(names,held,slot,PickChecks.Case.First,false)) {
@@ -43,10 +45,9 @@ namespace HexAssistant {
             foreach (string mode in new[]{"正常","边界","仅一帧","不同槽","首图超时","断帧超时","中断","共用图案","随机入口","错图","跳过标记","首图后中断","次图变化"}) {
                 app.Reset();
                 long time = 0;
-                Snapshot seen = null;
+                seen = null;
                 Placement layout = null;
-                Func<Analysis.Observation,Advice> read = input => app.Commit(input,time+=100,1,out layout,
-                    sharedPool:s => { seen=s; return null; });
+                Func<Analysis.Observation,Advice> read = input => app.Commit(input,time+=100,1,out layout);
                 string tag = hero + " " + width + "栏 " + mode;
                 bool positive = mode == "正常" || mode == "边界";
 

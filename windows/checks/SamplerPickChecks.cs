@@ -23,7 +23,7 @@ namespace HexAssistant {
                     long click=-1, hide=-1;
                     Snapshot seen=null;
                     int frames=0, marks=0;
-                    using (var host=new SessionHost(owner,null,null,s=>{ seen=s;return null; },grid))
+                    using (var host=new SessionHost(owner,null,null,null,grid))
                     using (var sampler=new SessionSampler(host,t=>json,()=>{
                         long now=host.Now;
                         frames++;
@@ -31,6 +31,7 @@ namespace HexAssistant {
                         if (now-click<duration) { marks++; return (Bitmap)marked.Clone(); }
                         return (Bitmap)later.Clone();
                     },()=>1f)) {
+                        host.CardsConfirmed += s=>{ seen=s; };
                         sampler.Start();
                         while (host.Now<5000) {
                             Application.DoEvents();

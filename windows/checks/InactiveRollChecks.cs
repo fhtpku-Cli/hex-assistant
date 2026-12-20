@@ -149,7 +149,7 @@ namespace HexAssistant {
                     }
                 }
             }
-            Check(calls==4,"查询时机不符");
+            Check(calls==3,"只查前三次有机会的稳定帧，刷新已用完时不得查询");
         }
 
         static void MixedFlow(int count) {

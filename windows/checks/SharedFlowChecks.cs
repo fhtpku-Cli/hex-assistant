@@ -56,8 +56,9 @@ namespace HexAssistant {
                     long now=0;
                     string response=before;
                     Snapshot seen=null;
-                    using (var host=new SessionHost(owner,null,()=>now,s=>{seen=s;return null;},grid))
+                    using (var host=new SessionHost(owner,null,()=>now,null,grid))
                     using (var input=new SessionInput(host)) {
+                        host.CardsConfirmed += s=>{seen=s;};
                         Action<Bitmap> start=scene=>{
                             Check(input.Response(response,now+=100),mode+" 响应");
                             Check(input.Frame(scene,1,now),mode+" 取图");
@@ -122,6 +123,8 @@ namespace HexAssistant {
 
         internal static void LateIcon() {
             var app=new Analysis(OpeningStream.References());
+            Snapshot seen=null;
+            app.CardsConfirmed += s=>{seen=s;};
             int recovered=0, refused=0;
             foreach(int slot in new[]{0,2}) foreach(int width in new[]{3,4}) {
                 string one=first[slot], two=second[0];
@@ -157,10 +160,9 @@ namespace HexAssistant {
                     app.Reset();
                     string label=mode+"/"+slot+"/"+width;
                     long time=0;
-                    Snapshot seen=null;
+                    seen=null;
                     Placement layout;
-                    Func<Analysis.Observation,int> read=frame=>app.Commit(frame,time+=100,1,out layout,
-                        sharedPool:s=>{seen=s;return null;}).Tips.Length;
+                    Func<Analysis.Observation,int> read=frame=>app.Commit(frame,time+=100,1,out layout).Tips.Length;
                     var cards=mode=="随机入口" ? randomRow : mode=="同图追加" ? sharedRow : offer;
                     var marker=mode=="随机入口" ? randomMark : mode=="同图追加" ? sharedMark : mark;
                     Check(read(open)==0 && read(open)==3 && read(chosen)==0 && read(chosen)==0 &&
@@ -209,7 +211,7 @@ namespace HexAssistant {
                     int requested=0, stage=0, reads=0, frames=0, shown=0, hides=0;
                     var counts=new int[images.Length];
                     Snapshot seen=null;
-                    using (var host=new SessionHost(owner,null,null,s=>{seen=s;return null;},OpeningStream.References()))
+                    using (var host=new SessionHost(owner,null,null,null,OpeningStream.References()))
                     using (var sampler=new SessionSampler(host,token=>{
                         int i=Volatile.Read(ref requested);
                         Volatile.Write(ref stage,i);
@@ -217,6 +219,7 @@ namespace HexAssistant {
                         Interlocked.Increment(ref reads);
                         return i<4 ? old : bought;
                     },()=>{frames++; return (Bitmap)images[Volatile.Read(ref stage)].Clone();},()=>1f)) {
+                        host.CardsConfirmed += s=>{seen=s;};
                         sampler.Start();
                         for (int i=0;i<images.Length;i++) {
                             int prior=host.CompletedFrames;

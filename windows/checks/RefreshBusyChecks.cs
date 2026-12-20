@@ -88,16 +88,17 @@ namespace HexAssistant {
                     long now=0;
                     int queries=0;
                     Snapshot final=null;
-                    Action<Snapshot> record=s=>{ queries++; final=s; };
+                    int confirmations=0;
                     Func<Snapshot,string[][]> slots=s=>{
-                        record(s);
+                        queries++;
                         if (test=="无池") return null;
                         var pools=new string[n][];
                         pools[0]=new[]{target};
                         return pools;
                     };
-                    using (var host=new SessionHost(owner,slots,()=>now,s=>{ record(s); return null; }))
+                    using (var host=new SessionHost(owner,slots,()=>now,s=>{ queries++; return null; }))
                     using (var input=new SessionInput(host)) {
+                        host.CardsConfirmed+=s=>{ confirmations++; final=s; };
                         Action<Bitmap,bool> send=(pic,paired)=>{
                             now+=60;
                             if (paired) Check(input.Response(json,now),tag+"响应未接收");
@@ -106,7 +107,7 @@ namespace HexAssistant {
                         Action<Bitmap> pending=pic=>{
                             send(pic,true);
                             SessionChecks.Drain(host);
-                            Check(!host.Visible && host.Current==null && queries==0,tag+"提前查询或展示");
+                            Check(!host.Visible && host.Current==null && queries==0 && confirmations==0,tag+"提前查询或展示");
                         };
                         pending(first);
                         if (test=="忙时") send(first,true);
@@ -123,7 +124,7 @@ namespace HexAssistant {
                         send(last,true);
                         SessionChecks.Drain(host);
                         bool expect=test=="只换第三栏" || test=="反复换第三栏" || test=="无池";
-                        Check(host.Visible && host.Current!=null && queries==1 && final.Chosen.Length==0 &&
+                        Check(host.Visible && host.Current!=null && confirmations==1 && queries==(detached ? 0 : 1) && final.Chosen.Length==0 &&
                             final.Current.Seen.Contains(target)==expect && !final.Current.Seen.Contains("超强大脑"),tag+"已见或已选不符");
                         Check((detached || expect) ? host.Current.Refresh=="" : host.Current.Refresh.Contains(target),tag+"目标排除不符");
                         if (expect) kept++; else rejected++;

@@ -8,6 +8,8 @@ namespace HexAssistant {
 
         static void Replay(OwnedGrid grid, Func<string,int> icon, string[] row, int marks, params string[] rewards) {
             var app = new Analysis(grid);
+            Snapshot actual = null;
+            app.CardsConfirmed += s => { actual = s; };
             var json = AnalysisChecks.Sample("芮尔");
             var old = new[]{"灵巧","残忍","海洋龙魂"}.Take(row.Length-1).ToArray();
             var next = new[]{"火上浇油","循环往复","坦克引擎"};
@@ -26,9 +28,9 @@ namespace HexAssistant {
                             input.History==null || !input.History.Names.SequenceEqual(held) ||
                             (cards==null ? input.Panel.Phase!=Phase.Shop : !input.Panel.Names.SequenceEqual(cards)))
                             throw new Exception(tag+" 自绘输入未读全");
-                        Snapshot actual = null;
+                        actual = null;
                         Placement layout;
-                        var advice = app.Commit(input,time,1,out layout,sharedPool:s=>{actual=s;return null;});
+                        var advice = app.Commit(input,time,1,out layout);
                         int want = i==1 ? expected : 0;
                         if (advice.Tips.Length!=want || layout.Strips.Length!=want || !String.IsNullOrEmpty(advice.Refresh) ||
                             (want==0 && (actual!=null || !layout.Summary.IsEmpty)))
